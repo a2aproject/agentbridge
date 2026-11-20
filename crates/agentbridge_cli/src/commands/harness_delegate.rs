@@ -1162,6 +1162,7 @@ mod tests {
                 a2a_binding: Default::default(),
                 pid: std::process::id(),
                 slim_name: String::new(),
+                labels: Default::default(),
             })
             .unwrap();
         let task = task(vec![A.to_string()]);

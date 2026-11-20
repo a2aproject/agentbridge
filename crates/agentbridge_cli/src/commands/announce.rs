@@ -227,6 +227,7 @@ pub fn start(
     let dir = expand_home(&opts.dir, std::env::home_dir())?;
     let pid = std::process::id();
     let workload_id = workload_id(agent_id, agent_did, pid);
+    let labels = super::register::agent_labels();
     let descriptor = descriptor(
         agent_id,
         pid,
@@ -236,6 +237,7 @@ pub fn start(
             slim_endpoint,
             a2a_binding,
             source_record: opts.source_record.as_deref(),
+            labels: &labels,
         },
     );
     // Fail now, not once the listeners are up, if the directory can't be made.
@@ -323,6 +325,8 @@ struct Annotations<'a> {
     slim_endpoint: Option<&'a str>,
     a2a_binding: Option<A2ABinding>,
     source_record: Option<&'a str>,
+    /// `register --label` pairs.
+    labels: &'a agentbridge::labels::Labels,
 }
 
 /// The SLIM node part of an endpoint for a `slim://` locator: without a
@@ -341,7 +345,13 @@ pub fn enabled() -> bool {
 }
 
 fn descriptor(agent_id: &str, pid: u32, locators: &[Locator], about: &Annotations<'_>) -> Value {
-    let mut labels = serde_json::Map::new();
+    // The agent's own `--label`s first; agentbridge's labels below can't be
+    // overridden by them (their prefix is reserved).
+    let mut labels: serde_json::Map<String, Value> = about
+        .labels
+        .iter()
+        .map(|(k, v)| (k.clone(), json!(v)))
+        .collect();
     labels.insert(DISCOVER_LABEL.to_string(), json!("true"));
     labels.insert(AGENT_TYPE_LABEL.to_string(), json!("a2a"));
 
@@ -864,6 +874,7 @@ mod tests {
             protocol: "http".into(),
             url: "http://127.0.0.1:1".into(),
         }];
+        let labels = agentbridge::labels::collect(&[("swarm".into(), "s1".into())]).unwrap();
         let d = descriptor(
             "codex",
             99,
@@ -873,6 +884,7 @@ mod tests {
                 slim_endpoint: Some("https://node:47357"),
                 a2a_binding: Some(A2ABinding::Jsonrpc),
                 source_record: Some("bafy-skill"),
+                labels: &labels,
             },
         );
 
@@ -881,6 +893,7 @@ mod tests {
         assert_eq!(d["labels"][DISCOVER_LABEL], json!("true"));
         assert_eq!(d["labels"][AGENT_TYPE_LABEL], json!("a2a"));
         assert_eq!(d["labels"][AGENT_RECORD_LABEL], json!("bafy-skill"));
+        assert_eq!(d["labels"]["swarm"], json!("s1"), "--label goes on the workload");
         assert_eq!(
             d["locators"],
             json!([{ "protocol": "http", "url": "http://127.0.0.1:1" }])
@@ -911,9 +924,11 @@ mod tests {
                 slim_endpoint: None,
                 a2a_binding: None,
                 source_record: None,
+                labels: &Default::default(),
             },
         );
         assert!(bare["labels"].get(AGENT_RECORD_LABEL).is_none());
+        assert!(bare["labels"].get("swarm").is_none());
         assert_eq!(bare["annotations"], json!({}));
     }
 
@@ -1033,6 +1048,7 @@ mod tests {
                 slim_endpoint: Some(advertised),
                 a2a_binding: None,
                 source_record: None,
+                labels: &Default::default(),
             },
         );
         assert_eq!(

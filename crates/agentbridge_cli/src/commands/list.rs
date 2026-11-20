@@ -17,6 +17,8 @@ pub struct ListOptions<'a> {
     pub local: bool,
     /// OASF skills to filter on (`--skill`, any of them).
     pub skills: &'a [String],
+    /// `--label` pairs an agent must carry, every one of them.
+    pub labels: &'a [(String, String)],
     /// dir-runtimes to ask for running agents (`--runtime`).
     pub runtimes: &'a [String],
 }
@@ -29,7 +31,7 @@ pub struct ListOptions<'a> {
 /// host's listeners.
 pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
     if opts.local {
-        return list_local(&LocalAdapterRegistry::from_env());
+        return list_local(&LocalAdapterRegistry::from_env(), opts.labels);
     }
 
     let mut found = Vec::new();
@@ -37,7 +39,7 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
     // applies to what runtime discovery reports.
     if opts.skills.is_empty() {
         let leases = LocalAdapterRegistry::from_env()
-            .list_live()
+            .find_live_labelled(opts.labels)
             .map_err(|e| anyhow::anyhow!("local discovery failed: {e}"))?;
         found.extend(
             leases
@@ -49,6 +51,7 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
     for runtime in opts.runtimes {
         let source = RunningAgentSource {
             skills: opts.skills.to_vec(),
+            labels: opts.labels.to_vec(),
             // Every running agent is listed, not the first 20.
             runtime: DirLookupOptions {
                 server_addr: runtime.clone(),
@@ -128,9 +131,9 @@ fn merge(found: Vec<(CandidateMember, String)>) -> Vec<(CandidateMember, Vec<Str
     out
 }
 
-fn list_local(registry: &LocalAdapterRegistry) -> anyhow::Result<()> {
+fn list_local(registry: &LocalAdapterRegistry, labels: &[(String, String)]) -> anyhow::Result<()> {
     let records = registry
-        .list_live()
+        .find_live_labelled(labels)
         .map_err(|e| anyhow::anyhow!("local discovery failed: {e}"))?;
     print!("{}", render_local_listing(&records));
     Ok(())
@@ -163,6 +166,10 @@ fn render_local_listing(records: &[LocalAdapterRecord]) -> String {
     let mut out = String::from("Local agentbridge adapters:\n");
     for record in records {
         out.push_str(&render_candidate(&record.to_candidate()));
+        if !record.labels.is_empty() {
+            let labels = agentbridge::labels::render(&record.labels);
+            out.push_str(&format!("  labels={labels}"));
+        }
         out.push('\n');
     }
     out
@@ -251,7 +258,7 @@ mod tests {
         let registry = LocalAdapterRegistry::with_dir(std::path::PathBuf::from(
             "/no/such/agentbridge-local-test-dir",
         ));
-        assert!(list_local(&registry).is_ok());
+        assert!(list_local(&registry, &[]).is_ok());
         let rendered = render_local_listing(&[]);
         assert!(rendered.contains("No local agentbridge adapters"));
         assert!(rendered.contains("--a2a-listen"));
@@ -268,6 +275,7 @@ mod tests {
                 a2a_binding: A2ABinding::Grpc,
                 pid: 1,
                 slim_name: String::new(),
+                labels: Default::default(),
             },
             LocalAdapterRecord {
                 name: "codex".to_string(),
@@ -277,6 +285,7 @@ mod tests {
                 a2a_binding: A2ABinding::Grpc,
                 pid: 2,
                 slim_name: String::new(),
+                labels: Default::default(),
             },
             LocalAdapterRecord {
                 name: "goose".to_string(),
@@ -286,11 +295,44 @@ mod tests {
                 a2a_binding: A2ABinding::Jsonrpc,
                 pid: 3,
                 slim_name: String::new(),
+                labels: Default::default(),
             },
         ];
         let rendered = render_local_listing(&records);
         assert!(rendered.contains("copilot  did=did:key:zLocal  slim://127.0.0.1:47357"));
         assert!(rendered.contains("codex  did=did:key:zGrpc  grpc://127.0.0.1:50051"));
         assert!(rendered.contains("goose  did=did:key:zJson  jsonrpc://127.0.0.1:8080"));
+    }
+
+    #[test]
+    fn local_listing_filters_and_shows_labels() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = LocalAdapterRegistry::with_dir(dir.path().to_path_buf());
+        let lease = |name: &str, did: &str, swarm: &str| LocalAdapterRecord {
+            name: name.to_string(),
+            did: did.to_string(),
+            slim_endpoint: String::new(),
+            slim_name: String::new(),
+            a2a_url: "http://127.0.0.1:1".to_string(),
+            a2a_binding: A2ABinding::Jsonrpc,
+            // This process, so the lease counts as live.
+            pid: std::process::id(),
+            labels: agentbridge::labels::collect(&[("swarm".into(), swarm.into())]).unwrap(),
+        };
+        let _a = registry.publish(&lease("codex", "did:key:zA", "s1")).unwrap();
+        let _b = registry.publish(&lease("copilot", "did:key:zB", "s2")).unwrap();
+
+        let s1 = registry
+            .find_live_labelled(&[("swarm".into(), "s1".into())])
+            .unwrap();
+        let names: Vec<&str> = s1.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["codex"]);
+        assert_eq!(registry.find_live_labelled(&[]).unwrap().len(), 2);
+
+        let rendered = render_local_listing(&s1);
+        assert!(
+            rendered.contains("codex  did=did:key:zA  jsonrpc://127.0.0.1:1  labels=swarm=s1\n"),
+            "{rendered}"
+        );
     }
 }

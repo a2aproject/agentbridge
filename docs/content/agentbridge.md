@@ -89,6 +89,29 @@ flowchart LR
 After a listener starts, `agentbridge list --local` shows it (name, DID,
 `slim://…` and/or `http://…`) from the lease file under `$AGENTBRIDGE_TMP_DIR/agentbridge-local`.
 
+#### Labels
+
+`register --label key=value` (repeatable) tags an agent, so you can find
+your own agents later without announcing them to anyone:
+
+```bash
+agentbridge register --tool codex --a2a-listen 127.0.0.1:48721 --label swarm=review-42
+agentbridge list --local --label swarm=review-42
+agentbridge delegate --label swarm=review-42 --label tool=codex "review the diff in ./ev"
+```
+
+Labels are free-form `[prefix/]name=value` pairs, with the same syntax as
+Kubernetes labels. They aren't OASF skills or domains: they follow no schema
+and don't go into the A2A card. They're kept in the agent's local lease. With
+`--dir-announce` they're also set on its dir-runtime workload, where
+`dirctl runtime list --label` can filter on them. The `org.agntcy/` and
+`agntcy.dir/` prefixes are reserved for agentbridge and DIR.
+
+`list --label` shows only agents that have every given label.
+`delegate --label` sends to the one running agent that has all of them. When
+several agents match, it refuses and names them, so a label never broadcasts
+a task by accident.
+
 `goose` and `opencode` keep their own provider config (`~/.config/goose`,
 `~/.config/opencode`). Agentbridge does not set a base URL or API key.
 When `GOOSE_PROVIDER` / `GOOSE_MODEL` are set in the host environment,

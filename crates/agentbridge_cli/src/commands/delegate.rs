@@ -6,6 +6,7 @@ use agentbridge::adapters::profile::DELEGATE_SESSION_ENV;
 use agentbridge::local_registry::LocalAdapterRegistry;
 use agentbridge::member_source::{
     find_running_peer_at, has_locator, not_in_directory, parse_peer_did, runtime_not_running, resolve_adapter_peer, unreadable_in_directory, CandidateMember, DirLookupOptions,
+    MemberSource, RunningAgentSource,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
@@ -16,6 +17,65 @@ use agentbridge_mas::{
 
 /// What selects the agent `delegate` sends as, for a skipped certificate's note.
 const AGENT_HINT: &str = " (the agent comes from --agent-id, with POLIS_HUMAN_SEED or POLIS_AGENT_KEY)";
+
+/// The DID of the one running agent carrying every `--label` of `selector`:
+/// a listener on this host first, else one announced to `runtime`. Several
+/// matches are an error that names them, not a broadcast.
+pub fn resolve_labelled(selector: &[(String, String)], runtime: &str) -> anyhow::Result<String> {
+    let local: Vec<(String, String)> = LocalAdapterRegistry::from_env()
+        .find_live_labelled(selector)
+        .map_err(|e| anyhow::anyhow!("local discovery failed: {e}"))?
+        .into_iter()
+        .map(|r| (r.name, r.did))
+        .collect();
+    if !local.is_empty() {
+        return pick_one(local, selector);
+    }
+    let running = RunningAgentSource {
+        skills: Vec::new(),
+        labels: selector.to_vec(),
+        runtime: DirLookupOptions {
+            server_addr: runtime.to_string(),
+            gh_token: None,
+            limit: 0,
+        },
+    };
+    let announced = match running.resolve() {
+        Ok(found) => found.into_iter().map(|c| (c.name, c.did)).collect(),
+        Err(e) if runtime_not_running(&e) => Vec::new(),
+        Err(e) => anyhow::bail!("couldn't ask dir-runtime {runtime}: {e}"),
+    };
+    pick_one(announced, selector)
+}
+
+/// The one `(name, did)` of `matches`, the same DID counted once.
+fn pick_one(
+    mut matches: Vec<(String, String)>,
+    selector: &[(String, String)],
+) -> anyhow::Result<String> {
+    matches.sort_by(|a, b| a.1.cmp(&b.1));
+    matches.dedup_by(|a, b| a.1 == b.1);
+    let wanted = selector
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    match matches.len() {
+        0 => anyhow::bail!(
+            "no running agent has the labels {wanted}; see `agentbridge list --label`"
+        ),
+        1 => Ok(matches.remove(0).1),
+        n => anyhow::bail!(
+            "{n} running agents have the labels {wanted}: {}. Add a --label that tells them \
+             apart, or pass --to <did>",
+            matches
+                .iter()
+                .map(|(name, did)| format!("{name} ({did})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
 
 /// Delegate a single task to a remote agentbridge adapter over A2A.
 ///
@@ -595,6 +655,31 @@ fn apply_locator_override(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_label_selector_must_name_one_agent() {
+        let sel = vec![("swarm".to_string(), "s1".to_string())];
+        let m = |name: &str, did: &str| (name.to_string(), did.to_string());
+        assert_eq!(
+            pick_one(vec![m("codex", "did:key:zA")], &sel).unwrap(),
+            "did:key:zA"
+        );
+        // The same agent reported twice is one agent.
+        let twice = vec![m("codex", "did:key:zA"), m("codex", "did:key:zA")];
+        assert_eq!(pick_one(twice, &sel).unwrap(), "did:key:zA");
+        let none = pick_one(Vec::new(), &sel).unwrap_err().to_string();
+        assert!(
+            none.contains("no running agent has the labels swarm=s1"),
+            "{none}"
+        );
+        let two = vec![m("codex", "did:key:zA"), m("copilot", "did:key:zB")];
+        let two = pick_one(two, &sel).unwrap_err().to_string();
+        assert!(
+            two.starts_with("2 running agents have the labels swarm=s1"),
+            "{two}"
+        );
+        assert!(two.contains("copilot (did:key:zB)"), "{two}");
+    }
+
     use super::*;
 
     #[test]

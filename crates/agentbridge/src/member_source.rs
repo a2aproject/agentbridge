@@ -138,6 +138,8 @@ impl MemberSource for SkillSearchSource {
 /// candidates; containers and other workloads without one are skipped.
 pub struct RunningAgentSource {
     pub skills: Vec<String>,
+    /// `--label` pairs a workload must carry, every one of them.
+    pub labels: Vec<(String, String)>,
     pub runtime: DirLookupOptions,
 }
 
@@ -147,6 +149,9 @@ impl MemberSource for RunningAgentSource {
         cmd.args(["runtime", "list", "--output", "json"]);
         for skill in &self.skills {
             cmd.args(["--skill", skill]);
+        }
+        for (key, value) in &self.labels {
+            cmd.args(["--label", &crate::labels::runtime_filter(key, value)]);
         }
         cmd.args(["--server-addr", &self.runtime.server_addr]);
         without_dir_auth(&mut cmd);
@@ -412,6 +417,7 @@ pub fn find_running_peer_at(
 ) -> Result<Option<CandidateMember>, String> {
     let running = RunningAgentSource {
         skills: Vec::new(),
+        labels: Vec::new(),
         runtime: runtime.clone(),
     }
     .resolve()?;
@@ -563,6 +569,7 @@ pub fn parse_member_spec_at(
         }
         return Ok(Box::new(RunningAgentSource {
             skills: vec![skill.to_string()],
+            labels: Vec::new(),
             runtime: DirLookupOptions {
                 server_addr: runtime.to_string(),
                 gh_token: None,
@@ -1244,6 +1251,7 @@ mod tests {
             a2a_binding: A2ABinding::Grpc,
             pid: std::process::id(),
             slim_name: String::new(),
+            labels: Default::default(),
         }
     }
 
@@ -1487,6 +1495,7 @@ mod tests {
 
         let result = RunningAgentSource {
             skills: Vec::new(),
+            labels: Vec::new(),
             runtime: DirLookupOptions {
                 gh_token: Some("passed-token".to_string()),
                 ..test_dir()
@@ -1532,6 +1541,7 @@ mod tests {
         let searched = search_cids(&["--skill", "s"], &test_dir());
         let listed = RunningAgentSource {
             skills: Vec::new(),
+            labels: Vec::new(),
             runtime: test_dir(),
         }
         .resolve();
@@ -1583,6 +1593,7 @@ mod tests {
 
         let resolved = RunningAgentSource {
             skills: Vec::new(),
+            labels: Vec::new(),
             runtime: DirLookupOptions {
                 limit: 2,
                 ..test_dir()
