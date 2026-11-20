@@ -231,6 +231,28 @@ enum Cmd {
         runtimes: Vec<String>,
     },
 
+    /// Follow the logs of running agents on this host, one color per agent.
+    ///
+    /// Picks agents by --name and/or --label, or every local agent when
+    /// neither is given. Shows each log from its start, then follows it:
+    /// agents that start later and match are picked up, and one that stops is
+    /// marked as stopped. Only agents with a local lease are found (not those
+    /// started with --dir-announce). Set AGENTBRIDGE_TMP_DIR as the agents had it.
+    Logs {
+        /// An agent's name or DID, as `list --local` shows it (repeatable:
+        /// any of them).
+        #[arg(long = "name", value_name = "NAME")]
+        names: Vec<String>,
+
+        /// Only agents with this `register --label` (repeatable: all of them).
+        #[arg(long = "label", value_name = "KEY=VALUE", value_parser = agentbridge::labels::parse)]
+        labels: Vec<(String, String)>,
+
+        /// Print the logs so far and exit instead of following them.
+        #[arg(long)]
+        no_follow: bool,
+    },
+
     /// Hand off context from one CLI tool to another.
     ///
     /// `--from` / `--to` accept the same specs as `coordinate`
@@ -630,6 +652,8 @@ fn main() {
             record_oidc_issuer,
             record_oidc_subject,
         } => {
+            // First, so the log has everything register prints.
+            commands::log::start(&tool);
             let admission_policy = admission_policy.or_else(|| {
                 agentbridge_transport_slim::env::var_os(&agentbridge_transport_slim::env::ADMISSION_POLICY)
                     .map(PathBuf::from)
@@ -774,6 +798,15 @@ fn main() {
                     runtimes: &runtimes,
                 })
             }),
+        Cmd::Logs {
+            names,
+            labels,
+            no_follow,
+        } => commands::logs::run(&commands::logs::LogsOptions {
+            names: &names,
+            labels: &labels,
+            follow: !no_follow,
+        }),
         Cmd::Handoff {
             from,
             to,

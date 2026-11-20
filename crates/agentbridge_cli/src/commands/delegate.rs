@@ -753,6 +753,7 @@ mod tests {
             pid,
             slim_name: String::new(),
             labels: Default::default(),
+            log: String::new(),
         }
     }
 

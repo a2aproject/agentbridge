@@ -304,6 +304,7 @@ mod tests {
                 a2a_binding: agentbridge_a2a::A2ABinding::Grpc,
                 pid: std::process::id(),
                 labels: Default::default(),
+                log: String::new(),
             })
             .unwrap();
 

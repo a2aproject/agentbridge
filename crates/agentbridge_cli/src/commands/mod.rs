@@ -11,6 +11,8 @@ pub mod egress;
 pub mod handoff;
 pub mod harness_delegate;
 pub mod list;
+pub mod log;
+pub mod logs;
 pub mod names;
 pub mod record;
 pub mod register;

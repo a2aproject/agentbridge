@@ -1163,6 +1163,7 @@ mod tests {
                 pid: std::process::id(),
                 slim_name: String::new(),
                 labels: Default::default(),
+                log: String::new(),
             })
             .unwrap();
         let task = task(vec![A.to_string()]);

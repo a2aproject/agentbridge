@@ -118,6 +118,29 @@ listener (`AGENTBRIDGE_DELEGATE_SOCKET` is set), `--label` isn't available:
 pass `--to <did>`. Labels read from dir-runtime are what the
 agent announced about itself, as its skills are.
 
+#### Following agents' logs
+
+`agentbridge logs` follows the logs of running agents on this host. Each line
+starts with its agent's name, and each agent gets its own color:
+
+```bash
+agentbridge logs --label swarm=review-42     # every agent with that label
+agentbridge logs --name codex                # one agent, by name or DID
+agentbridge logs --no-follow                 # every local agent's log so far, then exit
+```
+
+A log is shown from its start and then followed. Agents that start later and
+match are picked up, and an agent that stops is marked as stopped. With
+`--name` and `--label` together, an agent has to match both.
+
+Everything `register` prints still goes where its caller sends it. On Unix it
+also goes to `$AGENTBRIDGE_TMP_DIR/agentbridge-local/logs/<tool>-<pid>.log`, which
+only the owner can read, and the lease records that path. Logs older than a
+week are removed when the next agent starts. Prompts and replies are in the
+log in full with `register --verbose`. `logs` finds agents through their
+leases, so run it with the `AGENTBRIDGE_TMP_DIR` the agents had. An agent started
+with `--dir-announce` writes no lease, so `logs` can't find it.
+
 `goose` and `opencode` keep their own provider config (`~/.config/goose`,
 `~/.config/opencode`). Agentbridge does not set a base URL or API key.
 When `GOOSE_PROVIDER` / `GOOSE_MODEL` are set in the host environment,

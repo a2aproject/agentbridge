@@ -337,6 +337,7 @@ mod tests {
                 pid: 1,
                 slim_name: String::new(),
                 labels: Default::default(),
+                log: String::new(),
             },
             LocalAdapterRecord {
                 name: "codex".to_string(),
@@ -347,6 +348,7 @@ mod tests {
                 pid: 2,
                 slim_name: String::new(),
                 labels: Default::default(),
+                log: String::new(),
             },
             LocalAdapterRecord {
                 name: "goose".to_string(),
@@ -357,6 +359,7 @@ mod tests {
                 pid: 3,
                 slim_name: String::new(),
                 labels: Default::default(),
+                log: String::new(),
             },
         ];
         let rendered = render_local_listing(&records);
@@ -379,6 +382,7 @@ mod tests {
             // This process, so the lease counts as live.
             pid: std::process::id(),
             labels: agentbridge::labels::collect(&[("swarm".into(), swarm.into())]).unwrap(),
+            log: String::new(),
         };
         let _a = registry.publish(&lease("codex", "did:key:zA", "s1")).unwrap();
         let _b = registry.publish(&lease("copilot", "did:key:zB", "s2")).unwrap();

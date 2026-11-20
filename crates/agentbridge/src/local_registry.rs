@@ -62,6 +62,10 @@ pub struct LocalAdapterRecord {
     /// `register --label` pairs. Missing on old leases → none.
     #[serde(default, skip_serializing_if = "Labels::is_empty")]
     pub labels: Labels,
+    /// `register`'s own log, for `agentbridge logs`. Empty when it writes
+    /// none (not on Unix, or an older agentbridge).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub log: String,
 }
 
 impl LocalAdapterRecord {
@@ -360,6 +364,7 @@ mod tests {
             pid,
             slim_name: String::new(),
             labels: Default::default(),
+            log: String::new(),
         }
     }
 
@@ -523,6 +528,7 @@ mod tests {
                 pid: 1,
                 slim_name: String::new(),
                 labels: Default::default(),
+                log: String::new(),
             })
             .unwrap(),
         )

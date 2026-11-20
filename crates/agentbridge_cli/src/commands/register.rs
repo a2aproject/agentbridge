@@ -1733,6 +1733,7 @@ fn run_slim_listener(
                 pid: std::process::id(),
                 slim_name: agent_name.clone(),
                 labels: agent_labels(),
+                log: super::log::lease_value(),
             },
         ) {
             Ok(lease) => Some(lease),
@@ -2529,6 +2530,7 @@ fn run_unicast_listener(
             pid: std::process::id(),
             slim_name: String::new(),
             labels: agent_labels(),
+            log: super::log::lease_value(),
         }) {
             Ok(lease) => Some(lease),
             Err(err) => {
@@ -3154,6 +3156,7 @@ test push ... FAILED
             pid: std::process::id(),
             slim_name: String::new(),
             labels: Default::default(),
+            log: String::new(),
         }
     }
 
