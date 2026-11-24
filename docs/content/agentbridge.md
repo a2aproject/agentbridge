@@ -127,7 +127,13 @@ starts with its agent's name, and each agent gets its own color:
 agentbridge logs --label swarm=review-42     # every agent with that label
 agentbridge logs --name codex                # one agent, by name or DID
 agentbridge logs --no-follow                 # every local agent's log so far, then exit
+agentbridge logs --wrap 120                  # wrap lines at 120 columns
 ```
+
+Lines wider than the terminal are wrapped, so they don't run under the next
+agent's name. A wrapped line's continuations repeat its box border and list
+indent. `--wrap` sets the width, the agent's name included, and `--wrap 0`
+turns wrapping off. Piped output is not wrapped unless `--wrap` is given.
 
 A log is shown from its start and then followed. Agents that start later and
 match are picked up, and an agent that stops is marked as stopped. With

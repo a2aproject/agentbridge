@@ -251,6 +251,13 @@ enum Cmd {
         /// Print the logs so far and exit instead of following them.
         #[arg(long)]
         no_follow: bool,
+
+        /// Wrap lines to this many columns, the agent's name included,
+        /// repeating a box border and list indent on the continuations.
+        /// Defaults to the terminal's width when printing to one; 0 turns
+        /// wrapping off.
+        #[arg(long, value_name = "COLS")]
+        wrap: Option<usize>,
     },
 
     /// Hand off context from one CLI tool to another.
@@ -802,10 +809,12 @@ fn main() {
             names,
             labels,
             no_follow,
+            wrap,
         } => commands::logs::run(&commands::logs::LogsOptions {
             names: &names,
             labels: &labels,
             follow: !no_follow,
+            wrap,
         }),
         Cmd::Handoff {
             from,

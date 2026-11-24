@@ -282,6 +282,7 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "uds_windows",
+ "unicode-width",
  "url",
  "uuid",
 ]

@@ -11,6 +11,10 @@
 //! match are picked up, and an agent that stops is marked as stopped. Only
 //! listeners with a local lease are found: an agent announced with
 //! `--dir-announce` writes none.
+//!
+//! Lines wider than the terminal are wrapped, so they don't run under the
+//! next agent's prefix; a continuation repeats the line's box border and list
+//! indent. `--wrap` sets the width, or turns wrapping off with 0.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -19,12 +23,16 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use agentbridge::local_registry::{LocalAdapterRecord, LocalAdapterRegistry};
+use unicode_width::UnicodeWidthChar;
 
 /// Which agents to follow, and whether to keep following.
 pub struct LogsOptions<'a> {
     pub names: &'a [String],
     pub labels: &'a [(String, String)],
     pub follow: bool,
+    /// Columns to wrap lines at, prefix included (0: don't wrap). Unset, the
+    /// terminal's width when printing to one, else no wrapping.
+    pub wrap: Option<usize>,
 }
 
 /// How often the logs are read, and the leases looked at again.
@@ -36,7 +44,8 @@ const COLORS: &[&str] = &["32", "36", "35", "33", "34", "31", "92", "96", "95", 
 
 pub fn run(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
     let registry = LocalAdapterRegistry::from_env();
-    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    let terminal = std::io::stdout().is_terminal();
+    let color = terminal && std::env::var_os("NO_COLOR").is_none();
     let mut out = std::io::stdout().lock();
     let mut followed: BTreeMap<(String, u32), Follower> = BTreeMap::new();
     let mut seen = 0usize;
@@ -79,7 +88,7 @@ pub fn run(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
             for key in gone {
                 let w = width_of(&followed);
                 if let Some(mut f) = followed.remove(&key) {
-                    f.drain(&mut out, color, w, true)?;
+                    f.drain(&mut out, color, w, columns(opts.wrap, terminal), true)?;
                     writeln!(out, "{} stopped", f.prefix(color, w))?;
                 }
             }
@@ -93,8 +102,10 @@ pub fn run(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
         }
 
         let w = width_of(&followed);
+        // Read each round, so a resized terminal is followed.
+        let cols = columns(opts.wrap, terminal);
         for f in followed.values_mut() {
-            f.drain(&mut out, color, w, !opts.follow)?;
+            f.drain(&mut out, color, w, cols, !opts.follow)?;
         }
         out.flush()?;
         if !opts.follow {
@@ -174,13 +185,15 @@ impl Follower {
         prefix(&self.name, self.color, color, width)
     }
 
-    /// Print the whole lines written since the last read; with `last`, also
-    /// what's left after the final newline.
+    /// Print the whole lines written since the last read, wrapped to `cols`
+    /// with the prefix (0: unwrapped); with `last`, also what's left after
+    /// the final newline.
     fn drain(
         &mut self,
         out: &mut impl Write,
         color: bool,
         width: usize,
+        cols: usize,
         last: bool,
     ) -> std::io::Result<()> {
         let Some(path) = &self.path else {
@@ -195,8 +208,12 @@ impl Follower {
         self.offset += new.len() as u64;
         self.partial.extend_from_slice(&new);
         let prefix = self.prefix(color, width);
+        // The prefix is the name, a space, the bar and a space.
+        let room = cols.saturating_sub(width + 3);
         for line in take_lines(&mut self.partial, last) {
-            writeln!(out, "{prefix} {}", String::from_utf8_lossy(&line))?;
+            for piece in wrap_line(&String::from_utf8_lossy(&line), room) {
+                writeln!(out, "{prefix} {piece}")?;
+            }
         }
         Ok(())
     }
@@ -227,6 +244,209 @@ fn take_lines(buf: &mut Vec<u8>, all: bool) -> Vec<Vec<u8>> {
         lines.push(std::mem::take(buf));
     }
     lines
+}
+
+/// Narrowest text column wrapping is done for; narrower than this, lines are
+/// printed whole.
+const MIN_WRAP: usize = 20;
+
+/// Columns to wrap at, prefix included; 0 for none. `--wrap` decides, else
+/// the terminal's width when printing to one.
+fn columns(wrap: Option<usize>, terminal: bool) -> usize {
+    wrap.unwrap_or_else(|| {
+        if terminal {
+            terminal_columns().unwrap_or(0)
+        } else {
+            0
+        }
+    })
+}
+
+#[cfg(unix)]
+fn terminal_columns() -> Option<usize> {
+    let mut ws = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: TIOCGWINSZ only fills in the winsize it is given.
+    let ok = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut ws) } == 0;
+    (ok && ws.ws_col > 0).then_some(usize::from(ws.ws_col))
+}
+
+#[cfg(not(unix))]
+fn terminal_columns() -> Option<usize> {
+    None
+}
+
+/// A piece of a log line: a terminal escape sequence, which takes no room,
+/// or one character.
+enum Token<'a> {
+    Escape(&'a str),
+    Char(char),
+}
+
+/// The tokens of `s` with their byte offsets.
+fn tokens(s: &str) -> Vec<(usize, Token<'_>)> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < s.len() {
+        if bytes[i] == 0x1b {
+            let mut end = i + 1;
+            if bytes.get(end) == Some(&b'[') {
+                // CSI: parameters, then a final byte in 0x40..=0x7e.
+                end += 1;
+                while end < bytes.len() && !(0x40..=0x7e).contains(&bytes[end]) {
+                    end += 1;
+                }
+                end = (end + 1).min(bytes.len());
+            } else if let Some(c) = s[end..].chars().next() {
+                end += c.len_utf8();
+            }
+            out.push((i, Token::Escape(&s[i..end])));
+            i = end;
+        } else {
+            let c = s[i..].chars().next().unwrap_or_default();
+            out.push((i, Token::Char(c)));
+            i += c.len_utf8();
+        }
+    }
+    out
+}
+
+/// The columns `c` takes after a character that took `prev`. A variation
+/// selector 16 widens the narrow character before it to an emoji.
+fn char_width(c: char, prev: usize) -> usize {
+    if c == '\u{fe0f}' && prev == 1 {
+        return 1;
+    }
+    c.width().unwrap_or(0)
+}
+
+/// The columns `s` takes in a terminal.
+fn display_width(s: &str) -> usize {
+    let mut total = 0;
+    let mut prev = 0;
+    for (_, t) in tokens(s) {
+        if let Token::Char(c) = t {
+            prev = char_width(c, prev);
+            total += prev;
+        }
+    }
+    total
+}
+
+/// Applies `seq` to the colors and styles in effect.
+fn track_style(style: &mut String, seq: &str) {
+    if seq == "\x1b[0m" || seq == "\x1b[m" {
+        style.clear();
+    } else if seq.starts_with("\x1b[") && seq.ends_with('m') {
+        style.push_str(seq);
+    }
+}
+
+/// Where a line is cut: it ends at `end`, the rest starts at `next`, and
+/// `style` is in effect there.
+struct Cut {
+    end: usize,
+    next: usize,
+    style: String,
+}
+
+/// Where `s` has to be cut to fit in `room` columns, `style` being in effect
+/// at its start; `None` if it fits. Cuts at the last space when there is one
+/// past the first third, else mid-word.
+fn cut(s: &str, room: usize, style: &str) -> Option<Cut> {
+    let mut style = style.to_string();
+    let mut cols = 0;
+    let mut prev = 0;
+    let mut space: Option<(usize, String)> = None;
+    for (i, t) in tokens(s) {
+        let c = match t {
+            Token::Escape(seq) => {
+                track_style(&mut style, seq);
+                continue;
+            }
+            Token::Char(c) => c,
+        };
+        let w = char_width(c, prev);
+        if cols + w > room && i > 0 {
+            if let Some((at, style)) = space {
+                let next = at + s[at..].len() - s[at..].trim_start_matches(' ').len();
+                return Some(Cut {
+                    end: at,
+                    next,
+                    style,
+                });
+            }
+            return Some(Cut {
+                end: i,
+                next: i,
+                style,
+            });
+        }
+        if c == ' ' && cols >= room / 3 {
+            space = Some((i, style.clone()));
+        }
+        cols += w;
+        prev = w;
+    }
+    None
+}
+
+/// What a wrapped line's continuations start with: its box border and
+/// indent, plus two spaces under a list marker so the text lines up. None
+/// when that would take more than half the room.
+fn continuation_lead(line: &str, room: usize) -> String {
+    let mut lead: String = line
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\u{2502}')
+        .collect();
+    if ["- ", "* ", "\u{2022} "]
+        .iter()
+        .any(|m| line[lead.len()..].starts_with(m))
+    {
+        lead.push_str("  ");
+    }
+    if display_width(&lead) > room / 2 {
+        lead.clear();
+    }
+    lead
+}
+
+/// `line` cut into pieces of at most `room` columns. A color or style in
+/// effect at a cut is reset at the end of the piece and set again on the
+/// next. A room under `MIN_WRAP` leaves the line whole.
+fn wrap_line(line: &str, room: usize) -> Vec<String> {
+    if room < MIN_WRAP || display_width(line) <= room {
+        return vec![line.to_string()];
+    }
+    let lead = continuation_lead(line, room);
+    let lead_width = display_width(&lead);
+    let mut pieces = Vec::new();
+    let mut rest = line;
+    let mut style = String::new();
+    loop {
+        let (start, fits) = if pieces.is_empty() {
+            ("", room)
+        } else {
+            (lead.as_str(), room - lead_width)
+        };
+        match cut(rest, fits, &style) {
+            None => {
+                pieces.push(format!("{start}{style}{rest}"));
+                return pieces;
+            }
+            Some(c) => {
+                let reset = if c.style.is_empty() { "" } else { "\x1b[0m" };
+                pieces.push(format!("{start}{style}{}{reset}", &rest[..c.end]));
+                rest = &rest[c.next..];
+                style = c.style;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -304,7 +524,7 @@ mod tests {
         rec.log = path.display().to_string();
         let mut f = Follower::new(&rec, "32");
         let mut out = Vec::new();
-        f.drain(&mut out, false, 5, false).unwrap();
+        f.drain(&mut out, false, 5, 0, false).unwrap();
         assert_eq!(String::from_utf8_lossy(&out), "codex │ [agentbridge] ready\n");
 
         std::fs::OpenOptions::new()
@@ -314,7 +534,7 @@ mod tests {
             .write_all(b"ial line\nlast")
             .unwrap();
         out.clear();
-        f.drain(&mut out, false, 5, true).unwrap();
+        f.drain(&mut out, false, 5, 0, true).unwrap();
         assert_eq!(
             String::from_utf8_lossy(&out),
             "codex │ partial line\ncodex │ last\n"
@@ -327,6 +547,7 @@ mod tests {
             names: &[],
             labels: &[],
             follow: false,
+            wrap: None,
         };
         assert_eq!(nothing_matches(&none), "no agentbridge agent is running on this host");
         let labels = [("swarm".to_string(), "s1".to_string())];
@@ -334,10 +555,85 @@ mod tests {
             names: &["codex".to_string()],
             labels: &labels,
             follow: false,
+            wrap: None,
         };
         assert_eq!(
             nothing_matches(&some),
             "no running agent named codex and with the labels swarm=s1"
         );
+    }
+
+    #[test]
+    fn width_skips_escapes_and_counts_wide_characters() {
+        assert_eq!(display_width("\x1b[32mab\x1b[0m"), 2);
+        assert_eq!(display_width("日本"), 4);
+        assert_eq!(display_width("\u{26a0}\u{fe0f} x"), 4);
+    }
+
+    #[test]
+    fn wrapping_is_off_when_piped_unless_asked() {
+        assert_eq!(columns(Some(120), false), 120);
+        assert_eq!(columns(None, false), 0);
+        assert_eq!(columns(Some(0), true), 0);
+    }
+
+    #[test]
+    fn short_lines_and_narrow_rooms_are_left_whole() {
+        assert_eq!(wrap_line("short", 40), ["short"]);
+        let long = "x".repeat(100);
+        assert_eq!(wrap_line(&long, 0), std::slice::from_ref(&long));
+        assert_eq!(wrap_line(&long, MIN_WRAP - 1), [long]);
+    }
+
+    #[test]
+    fn lines_wrap_between_words() {
+        assert_eq!(
+            wrap_line("one two three four five six seven", 20),
+            ["one two three four", "five six seven"]
+        );
+    }
+
+    #[test]
+    fn a_word_longer_than_the_room_is_cut() {
+        let word = "a".repeat(45);
+        let pieces = wrap_line(&word, 20);
+        assert_eq!(pieces, ["a".repeat(20), "a".repeat(20), "a".repeat(5)]);
+    }
+
+    #[test]
+    fn continuations_keep_the_box_border_and_list_indent() {
+        let line = "\u{2502}  - Range: committed 443d2237943c9a968adab21737887e14cc353741...797c625c05f0849";
+        let pieces = wrap_line(line, 30);
+        assert!(pieces.len() > 2, "{pieces:?}");
+        assert!(pieces[0].starts_with("\u{2502}  - Range"));
+        for p in &pieces {
+            assert!(display_width(p) <= 30, "{p:?} is wider than 30");
+        }
+        for p in &pieces[1..] {
+            assert!(
+                p.starts_with("\u{2502}    ") && !p.starts_with("\u{2502}     "),
+                "{p:?}"
+            );
+        }
+        let squash = |s: &str| {
+            s.chars()
+                .filter(|c| !c.is_whitespace() && *c != '\u{2502}')
+                .collect::<String>()
+        };
+        assert_eq!(squash(&pieces.concat()), squash(line));
+    }
+
+    #[test]
+    fn a_color_carries_over_to_the_continuations() {
+        let line = format!("\x1b[33m{}\x1b[0m", "warn ".repeat(10).trim_end());
+        let pieces = wrap_line(&line, 20);
+        assert!(pieces.len() > 1, "{pieces:?}");
+        for (i, p) in pieces.iter().enumerate() {
+            assert!(p.starts_with("\x1b[33m"), "{p:?}");
+            assert!(display_width(p) <= 20, "{p:?}");
+            if i + 1 < pieces.len() {
+                assert!(p.ends_with("\x1b[0m"), "{p:?} leaves its color on");
+            }
+        }
     }
 }
