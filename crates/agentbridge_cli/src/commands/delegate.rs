@@ -18,15 +18,33 @@ use agentbridge_mas::{
 /// What selects the agent `delegate` sends as, for a skipped certificate's note.
 const AGENT_HINT: &str = " (the agent comes from --agent-id, with POLIS_HUMAN_SEED or POLIS_AGENT_KEY)";
 
-/// The DID of the one running agent carrying every `--label` of `selector`:
-/// a listener on this host first, else one announced to `runtime`. Several
-/// matches are an error that names them, not a broadcast.
-pub fn resolve_labelled(selector: &[(String, String)], runtime: &str) -> anyhow::Result<String> {
-    let local: Vec<(String, String)> = LocalAdapterRegistry::from_env()
+/// The running agent a `--label` selector picked: its DID, and the listener
+/// it was found at. Delegating goes to that listener, because others can
+/// share the DID: it comes from the human and the tool, so every run of the
+/// same tool by the same person has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Labelled {
+    pub did: String,
+    pub a2a_url: Option<String>,
+    pub a2a_binding: Option<A2ABinding>,
+}
+
+/// The one running agent carrying every `--label` of `selector`: a listener
+/// on this host first, else one announced to `runtime`. Several matches are
+/// an error that names them, not a broadcast.
+pub fn resolve_labelled(selector: &[(String, String)], runtime: &str) -> anyhow::Result<Labelled> {
+    let local: Vec<(String, Labelled)> = LocalAdapterRegistry::from_env()
         .find_live_labelled(selector)
         .map_err(|e| anyhow::anyhow!("local discovery failed: {e}"))?
         .into_iter()
-        .map(|r| (r.name, r.did))
+        .map(|r| {
+            let found = Labelled {
+                did: r.did,
+                a2a_url: Some(r.a2a_url),
+                a2a_binding: Some(r.a2a_binding),
+            };
+            (r.name, found)
+        })
         .collect();
     if !local.is_empty() {
         return pick_one(local, selector);
@@ -41,20 +59,31 @@ pub fn resolve_labelled(selector: &[(String, String)], runtime: &str) -> anyhow:
         },
     };
     let announced = match running.resolve() {
-        Ok(found) => found.into_iter().map(|c| (c.name, c.did)).collect(),
+        Ok(found) => found
+            .into_iter()
+            .map(|c| {
+                let found = Labelled {
+                    did: c.did,
+                    a2a_url: c.a2a_url,
+                    a2a_binding: c.a2a_binding,
+                };
+                (c.name, found)
+            })
+            .collect(),
         Err(e) if runtime_not_running(&e) => Vec::new(),
         Err(e) => anyhow::bail!("couldn't ask dir-runtime {runtime}: {e}"),
     };
     pick_one(announced, selector)
 }
 
-/// The one `(name, did)` of `matches`, the same DID counted once.
+/// The one agent of `matches`; the same listener reported twice counts once.
 fn pick_one(
-    mut matches: Vec<(String, String)>,
+    mut matches: Vec<(String, Labelled)>,
     selector: &[(String, String)],
-) -> anyhow::Result<String> {
-    matches.sort_by(|a, b| a.1.cmp(&b.1));
-    matches.dedup_by(|a, b| a.1 == b.1);
+) -> anyhow::Result<Labelled> {
+    let key = |m: &(String, Labelled)| (m.1.did.clone(), m.1.a2a_url.clone());
+    matches.sort_by_key(key);
+    matches.dedup_by(|a, b| key(a) == key(b));
     let wanted = selector
         .iter()
         .map(|(k, v)| format!("{k}={v}"))
@@ -67,10 +96,13 @@ fn pick_one(
         1 => Ok(matches.remove(0).1),
         n => anyhow::bail!(
             "{n} running agents have the labels {wanted}: {}. Add a --label that tells them \
-             apart, or pass --to <did>",
+             apart, or pass --to <did> with --a2a-url",
             matches
                 .iter()
-                .map(|(name, did)| format!("{name} ({did})"))
+                .map(|(name, m)| match &m.a2a_url {
+                    Some(url) => format!("{name} ({} at {url})", m.did),
+                    None => format!("{name} ({})", m.did),
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
@@ -656,28 +688,38 @@ fn apply_locator_override(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_label_selector_must_name_one_agent() {
+    fn a_label_selector_must_name_one_listener() {
         let sel = vec![("swarm".to_string(), "s1".to_string())];
-        let m = |name: &str, did: &str| (name.to_string(), did.to_string());
-        assert_eq!(
-            pick_one(vec![m("codex", "did:key:zA")], &sel).unwrap(),
-            "did:key:zA"
-        );
-        // The same agent reported twice is one agent.
-        let twice = vec![m("codex", "did:key:zA"), m("codex", "did:key:zA")];
-        assert_eq!(pick_one(twice, &sel).unwrap(), "did:key:zA");
+        let m = |name: &str, did: &str, url: &str| {
+            let found = Labelled {
+                did: did.to_string(),
+                a2a_url: Some(url.to_string()),
+                a2a_binding: Some(A2ABinding::Jsonrpc),
+            };
+            (name.to_string(), found)
+        };
+        let one = pick_one(vec![m("codex", "did:key:zA", "http://127.0.0.1:1")], &sel).unwrap();
+        assert_eq!(one.did, "did:key:zA");
+        assert_eq!(one.a2a_url.as_deref(), Some("http://127.0.0.1:1"), "pinned to its listener");
+        // The same listener reported twice is one agent.
+        let twice = vec![
+            m("codex", "did:key:zA", "http://127.0.0.1:1"),
+            m("codex", "did:key:zA", "http://127.0.0.1:1"),
+        ];
+        assert_eq!(pick_one(twice, &sel).unwrap().did, "did:key:zA");
         let none = pick_one(Vec::new(), &sel).unwrap_err().to_string();
         assert!(
             none.contains("no running agent has the labels swarm=s1"),
             "{none}"
         );
-        let two = vec![m("codex", "did:key:zA"), m("copilot", "did:key:zB")];
-        let two = pick_one(two, &sel).unwrap_err().to_string();
-        assert!(
-            two.starts_with("2 running agents have the labels swarm=s1"),
-            "{two}"
-        );
-        assert!(two.contains("copilot (did:key:zB)"), "{two}");
+        // Two listeners with one DID (two runs of one tool) are two agents.
+        let same_did = vec![
+            m("codex", "did:key:zA", "http://127.0.0.1:1"),
+            m("codex", "did:key:zA", "http://127.0.0.1:2"),
+        ];
+        let err = pick_one(same_did, &sel).unwrap_err().to_string();
+        assert!(err.starts_with("2 running agents have the labels swarm=s1"), "{err}");
+        assert!(err.contains("at http://127.0.0.1:2"), "{err}");
     }
 
     use super::*;

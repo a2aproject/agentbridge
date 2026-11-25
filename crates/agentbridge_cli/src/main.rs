@@ -787,19 +787,25 @@ fn main() {
             context_id,
             human_key,
             binding,
-        } => to
-            .map_or_else(
-                || commands::delegate::resolve_labelled(&labels, &runtime),
-                Ok,
-            )
-            .and_then(|to| {
+        } => {
+            // A label selector names one listener: delegate to it, not to
+            // whichever listener of that DID resolves first.
+            let target = match to {
+                Some(to) => Ok(commands::delegate::Labelled {
+                    did: to,
+                    a2a_url: None,
+                    a2a_binding: None,
+                }),
+                None => commands::delegate::resolve_labelled(&labels, &runtime),
+            };
+            target.and_then(|t| {
                 commands::delegate::run(
                     &prompt,
-                    &to,
+                    &t.did,
                     &agent_id,
                     &endpoint,
-                    a2a_url.as_deref(),
-                    a2a_binding,
+                    a2a_url.as_deref().or(t.a2a_url.as_deref()),
+                    a2a_binding.or(t.a2a_binding),
                     &runtime,
                     context_id.as_deref(),
                     binding,
@@ -815,7 +821,8 @@ fn main() {
                         ],
                     ),
                 )
-            }),
+            })
+        }
         Cmd::RequestInvite {
             owner,
             channel,
