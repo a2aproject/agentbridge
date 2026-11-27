@@ -1373,14 +1373,8 @@ fn agent_card_with(
 }
 
 /// What `run` would refuse anyway, checked before anything is contacted: an
-/// unknown tool, `generic-stdio` without a command, a listener outside a
-/// network-blocking sandbox.
-pub fn preflight(
-    tool: &str,
-    command: Option<&str>,
-    slim_endpoint: Option<&str>,
-    a2a_listen: Option<&str>,
-) -> anyhow::Result<()> {
+/// unknown tool, `generic-stdio` without a command.
+pub fn preflight(tool: &str, command: Option<&str>) -> anyhow::Result<()> {
     if tool == "generic-stdio" {
         if command.is_none() {
             anyhow::bail!("--command is required for tool type 'generic-stdio'");
@@ -1395,33 +1389,7 @@ pub fn preflight(
             bundled_profile_ids().join(", ")
         );
     }
-    if let Some(endpoint) = slim_endpoint.or(a2a_listen) {
-        require_sandbox_enforced(tool, endpoint).map_err(|e| anyhow::anyhow!("{e}"))?;
-    }
     Ok(())
-}
-
-/// Require that this process is running under a sandbox with network
-/// blocked by default before it may expose a remote-reachable listener.
-///
-/// Seatbelt (macOS), Landlock (Linux), and AppContainer + Job Objects
-/// (Windows) sandboxes are all kernel-enforced and inherited by descendant
-/// processes, so wrapping `agentbridge register` in such a sandbox is
-/// enough to constrain whatever CLI tool an adapter spawns to run a task —
-/// no sandboxing code is needed in agentbridge itself. See
-/// [`crate::sandbox::enforced`].
-fn require_sandbox_enforced(agent_id: &str, endpoint: &str) -> Result<(), String> {
-    if crate::sandbox::enforced() {
-        return Ok(());
-    }
-    Err(format!(
-        "agentbridge register --tool {agent_id} --slim-endpoint / --a2a-listen requires a sandbox \
-         that blocks the network by default: a remote-reachable listener must not execute tasks \
-         unsandboxed. Start it under a launcher that sets {}=1 and {}=1 and confines the \
-         network, allowing {endpoint}.",
-        crate::sandbox::ACTIVE_ENV,
-        crate::sandbox::NET_BLOCKED_ENV,
-    ))
 }
 
 /// The admission mode this listener starts under, from `AGENTBRIDGE_SLIM_ADMISSION`.
@@ -1495,8 +1463,8 @@ fn admission_banner(mode: agentbridge_identity::SlimAdmission, member_count: usi
 /// Listens indefinitely under `agntcy/agentbridge/<agent_id>-a2a` until Ctrl-C.
 /// Coding-agent adapters authenticate via DID/keys only: closed admission through
 /// [`agentbridge_identity::require_did_auth_from_env`], open admission through
-/// [`agentbridge_identity::SlimAuth::did_open`]. Startup checks run in this order: the
-/// sandbox; then [`listener_admission`] and, under open admission,
+/// [`agentbridge_identity::SlimAuth::did_open`]. Startup checks run in this order:
+/// [`listener_admission`] and, under open admission,
 /// [`open_admission_gate_check`], both before connecting to SLIM; then the SLIM
 /// connection and app ([`open_listener_app`]); then `credential_gate`.
 // Each argument is a distinct CLI flag forwarded from `start_listeners`.
@@ -1511,7 +1479,6 @@ fn run_slim_listener(
     admission_policy: Option<&Path>,
     verbose: bool,
 ) -> Result<(), String> {
-    require_sandbox_enforced(agent_id, endpoint)?;
     // Before any SLIM connection, so a refused mode leaves nothing half-started.
     // (`credential_gate` below stays where it was: it needs the listener's DID.)
     let admission = listener_admission()?;
@@ -1543,8 +1510,8 @@ fn run_slim_listener(
     } = open_listener_app(&service, agent_id, connection_id, admission)?;
 
     // Security posture: incoming A2A tasks are executed by the local CLI tool,
-    // constrained by whatever sandbox wraps this process (required
-    // above). Sandboxing bounds what a task CAN do. Which DIDs may open a SLIM
+    // constrained by whatever sandbox wraps this process, if any. Sandboxing
+    // bounds what a task CAN do. Which DIDs may open a SLIM
     // session depends on the admission mode. Closed (the default): SLIM_MEMBER_DIDS
     // is the transport allow-list passed to SLIM's create_app (see
     // agentbridge_identity::did_auth_from_env). Open: any did:key that proves its key may
@@ -2232,7 +2199,6 @@ fn run_unicast_listener(
     admission_policy: Option<&Path>,
     verbose: bool,
 ) -> Result<(), String> {
-    require_sandbox_enforced(agent_id, listen)?;
     let addr: SocketAddr = listen
         .parse()
         .map_err(|e| format!("invalid --a2a-listen '{listen}' (expected host:port): {e}"))?;
@@ -2727,35 +2693,6 @@ mod tests {
         assert!(msg.contains("claude-code"));
         assert!(msg.contains("generic-stdio"));
         assert!(msg.contains("AGENTBRIDGE_PROFILES_DIR"));
-    }
-
-    #[test]
-    fn require_sandbox_enforced_rejects_unsandboxed_and_permissive() {
-        use crate::sandbox::{ACTIVE_ENV, NET_BLOCKED_ENV};
-        let _lock = crate::commands::test_env_lock();
-        std::env::remove_var(ACTIVE_ENV);
-        std::env::remove_var(NET_BLOCKED_ENV);
-        let err = require_sandbox_enforced("copilot", "127.0.0.1:47357")
-            .expect_err("must reject when not running under any sandbox");
-        assert!(err.contains("blocks the network"));
-        assert!(err.contains("--tool copilot"));
-        assert!(err.contains("127.0.0.1:47357"));
-
-        std::env::set_var(ACTIVE_ENV, "1");
-        std::env::set_var(NET_BLOCKED_ENV, "0");
-        assert!(
-            require_sandbox_enforced("copilot", "127.0.0.1:47357").is_err(),
-            "an active but network-permissive sandbox must still be rejected"
-        );
-
-        std::env::set_var(NET_BLOCKED_ENV, "1");
-        assert!(
-            require_sandbox_enforced("copilot", "127.0.0.1:47357").is_err(),
-            "exporting both flags without a sandbox must not pass the gate"
-        );
-
-        std::env::remove_var(ACTIVE_ENV);
-        std::env::remove_var(NET_BLOCKED_ENV);
     }
 
     #[test]

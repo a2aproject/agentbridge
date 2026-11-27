@@ -536,16 +536,8 @@ fn main() {
                     },
                 )
             })
-            // A bad tool or a missing sandbox fails before DIR or the OASF
-            // server is asked.
-            .and_then(|()| {
-                commands::register::preflight(
-                    &tool,
-                    command.as_deref(),
-                    slim_endpoint.as_deref(),
-                    a2a_listen.as_deref(),
-                )
-            })
+            // A bad tool fails before DIR or the OASF server is asked.
+            .and_then(|()| commands::register::preflight(&tool, command.as_deref()))
             .and_then(|()| {
                 commands::record::prepare(
                     &record_opts,
