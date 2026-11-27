@@ -1,0 +1,24 @@
+# Spell-check config for `typos` (https://github.com/crate-ci/typos).
+# Run locally with `just docs-lint`.
+
+[default]
+extend-ignore-re = [
+  # GNU/BSD nl: number every body line (`nl -ba`).
+  "\\bnl -ba\\b",
+]
+
+[default.extend-identifiers]
+# Windows SDDL well-known SID: Built-in Administrators.
+BA = "BA"
+# Project and ecosystem names that dictionaries may not include.
+AGNTCY = "AGNTCY"
+SLIM = "SLIM"
+agentbridge = "agentbridge"
+
+[default.extend-words]
+# Same SID in comments and string literals.
+BA = "BA"
+# A misspelled policy field, which a test checks is refused.
+requre = "requre"
+# A misspelled admission mode, which tests check is refused.
+opne = "opne"

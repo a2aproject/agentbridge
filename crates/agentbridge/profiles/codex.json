@@ -1,0 +1,25 @@
+{
+  "id": "codex",
+  "bin": "codex",
+  "pin_tmpdir": true,
+  "env": {
+    "TMPDIR": "{tmpdir}",
+    "TMP": "{tmpdir}",
+    "TEMP": "{tmpdir}"
+  },
+  "current_dir_workdir": true,
+  "stdin_null": true,
+  "extra_args_env": "CODEX_ARGS",
+  "provision": { "skills": { "dir": "{workdir}/.agents/skills" } },
+  "execute": {
+    "args": [
+      "exec",
+      "{prompt}",
+      "--dangerously-bypass-approvals-and-sandbox",
+      "--skip-git-repo-check",
+      "--ephemeral",
+      "{extra_args}"
+    ]
+  },
+  "result": { "kind": "strip_after_first_line", "line": "--------" }
+}
