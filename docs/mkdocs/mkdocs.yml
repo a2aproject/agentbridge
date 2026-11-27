@@ -1,0 +1,112 @@
+# MkDocs config lives in docs/mkdocs/; paths below are relative to this file.
+# Build: just docs-build   or: mkdocs build --site-dir ../../site (from docs/mkdocs)
+
+site_name: AgentBridge
+site_description: General-purpose agent interconnect over A2A
+# Local `mkdocs serve` must use a site_url *without* a path segment, or only the prefixed URLs work (404 at /).
+# CI sets MKDOCS_SITE_URL for production builds. Default: local dev server root.
+site_url: !ENV [MKDOCS_SITE_URL, 'http://127.0.0.1:8000/']
+
+docs_dir: ../content
+
+repo_url: https://github.com/agntcy/agentbridge
+repo_name: agentbridge
+edit_uri: edit/main/docs/content/
+
+extra:
+  copyright: >
+    © 2026, Agntcy, a Series of LF Projects, LLC. All rights reserved.
+
+extra_css:
+  - stylesheets/custom.css
+
+extra_javascript:
+  - javascripts/card-links.js
+  - javascripts/external-links.js
+
+theme:
+  name: material
+  custom_dir: overrides
+  font:
+    text: Roboto
+    code: Roboto Mono
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/link
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/toggle-switch
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/toggle-switch-off
+        name: Switch to system preference
+  favicon: assets/agntcy/favicon.ico
+  logo_light: assets/img/logo-light.svg
+  logo_dark: assets/img/logo-dark.svg
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.expand
+    - navigation.footer
+    - navigation.top
+    - navigation.tracking
+    - content.action.edit
+    - content.code.copy
+    - content.tabs.link
+    - search.highlight
+    - search.share
+    - search.suggest
+    - toc.follow
+
+nav:
+  - Home: index.md
+  - AgentBridge MAS: agentbridge-mas.md
+  - ASSEMBLY and CONVERGE: assembly-converge.md
+  - SLIM and A2A: slim_a2a.md
+  - Telemetry: telemetry.md
+  - Demos:
+      - Runtime Discovery Demo: demos/dir-runtime-discovery.md
+      - Round-robin Rust Demo: demos/collab-rust.md
+      - Round-robin Rust sample run: demos/collab-rust-sample.md
+      - A2A unicast demo: demos/a2a-grpc.md
+      - A2A unicast sample run: demos/a2a-grpc-sample.md
+
+exclude_docs: |
+  README.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight
+  - toc:
+      permalink: true
+  - codehilite
+
+plugins:
+  - search
+
+# Extra paths for `mkdocs serve` live reload (relative to this file).
+watch:
+  - overrides

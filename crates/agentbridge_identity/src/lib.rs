@@ -299,6 +299,63 @@ mod tests {
         assert!(AgentIdentity::derive(human, "  ").is_err());
     }
 
+    /// The DIDs hard-coded in the demo scripts, docs and container example.
+    /// A change to the HKDF salt or the derivation breaks them silently, so pin them.
+    #[test]
+    fn demo_dids_are_stable() {
+        let cases = [
+            (
+                "agentbridge-demo-human-root-secret",
+                "human",
+                "did:key:z6Mktry9gNhkPPxD6LAcVsuBqAD6DwsLemR6z1tXTGnNJjPZ",
+            ),
+            (
+                "agentbridge-demo-human-root-secret",
+                "avatar",
+                "did:key:z6MknmUbkZWNbfHcaB4fu6jFf6NeiAohecPBSR5yhUAKXsQ1",
+            ),
+            (
+                "agentbridge-demo-human-root-secret",
+                "claude-code",
+                "did:key:z6MkovS7VbQrSTD1sRaJFEmvcdkYQZVJVMEmNdcd89F9rjdo",
+            ),
+            (
+                "agentbridge-demo-human-root-secret",
+                "codex",
+                "did:key:z6MkuF8ThPkeWRcPsWbMxEQegQZGb4hroMUJEYVUD93ZbnV2",
+            ),
+            (
+                "agentbridge-demo-human-root-secret",
+                "copilot",
+                "did:key:z6MkgMj7Z2xGMraMAd9Z8spkhfvJML7Jpa3pv74b8Yiwysfs",
+            ),
+            (
+                "agentbridge-demo-human-root-secret",
+                "cursor-agent",
+                "did:key:z6Mksj57GisQ5BedQg8V1HdKmnkzrzQkVVAJXBCfRBkfnHq8",
+            ),
+            (
+                "agentbridge-demo-human-root-secret",
+                "goose",
+                "did:key:z6MkonzbxTTnSpF9TgqZTRmZ6iYzncVHRn7HoQqvgYfYjQQK",
+            ),
+            (
+                "agentbridge-runtime-demo-human-root-secret",
+                "avatar",
+                "did:key:z6MkfiLKrAqoQmjGJ5zy1wwf41r4qWjwe2p5du3JYXyAxyfv",
+            ),
+            (
+                "demo-human-seed",
+                "avatar",
+                "did:key:z6MkuxybdGd4pEAD9EbbogqnoZaAH3swDpyMgg1vekjTSr6z",
+            ),
+        ];
+        for (seed, agent, expected) in cases {
+            let did = AgentIdentity::derive(seed.as_bytes(), agent).unwrap().did();
+            assert_eq!(did, expected, "seed {seed:?}, agent {agent:?}");
+        }
+    }
+
     #[test]
     fn from_signing_key_bytes_is_deterministic() {
         // Same derived key bytes -> same did:key (bridge to HKDF agent derivation).

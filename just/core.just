@@ -35,3 +35,32 @@ sweep days='30':
 [doc('Drop build artifacts left behind by toolchains that are no longer installed.')]
 sweep-stale:
   cargo sweep --recursive --installed .
+
+[group('docs')]
+[doc('Build the MkDocs site into site/ (strict: warnings fail the build).')]
+docs-build:
+  cd docs/mkdocs && mkdocs build --strict --site-dir ../../site
+
+[group('docs')]
+[doc('Serve the MkDocs site locally with live reload.')]
+docs-serve:
+  cd docs/mkdocs && mkdocs serve
+
+[group('docs')]
+[doc('Run all documentation checks: spelling, Markdown and links.')]
+docs-lint: docs-lint-spelling docs-lint-markdown docs-lint-links
+
+[group('docs')]
+[doc('Spell-check the repository with typos (config: typos.toml).')]
+docs-lint-spelling:
+  typos
+
+[group('docs')]
+[doc('Lint the MkDocs Markdown with markdownlint-cli2 (config: .markdownlint-cli2.jsonc).')]
+docs-lint-markdown:
+  npx --yes markdownlint-cli2 --config .markdownlint-cli2.jsonc
+
+[group('docs')]
+[doc('Check links with lychee (config: lychee.toml).')]
+docs-lint-links:
+  lychee --config lychee.toml --include-fragments 'docs/content/**/*.md' 'crates/*/README.md' 'examples/**/README.md' '*.md'
