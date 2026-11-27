@@ -12,22 +12,3 @@ name = "agentbridge_mas"
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-a2a = { package = "a2a-lf", version = "0.4.3" }
-a2a-client = { package = "a2a-client-lf", version = "0.3.0" }
-agentbridge_policy = { package = "agntcy-agentbridge-policy", version = "0.1.0", path = "../agentbridge_policy" }
-agentbridge_identity = { package = "agntcy-agentbridge-identity", version = "0.1.0", path = "../agentbridge_identity" }
-agentbridge_slim = { package = "agntcy-agentbridge-slim", version = "0.1.0", path = "../agentbridge_slim" }
-agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.1.0", path = "../agentbridge_a2a" }
-slim_bindings = { package = "agntcy-slim-bindings", version = "3.5.1" }
-# Not used directly: holds the transitive mls-rs line together. slim-persistence
-# 0.1.1 moved to mls-rs 0.56 in a patch release while slim-mls 0.3.10 is on 0.54,
-# so an unpinned resolve links both (agntcy/slim#2142).
-slim_persistence = { package = "agntcy-slim-persistence", version = "=0.2.3" }
-tokio = { version = "1", features = ["rt", "time"] }
-tracing = "0.1"
-uuid = { version = "1", features = ["v4"] }
-
-[dev-dependencies]
-tempfile = "3"
-tracing-subscriber = "0.3"

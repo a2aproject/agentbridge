@@ -3,8 +3,8 @@
 
 mod adapters;
 mod assembly;
-pub mod experiments;
 mod runtime;
+pub mod testing;
 mod types;
 pub mod update_rule;
 
@@ -24,8 +24,3 @@ pub use types::{
     RejectReason, RuntimeCounters, ScalarProposal, SemanticEvent, SemanticPayload,
 };
 pub use update_rule::{derive, update_line, Derivation, Quantities, UpdateRule};
-
-pub mod integrations {
-    pub use agentbridge_a2a;
-    pub use agentbridge_slim;
-}

@@ -8,7 +8,6 @@ pub mod context;
 pub mod dir_registry;
 pub mod local_registry;
 pub mod member_source;
-mod presenter;
 pub mod subprocess;
 
 pub use agentbridge_mas;
@@ -32,7 +31,6 @@ pub use adapters::profile::{
     SandboxCheck,
 };
 pub use context::{ArtifactPayload, CodeContext, ContextPacket, ConversationMessage, FileSnapshot};
-pub use presenter::live_adapter;
 pub use subprocess::TrackedSubprocess;
 
 /// Re-export the agentbridge_mas coordination primitives most commonly used with

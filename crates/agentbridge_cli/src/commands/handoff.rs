@@ -1,10 +1,8 @@
 use agentbridge::{
     adapters::generic_stdio::GenericStdioAdapter, open_profile_adapter, CliAdapter, ContextPacket,
 };
-use agentbridge_mas::{
-    experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig},
-    Epoch, PatternKind, TaskAdapter, TaskEnvelope,
-};
+use agentbridge_mas::{Epoch, PatternKind, TaskAdapter, TaskEnvelope};
+use agentbridge_slim::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -210,11 +208,8 @@ fn open_peer(spec: &str, slim_endpoint: &str) -> anyhow::Result<HandoffPeer> {
         }
         // The config below names no peer DID, so under open admission there is
         // nothing to pin: refuse now rather than at the first dispatch.
-        agentbridge_mas::experiments::require_peer_did_when_open(
-            None,
-            &format!("handoff slim:{agent_id}"),
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        agentbridge_slim::require_peer_did_when_open(None, &format!("handoff slim:{agent_id}"))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         let config = LiveA2ATaskAdapterConfig {
             endpoint,
             agent_id: local_id.clone(),

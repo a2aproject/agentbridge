@@ -11,10 +11,8 @@ use agentbridge::{
     },
     open_profile_adapter,
 };
-use agentbridge_mas::{
-    experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig},
-    TaskAdapter, ToolAdapter, ToolCall, ToolProvider, ToolResult,
-};
+use agentbridge_mas::{TaskAdapter, ToolAdapter, ToolCall, ToolProvider, ToolResult};
+use agentbridge_slim::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
 use std::sync::{Arc, Mutex};
 
 /// One finalized epoch, as the controller scored it.
@@ -905,7 +903,7 @@ fn build_agents(
                 .unwrap_or_else(|| (rest.to_string(), slim_endpoint.to_string()));
             // The config below names no peer DID, so under open admission there
             // is nothing to pin: refuse now rather than at the first dispatch.
-            agentbridge_mas::experiments::require_peer_did_when_open(
+            agentbridge_slim::require_peer_did_when_open(
                 None,
                 &format!("coordinate slim:{agent_id}"),
             )

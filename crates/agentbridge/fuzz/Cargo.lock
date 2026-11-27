@@ -3,54 +3,6 @@
 version = 4
 
 [[package]]
-name = "a2a-client-lf"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e215ea699dccb2584acaf89b596689ff5b526a941f6927e70cd369c7fc12f064"
-dependencies = [
- "a2a-lf",
- "a2a-pb",
- "async-trait",
- "auto_impl",
- "bytes",
- "futures",
- "percent-encoding",
- "pin-project-lite",
- "reqwest",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
- "tokio-stream",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "a2a-grpc"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47034926d816fb3a5cdcdfc8e88aca430b6c1bf524ea38c84f76086f1b0d2b7e"
-dependencies = [
- "a2a-client-lf",
- "a2a-lf",
- "a2a-pb",
- "a2a-server-lf",
- "async-trait",
- "futures",
- "http",
- "prost",
- "prost-types",
- "rustls",
- "tokio",
- "tokio-stream",
- "tonic",
- "tonic-tls",
- "tonic-types",
- "tracing",
-]
-
-[[package]]
 name = "a2a-lf"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -109,30 +61,6 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "a2a-slimrpc"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49124aa1cc306a929d2bcd092b821c5cc8b35cf17f951b8cf27f89959468fac2"
-dependencies = [
- "a2a-client-lf",
- "a2a-lf",
- "a2a-pb",
- "a2a-server-lf",
- "agntcy-slim-auth",
- "agntcy-slim-datapath",
- "agntcy-slim-rpc",
- "agntcy-slim-service",
- "async-stream",
- "async-trait",
- "futures",
- "prost",
- "prost-types",
- "serde_json",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -198,25 +126,10 @@ dependencies = [
 name = "agntcy-agentbridge-a2a"
 version = "0.1.0"
 dependencies = [
- "a2a-client-lf",
- "a2a-grpc",
  "a2a-lf",
- "a2a-pb",
- "a2a-server-lf",
- "a2a-slimrpc",
- "agntcy-agentbridge-policy",
- "agntcy-slim-bindings",
- "agntcy-slim-persistence",
- "async-stream",
- "async-trait",
- "futures",
- "opentelemetry",
- "opentelemetry_sdk",
  "serde",
  "serde_json",
- "tokio",
  "tracing",
- "tracing-opentelemetry",
 ]
 
 [[package]]
@@ -268,19 +181,7 @@ dependencies = [
 name = "agntcy-agentbridge-mas"
 version = "0.1.0"
 dependencies = [
- "a2a-client-lf",
- "a2a-lf",
- "agntcy-agentbridge-a2a",
- "agntcy-agentbridge-identity",
- "agntcy-agentbridge-policy",
- "agntcy-agentbridge-slim",
- "agntcy-slim-bindings",
- "agntcy-slim-persistence",
  "serde",
- "serde_json",
- "tokio",
- "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -290,14 +191,6 @@ dependencies = [
  "security-framework 2.11.1",
  "security-framework-sys",
  "zeroize",
-]
-
-[[package]]
-name = "agntcy-agentbridge-slim"
-version = "0.1.0"
-dependencies = [
- "agntcy-slim-bindings",
- "agntcy-slim-persistence",
 ]
 
 [[package]]
@@ -608,30 +501,6 @@ dependencies = [
  "tonic-prost",
  "tonic-prost-build",
  "twox-hash",
- "uuid",
-]
-
-[[package]]
-name = "agntcy-slim-rpc"
-version = "3.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1a43fc931a9feafcaf2e00ea58111c97e157d6e5b2cd5be752d25a686cc410f"
-dependencies = [
- "agntcy-slim-auth",
- "agntcy-slim-datapath",
- "agntcy-slim-service",
- "agntcy-slim-session",
- "async-stream",
- "async-trait",
- "display-error-chain",
- "drain",
- "futures",
- "futures-timer",
- "parking_lot 0.12.5",
- "thiserror 2.0.21",
- "tokio",
- "tokio-stream",
- "tracing",
  "uuid",
 ]
 
@@ -1030,17 +899,6 @@ name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
-
-[[package]]
-name = "auto_impl"
-version = "1.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "683bf733a032aec4f8954e5c0ec9d5c2183c341c49d0939ad77acc0a19fa338a"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
 
 [[package]]
 name = "autocfg"

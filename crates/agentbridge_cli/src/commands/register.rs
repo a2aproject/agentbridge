@@ -25,16 +25,14 @@ use agentbridge::{
 };
 use agentbridge_a2a::{A2ABinding, SlimRpcHandler};
 use agentbridge_policy::{AgentVerifier, RequestContext, SessionContext};
-use agentbridge_slim::client_access::ClientAccess;
+use agentbridge_slim::{client_access::ClientAccess, LiveA2ATaskAdapterConfig};
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use futures::StreamExt;
 
 use super::egress;
 use super::names;
-use agentbridge_mas::{
-    experiments::LiveA2ATaskAdapterConfig, Epoch, PatternKind, TaskAdapter, TaskEnvelope,
-};
+use agentbridge_mas::{Epoch, PatternKind, TaskAdapter, TaskEnvelope};
 use sha2::{Digest, Sha256};
 use slim_bindings::{Name, Service};
 use slim_rpc::Server;
@@ -745,7 +743,7 @@ fn require_handoff_peer_did(target: &HandoffTarget, to: &str) -> Result<(), Stri
     if !target.dials_slim() {
         return Ok(());
     }
-    agentbridge_mas::experiments::require_peer_did_when_open(
+    agentbridge_slim::require_peer_did_when_open(
         target.peer_did.as_deref(),
         &format!("NEXT handoff to {to}"),
     )
@@ -1694,7 +1692,7 @@ fn run_slim_listener(
     result
 }
 
-// ─── SLIM helper fns (mirrors agentbridge_mas::experiments internals) ───────────────
+// ─── SLIM listener helpers ─────────────────────────────────────────────────────────
 
 /// A listener's SLIM app, subscribed under its DID's name
 /// and, for one release, its tool's.

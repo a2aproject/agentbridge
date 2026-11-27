@@ -10,29 +10,51 @@ repository.workspace = true
 [lib]
 name = "agentbridge_a2a"
 
+[features]
+default = []
+# The SLIM channel, group fan-out and trace propagation. Without it the crate
+# has the locator, the message-content helpers and the metadata helpers only.
+slim = [
+  "dep:a2a-client",
+  "dep:a2a-server",
+  "dep:a2a-slimrpc",
+  "dep:a2a-grpc",
+  "dep:a2a-pb",
+  "dep:agentbridge_policy",
+  "dep:async-stream",
+  "dep:async-trait",
+  "dep:futures",
+  "dep:opentelemetry",
+  "dep:opentelemetry_sdk",
+  "dep:slim_bindings",
+  "dep:slim_persistence",
+  "dep:tokio",
+  "dep:tracing-opentelemetry",
+]
+
 [dependencies]
-agentbridge_policy = { package = "agntcy-agentbridge-policy", version = "0.1.0", path = "../agentbridge_policy" }
+agentbridge_policy = { package = "agntcy-agentbridge-policy", version = "0.1.0", path = "../agentbridge_policy", optional = true }
 a2a = { package = "a2a-lf", version = "0.4.3" }
-a2a-client = { package = "a2a-client-lf", version = "0.3.0" }
-a2a-server = { package = "a2a-server-lf", version = "0.6.0" }
-a2a-slimrpc = { package = "a2a-slimrpc", version = "0.4.0" }
-a2a-grpc = { version = "0.4.0" }
-a2a-pb = { version = "0.4.0" }
-async-stream = "0.3"
-async-trait = "0.1"
-futures = "0.3"
-opentelemetry = "0.33"
-opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+a2a-client = { package = "a2a-client-lf", version = "0.3.0", optional = true }
+a2a-server = { package = "a2a-server-lf", version = "0.6.0", optional = true }
+a2a-slimrpc = { package = "a2a-slimrpc", version = "0.4.0", optional = true }
+a2a-grpc = { version = "0.4.0", optional = true }
+a2a-pb = { version = "0.4.0", optional = true }
+async-stream = { version = "0.3", optional = true }
+async-trait = { version = "0.1", optional = true }
+futures = { version = "0.3", optional = true }
+opentelemetry = { version = "0.33", optional = true }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"], optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-slim_bindings = { package = "agntcy-slim-bindings", version = "3.5.1" }
+slim_bindings = { package = "agntcy-slim-bindings", version = "3.5.1", optional = true }
 # Not used directly: holds the transitive mls-rs line together. slim-persistence
 # 0.1.1 moved to mls-rs 0.56 in a patch release while slim-mls 0.3.10 is on 0.54,
 # so an unpinned resolve links both (agntcy/slim#2142).
-slim_persistence = { package = "agntcy-slim-persistence", version = "=0.2.3" }
-tokio = { version = "1", features = ["time"] }
+slim_persistence = { package = "agntcy-slim-persistence", version = "=0.2.3", optional = true }
+tokio = { version = "1", features = ["time"], optional = true }
 tracing = "0.1"
-tracing-opentelemetry = "0.34"
+tracing-opentelemetry = { version = "0.34", optional = true }
 
 [dev-dependencies]
 axum = "0.8"

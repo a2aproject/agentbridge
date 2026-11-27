@@ -4,9 +4,8 @@ use agentbridge::member_source::{
     runtime_not_running, CandidateMember, DirLookupOptions,
 };
 use agentbridge_a2a::{A2ABinding, A2ALocator};
-use agentbridge_mas::{
-    experiments::LiveA2ATaskAdapterConfig, Epoch, PatternKind, TaskAdapter, TaskEnvelope,
-};
+use agentbridge_mas::{Epoch, PatternKind, TaskAdapter, TaskEnvelope};
+use agentbridge_slim::LiveA2ATaskAdapterConfig;
 
 /// Delegate a single task to a remote agentbridge adapter over A2A.
 ///

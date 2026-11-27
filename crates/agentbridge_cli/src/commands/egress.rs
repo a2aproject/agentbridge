@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use a2a::Message;
-use agentbridge_mas::experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
 use agentbridge_policy::{AgentVerifier, SecretResult, SessionContext};
+use agentbridge_slim::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
 
 /// Allows every message until egress rules exist.
 struct NoRules;
@@ -24,7 +24,7 @@ pub(crate) fn policy() -> Arc<dyn AgentVerifier> {
 
 /// A live adapter whose every send passes [`policy`].
 pub(crate) fn live_adapter(config: LiveA2ATaskAdapterConfig) -> LiveA2ATaskAdapter {
-    agentbridge::live_adapter(config).with_verifier(policy())
+    agentbridge_slim::live_adapter(config).with_verifier(policy())
 }
 
 /// Check a message sent without an A2A channel, which is a listener's reply.

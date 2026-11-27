@@ -19,7 +19,7 @@ use agentbridge::{
         SemanticPayload,
     },
 };
-use agentbridge_mas::experiments::{RecordingMessagingAdapter, RecordingTaskAdapter};
+use agentbridge_mas::testing::{RecordingMessagingAdapter, RecordingTaskAdapter};
 use agentbridge_mas::ToolProvider;
 use std::sync::Arc;
 

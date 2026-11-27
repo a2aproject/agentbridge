@@ -336,21 +336,7 @@ dependencies = [
 name = "agntcy-agentbridge-mas"
 version = "0.1.0"
 dependencies = [
- "a2a-client-lf",
- "a2a-lf",
- "agntcy-agentbridge-a2a",
- "agntcy-agentbridge-identity",
- "agntcy-agentbridge-policy",
- "agntcy-agentbridge-slim",
- "agntcy-slim-bindings",
- "agntcy-slim-persistence",
  "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
 ]
 
 [[package]]
@@ -369,8 +355,21 @@ dependencies = [
 name = "agntcy-agentbridge-slim"
 version = "0.1.0"
 dependencies = [
+ "a2a-client-lf",
+ "a2a-lf",
+ "agntcy-agentbridge-a2a",
+ "agntcy-agentbridge-credential",
+ "agntcy-agentbridge-identity",
+ "agntcy-agentbridge-mas",
+ "agntcy-agentbridge-policy",
  "agntcy-slim-bindings",
  "agntcy-slim-persistence",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

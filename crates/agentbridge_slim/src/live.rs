@@ -5,83 +5,21 @@ use std::time::{Duration, Instant};
 
 use a2a::*;
 use a2a_client::A2AClient;
+use agentbridge_mas::{TaskAdapter, TaskEnvelope};
 use agentbridge_policy::{
     AgentVerifier, DidProofVerifier, RequestContext, SecretResult, SessionContext,
 };
-use agentbridge_slim::client_access::ClientAccess;
 
-pub mod auth_required;
-use crate::adapters::{MessagingAdapter, TaskAdapter, TaskEnvelope};
+use crate::auth_required::{run_auth_required_loop, AuthRequiredConfig};
+use crate::client_access::ClientAccess;
 use agentbridge_a2a::{
     insert_dest_did, message_content, A2ABinding, A2AChannel, A2AChannelBuilder, A2ALocator,
-};
-pub use auth_required::{
-    audit_auth_required, decide_auth_required, is_auth_required, run_auth_required_loop,
-    run_auth_required_loop_with_sleep, AuthChallenge, AuthRequiredAction, AuthRequiredConfig,
-    AuthRequiredPolicy, MAX_CHALLENGE_BYTES, MAX_RETRY_AFTER_WAITS,
 };
 use slim_bindings::{BackoffConfig, ClientConfig, ExponentialBackoff, Name, Service};
 use tokio::runtime::Builder as TokioRuntimeBuilder;
 
 const DEFAULT_LOCAL_ORG: &str = "agntcy";
 const DEFAULT_LOCAL_NAMESPACE: &str = "agentbridge";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PublishedMessage {
-    pub topic: String,
-    pub payload: Vec<u8>,
-}
-
-#[derive(Default)]
-pub struct RecordingMessagingAdapter {
-    published: Mutex<Vec<PublishedMessage>>,
-}
-
-impl RecordingMessagingAdapter {
-    pub fn published_messages(&self) -> Result<Vec<PublishedMessage>, String> {
-        self.published
-            .lock()
-            .map(|guard| guard.clone())
-            .map_err(|_| "recording messaging adapter lock poisoned".to_string())
-    }
-}
-
-impl MessagingAdapter for RecordingMessagingAdapter {
-    fn publish(&self, topic: &str, payload: &[u8]) -> Result<(), String> {
-        self.published
-            .lock()
-            .map_err(|_| "recording messaging adapter lock poisoned".to_string())?
-            .push(PublishedMessage {
-                topic: topic.to_string(),
-                payload: payload.to_vec(),
-            });
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-pub struct RecordingTaskAdapter {
-    tasks: Mutex<Vec<TaskEnvelope>>,
-}
-
-impl RecordingTaskAdapter {
-    pub fn dispatched_tasks(&self) -> Result<Vec<TaskEnvelope>, String> {
-        self.tasks
-            .lock()
-            .map(|guard| guard.clone())
-            .map_err(|_| "recording task adapter lock poisoned".to_string())
-    }
-}
-
-impl TaskAdapter for RecordingTaskAdapter {
-    fn dispatch(&self, task: TaskEnvelope) -> Result<(), String> {
-        self.tasks
-            .lock()
-            .map_err(|_| "recording task adapter lock poisoned".to_string())?
-            .push(task);
-        Ok(())
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveA2ATaskAdapterConfig {
@@ -684,7 +622,7 @@ fn format_slim_error(err: slim_bindings::SlimError) -> String {
 #[cfg(test)]
 mod transport_tests {
     use super::*;
-    use crate::types::{Epoch, PatternKind};
+    use agentbridge_mas::{Epoch, PatternKind};
     use agentbridge_policy::AgentVerifier;
 
     fn sample_task() -> TaskEnvelope {
@@ -913,6 +851,7 @@ mod transport_tests {
     /// A send that never passed its checks leaves no content in a trace.
     #[test]
     fn a_failed_send_captures_no_content() {
+        let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var(message_content::CAPTURE_CONTENT_ENV, "true");
         let lines = trace_of(|| {
             assert!(sample_adapter().dispatch(sample_task()).is_err());
@@ -1080,10 +1019,8 @@ mod transport_tests {
             .collect()
     }
 
-    static SLIM_ENV: Mutex<()> = Mutex::new(());
-
     /// Sets `AGENTBRIDGE_SLIM_ADMISSION` / `SLIM_MEMBER_DIDS` (`None`: removed) and
-    /// restores both on drop. Hold `SLIM_ENV` for the whole test.
+    /// restores both on drop. Hold `crate::env_lock()` for the whole test.
     struct AdmissionEnv {
         prev: [(&'static str, Option<std::ffi::OsString>); 2],
     }
@@ -1123,7 +1060,7 @@ mod transport_tests {
 
     #[test]
     fn require_peer_did_when_open_is_keyed_on_the_explicit_mode() {
-        let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
         let peer = agentbridge_identity::AgentIdentity::derive(b"human", "peer")
             .unwrap()
             .did();
@@ -1163,7 +1100,7 @@ mod transport_tests {
 
     #[test]
     fn require_peer_did_when_open_propagates_bad_and_conflicting_settings() {
-        let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
         let peer = agentbridge_identity::AgentIdentity::derive(b"human", "peer")
             .unwrap()
             .did();
@@ -1183,7 +1120,7 @@ mod transport_tests {
     #[test]
     fn slim_app_auth_closed_keeps_the_member_allow_list() {
         use agentbridge_identity::AgentIdentity;
-        let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
 
         let did = |name: &str| AgentIdentity::derive(b"human", name).unwrap().did();
         let (peer, listed, unlisted) = (did("peer"), did("listed"), did("unlisted"));
@@ -1235,7 +1172,7 @@ mod transport_tests {
     #[test]
     fn slim_app_auth_open_pins_the_dialled_peer() {
         use agentbridge_identity::AgentIdentity;
-        let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
 
         let did = |name: &str| AgentIdentity::derive(b"human", name).unwrap().did();
         let (own, peer) = (did("avatar"), did("peer"));
@@ -1266,7 +1203,7 @@ mod transport_tests {
     #[test]
     fn slim_app_auth_rejects_a_bad_switch_and_the_open_allow_list_conflict() {
         use agentbridge_identity::AgentIdentity;
-        let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
 
         let did = |name: &str| AgentIdentity::derive(b"human", name).unwrap().did();
         let (peer, listed) = (did("peer"), did("listed"));
@@ -1354,25 +1291,6 @@ mod transport_tests {
         let refusing = sample_adapter().with_verifier(Arc::new(Refuse)).verifier();
         assert!(refusing.verify_request(&proven, &request).is_err());
         assert!(refusing.verify(&proven).is_err());
-    }
-
-    #[test]
-    fn recording_messaging_adapter_captures_published_messages() {
-        let adapter = RecordingMessagingAdapter::default();
-        adapter.publish("topic-a", b"payload").expect("publish");
-        let published = adapter.published_messages().expect("read");
-        assert_eq!(published.len(), 1);
-        assert_eq!(published[0].topic, "topic-a");
-        assert_eq!(published[0].payload, b"payload");
-    }
-
-    #[test]
-    fn recording_task_adapter_captures_dispatched_tasks() {
-        let adapter = RecordingTaskAdapter::default();
-        adapter.dispatch(sample_task()).expect("dispatch");
-        let tasks = adapter.dispatched_tasks().expect("read");
-        assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].task_id, "task-1");
     }
 
     #[test]

@@ -432,8 +432,7 @@ mod tests {
 
     #[test]
     fn from_env_reads_policy_attempts_and_timeout() {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
         std::env::remove_var("AGENTBRIDGE_AUTH_REQUIRED_POLICY");
         std::env::remove_var("AGENTBRIDGE_AUTH_REQUIRED_MAX_ATTEMPTS");
         std::env::remove_var("AGENTBRIDGE_AUTH_REQUIRED_TIMEOUT_MS");

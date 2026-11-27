@@ -12,7 +12,7 @@ name = "agentbridge"
 
 [dependencies]
 agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.1.0", path = "../agentbridge_mas" }
-agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.1.0", path = "../agentbridge_a2a" }
+agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.1.0", path = "../agentbridge_a2a", default-features = false }
 agentbridge_identity = { package = "agntcy-agentbridge-identity", version = "0.1.0", path = "../agentbridge_identity" }
 url = "2"
 agentbridge_credential = { package = "agntcy-agentbridge-credential", version = "0.1.0", path = "../agentbridge_credential" }
@@ -40,4 +40,3 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 tempfile = "3.27"
-agentbridge_credential = { package = "agntcy-agentbridge-credential", version = "0.1.0", path = "../agentbridge_credential", features = ["testkit"] }
