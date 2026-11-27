@@ -23,8 +23,9 @@
 //! displaces its own kind.
 //!
 //! A resumable park the listener stamped with its owner's DID (see
-//! [`PARKED_OWNER_METADATA_KEY`]) also counts against that owner: past
-//! [`MAX_PARKED_PER_OWNER`], the owner's own oldest park is evicted, so one
+//! [`PARKED_OWNER_METADATA_KEY`]) also counts against that owner: past the
+//! limit set by [`BoundedTaskStore::with_max_parked_per_owner`] (default
+//! [`MAX_PARKED_PER_OWNER`]), the owner's own oldest park is evicted, so one
 //! caller re-sending fresh tasks never displaces another caller's park.
 //!
 //! An `AuthRequired` task also expires once it has been parked for longer than
@@ -45,7 +46,6 @@ use a2a::{A2AError, ListTasksRequest, ListTasksResponse, Task, TaskId, TaskState
 use a2a_server::pagination::resolve_page_size;
 use a2a_server::task_store::{StoredTask, TaskVersion};
 use a2a_server::TaskStore;
-use agentbridge_credential::nonce::{MAX_NONCES_PER_DID, MAX_RETRY_AFTER_SECS, NONCE_TTL_SECS};
 use async_trait::async_trait;
 
 /// The capacity a listener uses, so that its memory stays bounded when any
@@ -61,14 +61,22 @@ pub const DEFAULT_TASK_CAPACITY: NonZeroUsize = NonZeroUsize::new(1024).unwrap()
 /// value is never the caller's to choose.
 pub const PARKED_OWNER_METADATA_KEY: &str = "agentbridge-parked-owner";
 
-/// Most resumable parked tasks one owner holds. Past the nonce store's own
-/// per-DID bound an older challenge has already lost its nonce, so keeping
-/// more of one owner's parks would only take room from other callers.
-pub const MAX_PARKED_PER_OWNER: usize = MAX_NONCES_PER_DID;
+/// Most resumable parked tasks one owner holds by default. Past the nonce
+/// store's own per-DID bound an older challenge has already lost its nonce, so
+/// keeping more of one owner's parks would only take room from other callers.
+/// [`BoundedTaskStore::with_max_parked_per_owner`] overrides it.
+pub const MAX_PARKED_PER_OWNER: usize = 2;
 
 /// Slack on the parked TTL for the caller's resend to arrive after it has
 /// waited out its hint or answered its challenge.
 const PARKED_TTL_GRACE_SECS: u64 = 30;
+
+// ponytail: copies of the verifier's nonce limits, so this crate needs no
+// credential crate. Ceiling: a verifier whose nonce TTL outgrows
+// DEFAULT_PARKED_TTL loses parks early. The CLI test
+// `the_parked_ttl_outlives_the_nonce_store_limits` fails when they drift.
+const NONCE_TTL_SECS: u64 = 60;
+const MAX_RETRY_AFTER_SECS: u64 = 60;
 
 /// How long a listener keeps an `AuthRequired` task: the longer of a nonce's
 /// lifetime and the longest retry-after a full nonce store hands out, plus
@@ -86,7 +94,7 @@ pub const DEFAULT_PARKED_TTL: Duration = {
     } else {
         MAX_RETRY_AFTER_SECS
     };
-    Duration::from_secs(longest.unsigned_abs() + PARKED_TTL_GRACE_SECS)
+    Duration::from_secs(longest + PARKED_TTL_GRACE_SECS)
 };
 
 /// A [`TaskStore`] holding at most `capacity` tasks.
@@ -97,6 +105,7 @@ pub const DEFAULT_PARKED_TTL: Duration = {
 pub struct BoundedTaskStore {
     capacity: NonZeroUsize,
     parked_ttl: Duration,
+    max_parked_per_owner: usize,
     /// `Instant::now`, unless a test injects its own clock.
     now: Box<dyn Fn() -> Instant + Send + Sync>,
     tasks: Mutex<Tasks>,
@@ -151,9 +160,17 @@ impl BoundedTaskStore {
         Self {
             capacity,
             parked_ttl,
+            max_parked_per_owner: MAX_PARKED_PER_OWNER,
             now: Box::new(now),
             tasks: Mutex::new(Tasks::default()),
         }
+    }
+
+    /// Most resumable parks one owner keeps. A listener passes the limit of the
+    /// nonce store it verifies with.
+    pub fn with_max_parked_per_owner(mut self, limit: NonZeroUsize) -> Self {
+        self.max_parked_per_owner = limit.get();
+        self
     }
 
     /// Locks the tasks and drops the expired ones, so that every method sees
@@ -241,9 +258,9 @@ impl Tasks {
     }
 
     /// Before `id` parks as `parked`, evicts its owner's oldest other resumable
-    /// parks until the owner holds fewer than [`MAX_PARKED_PER_OWNER`]. Only
-    /// that owner's parks are touched; an unowned park counts against nobody.
-    fn evict_owner_excess(&mut self, id: &str, parked: &Parked) {
+    /// parks until the owner holds fewer than `limit`. Only that owner's parks
+    /// are touched; an unowned park counts against nobody.
+    fn evict_owner_excess(&mut self, id: &str, parked: &Parked, limit: usize) {
         let Some(owner) = parked.owner.as_deref() else {
             return;
         };
@@ -257,11 +274,11 @@ impl Tasks {
                     .then(|| (parked.order, other.clone()))
             })
             .collect();
-        if theirs.len() < MAX_PARKED_PER_OWNER {
+        if theirs.len() < limit {
             return;
         }
         theirs.sort_unstable();
-        for (_, victim) in theirs.iter().take(theirs.len() + 1 - MAX_PARKED_PER_OWNER) {
+        for (_, victim) in theirs.iter().take(theirs.len() + 1 - limit) {
             self.entries.remove(victim);
         }
     }
@@ -296,7 +313,7 @@ impl TaskStore for BoundedTaskStore {
         let finished = task.status.state.is_terminal();
         let parked = park(&mut tasks.next_park, &task, now);
         if let Some(parked) = &parked {
-            tasks.evict_owner_excess(&id, parked);
+            tasks.evict_owner_excess(&id, parked, self.max_parked_per_owner);
         }
         tasks.entries.insert(
             id.clone(),
@@ -333,7 +350,7 @@ impl TaskStore for BoundedTaskStore {
         let finishes = !state.is_terminal() && task.status.state.is_terminal();
         let parked = park(&mut tasks.next_park, &task, now);
         if let Some(parked) = &parked {
-            tasks.evict_owner_excess(&task.id, parked);
+            tasks.evict_owner_excess(&task.id, parked, self.max_parked_per_owner);
         }
         // `evict_owner_excess` never removes the task it makes room for.
         let entry = tasks
@@ -966,8 +983,8 @@ mod tests {
 
     #[test]
     fn the_default_parked_ttl_outlives_a_nonce_and_the_longest_retry_after() {
-        let nonce = Duration::from_secs(NONCE_TTL_SECS.unsigned_abs());
-        let wait = Duration::from_secs(MAX_RETRY_AFTER_SECS.unsigned_abs());
+        let nonce = Duration::from_secs(NONCE_TTL_SECS);
+        let wait = Duration::from_secs(MAX_RETRY_AFTER_SECS);
         assert!(DEFAULT_PARKED_TTL > nonce, "{DEFAULT_PARKED_TTL:?}");
         assert!(DEFAULT_PARKED_TTL > wait, "{DEFAULT_PARKED_TTL:?}");
         assert_eq!(DEFAULT_PARKED_TTL, Duration::from_secs(90));
@@ -984,7 +1001,7 @@ mod tests {
                 clock.now()
             })
         };
-        let wait = MAX_RETRY_AFTER_SECS.unsigned_abs();
+        let wait = MAX_RETRY_AFTER_SECS;
         create_then_park(&store, busy("t1", Some("did:key:zA"), wait)).await;
 
         clock.advance(Duration::from_secs(wait + 5));
@@ -1288,6 +1305,20 @@ mod tests {
         // A busy park counts against its owner too.
         create_then_park(&store, busy("flood-busy", Some("did:key:zFlood"), 5)).await;
         assert_eq!(listed_ids(&store).await, ["flood-busy", "flood9", "other"]);
+    }
+
+    #[tokio::test]
+    async fn a_listener_limit_replaces_the_default_owner_cap() {
+        let store = store(DEFAULT_TASK_CAPACITY.get())
+            .with_max_parked_per_owner(NonZeroUsize::new(3).unwrap());
+        for i in 0..4 {
+            create_then_park(
+                &store,
+                challenged(&format!("flood{i}"), Some("did:key:zFlood")),
+            )
+            .await;
+        }
+        assert_eq!(listed_ids(&store).await, ["flood1", "flood2", "flood3"]);
     }
 
     /// Re-parking the same task never counts it against its own owner, and an

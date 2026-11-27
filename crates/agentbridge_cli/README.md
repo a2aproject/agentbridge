@@ -309,6 +309,7 @@ spawns.
 | `AGENTBRIDGE_MEMBER_HUMAN_DIDS` | — | Comma-separated human DIDs whose agents a listener admits; set, every message must carry a binding from a listed human |
 | `AGENTBRIDGE_ADMISSION_POLICY` | — | Same as `register --admission-policy` |
 | `AGENTBRIDGE_PRESENTER_SOCKET` | — | Unix socket of the credential holder, see [Credentials](#credentials) |
+| `AGENTBRIDGE_WITHHELD_ENV` | — | Comma-separated names removed from the environment of every tool and `dirctl` child agentbridge starts, in addition to the built-in list |
 | `AGENTBRIDGE_AUTH_REQUIRED_POLICY` | `reprove` | `reprove` / `ask` / `deny` when a remote task parks |
 | `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | — | SLIM mTLS client certificate paths (not used for gRPC) |
 | `SLIM_TLS_CA` | — | CA certificate for SLIM server verification |

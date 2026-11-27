@@ -5,6 +5,7 @@
 ### Added
 
 - Initial release.
+- `SLIM_NAMESPACE`, the SLIM namespace of every agentbridge name.
 
 ### Changed
 

@@ -13,10 +13,11 @@
 use std::collections::HashSet;
 use std::process::Command;
 
-use agentbridge_a2a::{A2ABinding, A2ALocator};
+use agentbridge_a2a::{A2ABinding, A2ALocator, SLIM_NAMESPACE};
 use serde_json::Value;
 
 use crate::dir_registry::dirctl_binary;
+use crate::subprocess::withhold_secrets;
 
 /// A directory-resolved (or manually-named) agent, ready to be admitted into
 /// a group's DID trust set and/or invited into a live session.
@@ -171,6 +172,7 @@ pub struct RunningAgentSource {
 impl MemberSource for RunningAgentSource {
     fn resolve(&self) -> Result<Vec<CandidateMember>, String> {
         let mut cmd = Command::new(dirctl_binary());
+        withhold_secrets(&mut cmd);
         cmd.args(["runtime", "list", "--output", "json"]);
         for skill in &self.skills {
             cmd.args(["--skill", skill]);
@@ -538,8 +540,7 @@ impl MemberSource for ExplicitListSource {
 
 // ---------------------------------------------------------------------------
 // `--members <spec>` parsing — the CLI-facing surface shared by every call
-// site that lets a moderator name member sources on the command line
-// (`slim create-group --members ...`, `/slim invite-from <spec>`).
+// site that lets an operator name member sources on the command line.
 // ---------------------------------------------------------------------------
 
 /// Where `running:` asks by default: a local `dirctl daemon`.
@@ -553,7 +554,7 @@ pub fn parse_member_spec(
     parse_member_spec_at(spec, dir, DEFAULT_RUNTIME_ADDR)
 }
 
-/// Parse one `--members`/`invite-from` spec into the `MemberSource` it names:
+/// Parse one `--members` spec into the `MemberSource` it names:
 /// `skill:<skill>` → [`SkillSearchSource`] (DIR records), `running:<skill>` →
 /// [`RunningAgentSource`] (running agents, through the dir-runtime at
 /// `runtime`, without the DIR token), `did:<did>` → [`DidLookupSource`],
@@ -670,7 +671,7 @@ pub fn resolve_members_at(
 /// `copilot` share a tool name, but still answers here for one release, so
 /// until then callers that use this name can still reach either.
 pub fn slim_channel_name(agent_id: &str) -> String {
-    format!("agntcy/agentbridge/{agent_id}-a2a")
+    format!("{SLIM_NAMESPACE}/{agent_id}-a2a")
 }
 
 /// The SLIM name a listener with `did` holds: `agntcy/agentbridge/<key>-a2a`, `<key>`
@@ -679,7 +680,7 @@ pub fn slim_channel_name(agent_id: &str) -> String {
 pub fn did_slim_name(did: &str) -> Option<String> {
     let key = did.trim().strip_prefix("did:key:")?;
     (!key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric()))
-        .then(|| format!("agntcy/agentbridge/{key}-a2a"))
+        .then(|| format!("{SLIM_NAMESPACE}/{key}-a2a"))
 }
 
 /// Where to send to `name`: its DID's name, else its tool's.
@@ -696,16 +697,30 @@ pub fn slim_destination(peer: &CandidateMember) -> String {
         .unwrap_or_else(|| peer_slim_name(&peer.name, Some(&peer.did)))
 }
 
+/// An Ed25519 `did:key`. The same rule as the identity crate's parser,
+/// copied so this crate needs no identity dependency.
+fn is_did_key(did: &str) -> bool {
+    let Some(encoded) = did.strip_prefix("did:key:z") else {
+        return false;
+    };
+    let Ok(bytes) = bs58::decode(encoded).into_vec() else {
+        return false;
+    };
+    let Some(key) = bytes.strip_prefix(&[0xed, 0x01]) else {
+        return false;
+    };
+    <[u8; 32]>::try_from(key).is_ok_and(|key| ed25519_dalek::VerifyingKey::from_bytes(&key).is_ok())
+}
+
 /// The DID whose listener holds `name` ([`did_slim_name`]'s inverse), when
 /// `name` holds a valid `did:key`.
 pub fn did_from_slim_name(name: &str) -> Option<String> {
     let key = name
-        .strip_prefix("agntcy/agentbridge/")?
+        .strip_prefix(SLIM_NAMESPACE)?
+        .strip_prefix('/')?
         .strip_suffix("-a2a")?;
     let did = format!("did:key:{key}");
-    agentbridge_identity::parse_did_key(&did)
-        .is_ok()
-        .then_some(did)
+    is_did_key(&did).then_some(did)
 }
 
 /// [`slim_destination`] for an agent given by its id or DID: the name its
@@ -911,6 +926,7 @@ fn resolve_via_dirctl_query_counted(
 /// The CIDs `dirctl search <query_args>` finds.
 pub fn search_cids(query_args: &[&str], dir: &DirLookupOptions) -> Result<Vec<String>, String> {
     let mut cmd = Command::new(dirctl_binary());
+    withhold_secrets(&mut cmd);
     cmd.arg("search");
     for arg in query_args {
         cmd.arg(arg);
@@ -945,6 +961,7 @@ pub fn search_cids(query_args: &[&str], dir: &DirLookupOptions) -> Result<Vec<St
 /// The OASF record `dirctl pull` returns for `cid`.
 pub fn pull_record_json(cid: &str, dir: &DirLookupOptions) -> Result<Value, String> {
     let mut cmd = Command::new(dirctl_binary());
+    withhold_secrets(&mut cmd);
     cmd.arg("pull")
         .arg(cid)
         .arg("--server-addr")
@@ -1379,12 +1396,10 @@ mod tests {
         );
 
         // A DID with no lease here: its listener's name comes from the DID.
-        let did = agentbridge_identity::AgentIdentity::generate()
-            .unwrap()
-            .did();
+        let did = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
         let key = did.strip_prefix("did:key:").unwrap();
         assert_eq!(
-            local_slim_name(&did, &registry),
+            local_slim_name(did, &registry),
             format!("agntcy/agentbridge/{key}-a2a")
         );
 
@@ -1403,15 +1418,27 @@ mod tests {
 
     #[test]
     fn a_listeners_slim_name_is_a_name_for_its_did() {
-        let did = agentbridge_identity::AgentIdentity::generate()
-            .unwrap()
-            .did();
-        let name = did_slim_name(&did).unwrap();
-        assert_eq!(did_from_slim_name(&name).as_deref(), Some(did.as_str()));
-        assert_eq!(parse_peer_did(&name).as_deref(), Some(did.as_str()));
+        let did = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+        let name = did_slim_name(did).unwrap();
+        assert_eq!(did_from_slim_name(&name).as_deref(), Some(did));
+        assert_eq!(parse_peer_did(&name).as_deref(), Some(did));
         // A tool's name is not a DID's, even when it is a valid multibase id.
         assert_eq!(parse_peer_did("agntcy/agentbridge/copilot-a2a"), None);
         assert_eq!(did_from_slim_name("agntcy/agentbridge/zLeased-a2a"), None);
+    }
+
+    #[test]
+    fn is_did_key_accepts_only_an_ed25519_key() {
+        let did = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+        assert!(is_did_key(did));
+        // The multicodec and the 32-byte key, decoded from the literal above.
+        let bytes = bs58::decode(&did["did:key:z".len()..]).into_vec().unwrap();
+        let encode = |bytes: &[u8]| format!("did:key:z{}", bs58::encode(bytes).into_string());
+        let mut other_codec = bytes.clone();
+        other_codec[1] = 0x02;
+        assert!(!is_did_key(&encode(&other_codec)));
+        assert!(!is_did_key(&encode(&bytes[..bytes.len() - 1])));
+        assert!(!is_did_key("did:key:z0OIl"));
     }
 
     #[test]
@@ -1533,6 +1560,48 @@ mod tests {
         assert!(result.expect("no workloads").is_empty());
         let env = std::fs::read_to_string(&log).expect("dirctl was called");
         assert_eq!(env.trim(), "DIRECTORY_CLIENT_AUTH_MODE=insecure");
+    }
+
+    /// Withholding runs before the directory token is set, so a search still
+    /// hands dirctl that token, and not the inherited one.
+    #[test]
+    #[cfg(unix)]
+    fn a_dir_search_still_sends_the_dir_token_to_dirctl() {
+        let _guard = crate::dir_registry::dirctl_env_lock().lock().expect("lock");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let log = dir.path().join("env.log");
+        let path = dir.path().join("fake_dirctl.sh");
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\nenv | grep ^DIRECTORY_CLIENT_ > '{}'\n",
+                log.display()
+            ),
+        )
+        .expect("write script");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        wait_until_executable(&path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
+        std::env::set_var("DIRECTORY_CLIENT_GITHUB_TOKEN", "inherited-token");
+
+        let result = search_cids(
+            &["--skill", "x"],
+            &DirLookupOptions {
+                gh_token: Some("dir-token".to_string()),
+                ..test_dir()
+            },
+        );
+
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
+        std::env::remove_var("DIRECTORY_CLIENT_GITHUB_TOKEN");
+        assert!(result.expect("search").is_empty());
+        let env = std::fs::read_to_string(&log).expect("dirctl was called");
+        assert!(
+            env.contains("DIRECTORY_CLIENT_GITHUB_TOKEN=dir-token"),
+            "{env}"
+        );
+        assert!(!env.contains("inherited-token"), "{env}");
     }
 
     /// The bug this guards: the limit was applied to the raw list, so one

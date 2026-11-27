@@ -14,12 +14,10 @@ use crate::auth_required::{run_auth_required_loop, AuthRequiredConfig};
 use crate::client_access::ClientAccess;
 use agentbridge_a2a::{
     insert_dest_did, message_content, A2ABinding, A2AChannel, A2AChannelBuilder, A2ALocator,
+    SLIM_NAMESPACE,
 };
 use slim_bindings::{BackoffConfig, ClientConfig, ExponentialBackoff, Name, Service};
 use tokio::runtime::Builder as TokioRuntimeBuilder;
-
-const DEFAULT_LOCAL_ORG: &str = "agntcy";
-const DEFAULT_LOCAL_NAMESPACE: &str = "agentbridge";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveA2ATaskAdapterConfig {
@@ -545,10 +543,7 @@ fn canonical_slim_name(agent_id: &str) -> String {
     if agent_id.contains('/') {
         agent_id.to_string()
     } else {
-        format!(
-            "{}/{}/{}",
-            DEFAULT_LOCAL_ORG, DEFAULT_LOCAL_NAMESPACE, agent_id
-        )
+        format!("{SLIM_NAMESPACE}/{agent_id}")
     }
 }
 
@@ -1090,9 +1085,9 @@ mod transport_tests {
                      peer's DID is required to pin it; address the peer by did:key:…"
                 );
                 for blank in ["", "  "] {
-                    let err = require_peer_did_when_open(Some(blank), "request-invite")
+                    let err = require_peer_did_when_open(Some(blank), "send")
                         .expect_err("blank peer DID");
-                    assert!(err.starts_with("request-invite: open admission"), "{err}");
+                    assert!(err.starts_with("send: open admission"), "{err}");
                 }
             }
         }

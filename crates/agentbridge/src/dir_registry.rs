@@ -4,6 +4,8 @@ use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+use crate::subprocess::withhold_secrets;
+
 // --- DIR publish / search via dirctl ----------------------------------------
 
 /// Wrap an A2A `AgentCard` (as JSON) into the OASF record shape DIR expects.
@@ -132,6 +134,7 @@ pub fn publish_record(
         .map_err(|e| DirError::PublishFailed(format!("write temp file: {e}")))?;
 
     let mut cmd = Command::new(dirctl_binary());
+    withhold_secrets(&mut cmd);
     cmd.arg("push")
         .arg(&tmp)
         .arg("--server-addr")

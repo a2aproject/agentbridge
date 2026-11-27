@@ -18,7 +18,7 @@ pub use channel::{
     request_context, A2AChannel, A2AChannelBuilder, A2AGroupChannel, A2AGroupChannelBuilder,
     GroupMember,
 };
-pub use locator::{A2ABinding, A2ALocator};
+pub use locator::{A2ABinding, A2ALocator, SLIM_NAMESPACE};
 pub use metadata::{
     challenge_from_message, dest_did_from_message, insert_challenge, insert_dest_did,
     insert_retry_after, retry_after_from_message, A2A_CHALLENGE_METADATA_KEY,

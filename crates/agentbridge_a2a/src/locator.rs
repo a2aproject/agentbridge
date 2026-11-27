@@ -17,6 +17,12 @@ use a2a::{
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// The organization and namespace of every agentbridge SLIM name: a listener
+/// holds `agntcy/agentbridge/<name>-a2a`.
+// ponytail: one fixed namespace. Ceiling: two deployments on one SLIM node
+// share names, so give them separate nodes.
+pub const SLIM_NAMESPACE: &str = "agntcy/agentbridge";
+
 /// Official A2A protocol bindings, including SLIMRPC.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum A2ABinding {

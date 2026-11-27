@@ -4,11 +4,11 @@ use libfuzzer_sys::fuzz_target;
 
 use agentbridge::member_source::{parse_member_spec, DirLookupOptions};
 
-// `--members <spec>` reaches this parser straight from the command line and
-// from `/slim invite-from` in the shell, so the string is operator-supplied
-// and frequently pasted. Parsing must reject anything it does not fully
-// understand: a spec that survives becomes a group member, and an empty name
-// or DID would put an unaddressable entry into the invite list.
+// `--members <spec>` reaches this parser straight from the command line, so
+// the string is operator-supplied and frequently pasted. Parsing must reject
+// anything it does not fully understand: a spec that survives becomes a group
+// member, and an empty name or DID would put an unaddressable entry into the
+// member list.
 fuzz_target!(|data: &[u8]| {
     let Ok(spec) = std::str::from_utf8(data) else {
         return;

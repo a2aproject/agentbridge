@@ -515,8 +515,8 @@ fn dirctl_json_with(args: &[&str], flags: &[&str], server: &str) -> anyhow::Resu
             cmd.env_remove(&key);
         }
     }
-    for name in agentbridge::subprocess::WITHHELD_FROM_HARNESS {
-        if *name != "DIRECTORY_CLIENT_GITHUB_TOKEN" {
+    for name in agentbridge::subprocess::withheld_names() {
+        if name != "DIRECTORY_CLIENT_GITHUB_TOKEN" {
             cmd.env_remove(name);
         }
     }

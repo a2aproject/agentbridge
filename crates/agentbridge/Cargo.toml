@@ -13,9 +13,9 @@ name = "agentbridge"
 [dependencies]
 agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.1.0", path = "../agentbridge_mas" }
 agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.1.0", path = "../agentbridge_a2a", default-features = false }
-agentbridge_identity = { package = "agntcy-agentbridge-identity", version = "0.1.0", path = "../agentbridge_identity" }
+bs58 = "0.5"
+ed25519-dalek = "2.2"
 url = "2"
-agentbridge_credential = { package = "agntcy-agentbridge-credential", version = "0.1.0", path = "../agentbridge_credential" }
 a2a = { package = "a2a-lf", version = "0.4.3" }
 a2a-server = { package = "a2a-server-lf", version = "0.6.0" }
 async-trait = "0.1"

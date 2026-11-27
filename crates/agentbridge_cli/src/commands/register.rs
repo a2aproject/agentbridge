@@ -1,5 +1,6 @@
 use std::fs;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -1179,7 +1180,11 @@ impl AgentBridgeRequestHandler {
                     gate,
                     session_bound,
                 },
-                BoundedTaskStore::new(DEFAULT_TASK_CAPACITY, DEFAULT_PARKED_TTL),
+                BoundedTaskStore::new(DEFAULT_TASK_CAPACITY, DEFAULT_PARKED_TTL)
+                    .with_max_parked_per_owner(
+                        NonZeroUsize::new(agentbridge_credential::nonce::MAX_NONCES_PER_DID)
+                            .expect("the nonce store admits at least one challenge per DID"),
+                    ),
             ),
             ready,
             agent_id: agent_id.to_string(),
@@ -4506,6 +4511,21 @@ test push ... FAILED
         let expired = agentbridge_credential::nonce::NONCE_TTL_SECS + 1;
         let fresh = challenge_of(challenge_for(&gate, "task-9", "did:key:zNew", expired));
         assert_eq!(fresh.task_id, "task-9");
+    }
+
+    #[test]
+    fn the_parked_ttl_outlives_the_nonce_store_limits() {
+        use agentbridge::bounded_task_store::DEFAULT_PARKED_TTL;
+        use agentbridge_credential::nonce::{MAX_RETRY_AFTER_SECS, NONCE_TTL_SECS};
+        let secs = |n: i64| std::time::Duration::from_secs(u64::try_from(n).unwrap());
+        assert!(
+            DEFAULT_PARKED_TTL > secs(NONCE_TTL_SECS),
+            "{DEFAULT_PARKED_TTL:?}"
+        );
+        assert!(
+            DEFAULT_PARKED_TTL > secs(MAX_RETRY_AFTER_SECS),
+            "{DEFAULT_PARKED_TTL:?}"
+        );
     }
 
     #[test]

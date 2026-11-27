@@ -11,6 +11,7 @@ use agentbridge::{
     },
     open_profile_adapter,
 };
+use agentbridge_a2a::SLIM_NAMESPACE;
 use agentbridge_mas::{TaskAdapter, ToolAdapter, ToolCall, ToolProvider, ToolResult};
 use agentbridge_slim::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
 use std::sync::{Arc, Mutex};
@@ -911,9 +912,7 @@ fn build_agents(
             let config = LiveA2ATaskAdapterConfig {
                 endpoint: endpoint.clone(),
                 agent_id: "coordinator".to_string(),
-                local_name: Some(format!(
-                    "agntcy/agentbridge/coordinator-{session}-a2a-client"
-                )),
+                local_name: Some(format!("{SLIM_NAMESPACE}/coordinator-{session}-a2a-client")),
                 peer_agent_id: agent_id.clone(),
                 destination: Some(agentbridge::member_source::local_slim_name(
                     &agent_id,

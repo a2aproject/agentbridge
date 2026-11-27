@@ -20,29 +20,47 @@ use std::sync::Mutex;
 /// Environment variables holding secrets, or paths to private keys, that
 /// agentbridge needs and the harness must not inherit: a harness runs prompts
 /// from remote peers and replies to them.
-pub const WITHHELD_FROM_HARNESS: &[&str] = &[
+const WITHHELD_FROM_HARNESS: &[&str] = &[
     // The human root secret every agent key is derived from.
     "SLIM_HUMAN_SEED",
     "SLIM_SHARED_SECRET",
-    "AGENTBRIDGE_SSH_PASSPHRASE",
-    "AGENTBRIDGE_MEMORY_KEY",
     "SLIM_TLS_KEY",
     "A2A_TLS_KEY",
     "SLIM_AUTH_TOKEN_FILE",
-    // The channel manager's API token, as a path.
-    "AGENTBRIDGE_CHANNEL_MANAGER_TOKEN_FILE",
-    // The GitHub token used for the Agent Directory; agentbridge sets it only
-    // on the `dirctl` it runs.
+    // The GitHub token for the Agent Directory; set only on the dirctl agentbridge runs.
     "DIRECTORY_CLIENT_GITHUB_TOKEN",
     // Where the credential holder listens.
     "AGENTBRIDGE_PRESENTER_SOCKET",
+    // Names the embedder's extra withheld variables, so a harness cannot read them.
+    "AGENTBRIDGE_WITHHELD_ENV",
 ];
 
-/// Remove [`WITHHELD_FROM_HARNESS`] from `cmd`'s environment, whether inherited
-/// or set on `cmd`. Call it last, after the adapter's own `env` calls, so no
-/// profile setting can put them back.
+/// The names withheld from a child: [`WITHHELD_FROM_HARNESS`] plus the
+/// comma-separated names in `AGENTBRIDGE_WITHHELD_ENV`, read at each call.
+pub fn withheld_names() -> Vec<String> {
+    withheld_names_with(std::env::var("AGENTBRIDGE_WITHHELD_ENV").ok().as_deref())
+}
+
+fn withheld_names_with(extra: Option<&str>) -> Vec<String> {
+    WITHHELD_FROM_HARNESS
+        .iter()
+        .map(|name| name.to_string())
+        .chain(
+            extra
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_string),
+        )
+        .collect()
+}
+
+/// Remove [`withheld_names`] from `cmd`'s environment. A harness spawn calls it
+/// after its own `env` calls, so no profile setting puts a name back. A `dirctl`
+/// spawn calls it before setting the directory token, which is on the list.
 pub fn withhold_secrets(cmd: &mut Command) -> &mut Command {
-    for name in WITHHELD_FROM_HARNESS {
+    for name in withheld_names() {
         cmd.env_remove(name);
     }
     cmd
@@ -149,6 +167,43 @@ mod tests {
             String::from_utf8_lossy(&out.stdout).trim(),
             "unset unset kept"
         );
+    }
+
+    #[test]
+    fn withheld_names_add_the_setting_to_the_default_list() {
+        let names = withheld_names_with(Some(" EXTRA_A, ,EXTRA_B "));
+        assert!(names.contains(&"EXTRA_A".to_string()), "{names:?}");
+        assert!(names.contains(&"EXTRA_B".to_string()), "{names:?}");
+        assert!(names.contains(&"SLIM_HUMAN_SEED".to_string()), "{names:?}");
+        assert_eq!(names.len(), WITHHELD_FROM_HARNESS.len() + 2, "{names:?}");
+    }
+
+    #[test]
+    fn withheld_names_without_the_setting_is_the_default_list() {
+        let names = withheld_names_with(None);
+        assert_eq!(names.len(), WITHHELD_FROM_HARNESS.len());
+        assert!(names
+            .iter()
+            .map(String::as_str)
+            .eq(WITHHELD_FROM_HARNESS.iter().copied()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn names_in_the_withheld_env_setting_do_not_reach_the_child() {
+        let _guard = crate::env_lock().lock().unwrap();
+        std::env::set_var("AGENTBRIDGE_WITHHELD_ENV", "EXTRA_A,EXTRA_B");
+        let mut cmd = Command::new("/bin/sh");
+        cmd.env("EXTRA_A", "a")
+            .env("EXTRA_B", "b")
+            .arg("-c")
+            .arg("echo ${EXTRA_A-unset}${EXTRA_B-unset}");
+        withhold_secrets(&mut cmd);
+
+        let out = cmd.output();
+        std::env::remove_var("AGENTBRIDGE_WITHHELD_ENV");
+        let out = out.unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "unsetunset");
     }
 
     /// Exits successfully straight away.
