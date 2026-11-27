@@ -8,9 +8,9 @@ pub struct SessionContext {
     pub verified: bool,
     pub claims: Vec<String>,
     /// The peer's DID, once established for this session. `None` until an
-    /// identity layer sets it. On the agentbridge SLIM path this is proven
-    /// from a DID-signed payload (`did_proven`); a locally set `verified`
-    /// bool is not application auth.
+    /// identity layer sets it. On the SLIM path this is proven from a
+    /// DID-signed payload (`did_proven`); a locally set `verified` bool is
+    /// not application auth.
     pub did: Option<String>,
     /// True only after a signature on the message bound this [`did`].
     pub did_proven: bool,
@@ -28,8 +28,8 @@ impl SessionContext {
         }
     }
 
-    /// Attach a DID that has not been proven. Not sufficient for the
-    /// agentbridge SLIM send/recv gate.
+    /// Attach a DID that has not been proven. Not sufficient for the SLIM
+    /// send/recv gate.
     pub fn with_did(mut self, did: impl Into<String>) -> Self {
         self.did = Some(did.into());
         self.did_proven = false;

@@ -13,9 +13,8 @@ use serde_json::{json, Value};
 
 use crate::dcql::{DcqlQuery, MAX_CLAIMS_PER_QUERY};
 use crate::jwks::JwksStore;
-use crate::vault::pin_issuer;
 use crate::verify::VerifiedPresentation;
-use crate::CredentialError;
+use crate::{pin_issuer, CredentialError};
 
 /// One trusted issuer and what its credentials must carry.
 #[derive(Debug, Clone, Deserialize)]

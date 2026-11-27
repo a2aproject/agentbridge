@@ -14,11 +14,41 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::dcql::{self, DcqlQuery, ReleasePolicy, Selection};
-use crate::vault::CredentialVault;
+use crate::nonce::Challenge;
+use crate::source::CredentialSource;
 use crate::CredentialError;
 
 /// Upper bound on the challenge nonce; the protocol issues 16 random bytes.
 const MAX_NONCE_BYTES: usize = 128;
+
+/// Answer `challenge`, the JSON a peer sent, with what `policy` releases. `Err`
+/// is the reason the sender refuses.
+pub fn present(
+    source: &dyn CredentialSource,
+    policy: &ReleasePolicy,
+    identity: &AgentIdentity,
+    peer_did: Option<&str>,
+    challenge: &str,
+    now: i64,
+) -> Result<String, String> {
+    // The audience check cannot run without knowing who we dialled.
+    let peer_did =
+        peer_did.ok_or("the peer's DID is unknown, so the challenge audience cannot be checked")?;
+    let challenge: Challenge =
+        serde_json::from_str(challenge).map_err(|e| format!("malformed challenge: {e}"))?;
+    let query = DcqlQuery::parse(&challenge.dcql_query).map_err(|e| e.to_string())?;
+    answer_challenge(
+        source,
+        identity,
+        policy,
+        peer_did,
+        &challenge.aud,
+        &challenge.nonce,
+        &query,
+        now,
+    )
+    .map_err(|e| e.to_string())
+}
 
 /// Answer a challenge: validate its audience, pick what to disclose, and sign.
 ///
@@ -26,7 +56,7 @@ const MAX_NONCE_BYTES: usize = 128;
 /// as its audience is refused before anything is selected or signed.
 #[allow(clippy::too_many_arguments)]
 pub fn answer_challenge(
-    vault: &dyn CredentialVault,
+    source: &dyn CredentialSource,
     identity: &AgentIdentity,
     policy: &ReleasePolicy,
     peer_did: &str,
@@ -45,7 +75,7 @@ pub fn answer_challenge(
             "the challenge nonce must be 1 to {MAX_NONCE_BYTES} bytes"
         )));
     }
-    let selection = dcql::select(vault, &identity.did(), query, policy, peer_did, now)?;
+    let selection = dcql::select(source, &identity.did(), query, policy, peer_did, now)?;
     build(identity, &selection, nonce, aud, now)
 }
 
@@ -95,8 +125,9 @@ pub(crate) fn build(
 mod tests {
     use super::*;
     use crate::sd_jwt::decode_json;
-    use crate::testkit::{b64, base_claims, base_header, credential, issuer_key, selection, NOW};
-    use crate::vault::tests::sqlcipher_vault;
+    use crate::testkit::{
+        b64, base_claims, base_header, credential, issuer_key, selection, MemorySource, NOW,
+    };
     use ed25519_dalek::{Signature, Verifier};
 
     fn disclosure(name: &str, value: &str) -> String {
@@ -243,13 +274,12 @@ mod tests {
     #[test]
     fn answer_challenge_refuses_a_foreign_audience_first() {
         let id = AgentIdentity::generate().unwrap();
-        let vault = sqlcipher_vault();
         let query = DcqlQuery {
             credentials: vec![],
         };
-        // Would hit `select` (and its empty vault) if the audience check ran later.
+        // Would hit `select` (and its empty source) if the audience check ran later.
         let err = answer_challenge(
-            &vault,
+            &MemorySource(vec![]),
             &id,
             &ReleasePolicy::default(),
             "did:key:dialled",
@@ -265,13 +295,12 @@ mod tests {
     #[test]
     fn answer_challenge_refuses_an_empty_or_oversized_nonce() {
         let id = AgentIdentity::generate().unwrap();
-        let vault = sqlcipher_vault();
         let query = DcqlQuery {
             credentials: vec![],
         };
         for nonce in [String::new(), "n".repeat(MAX_NONCE_BYTES + 1)] {
             let err = answer_challenge(
-                &vault,
+                &MemorySource(vec![]),
                 &id,
                 &ReleasePolicy::default(),
                 "did:key:p",
@@ -283,5 +312,60 @@ mod tests {
             .unwrap_err();
             assert!(err.to_string().contains("nonce"), "{err}");
         }
+    }
+
+    #[test]
+    fn present_without_peer_did_refuses() {
+        let id = AgentIdentity::generate().unwrap();
+        let err = present(
+            &MemorySource(vec![]),
+            &ReleasePolicy::new(&[&["groups"]]),
+            &id,
+            None,
+            "{}",
+            NOW,
+        )
+        .expect_err("no audience to check");
+        assert!(err.contains("peer's DID is unknown"), "{err}");
+    }
+
+    #[test]
+    fn present_answers_a_challenge_as_a_listener_mints_it() {
+        let id = AgentIdentity::generate().unwrap();
+        let discs = [crate::testkit::disclosure("groups", "platform-admins")];
+        let claims = base_claims(&id, &discs);
+        let cred = credential(&issuer_key(), &base_header(), &claims, &discs);
+        let source = MemorySource(vec![crate::record(&cred, NOW).unwrap()]);
+
+        let peer_did = "did:key:zPeer";
+        let dcql_query = json!({
+            "credentials": [{
+                "id": "admission",
+                "format": crate::SD_JWT_FORMAT,
+                "meta": {"vct_values": [claims["vct"].clone()]},
+                "claims": [{"path": ["groups"]}],
+            }]
+        })
+        .to_string();
+        let challenge = crate::NonceStore::new(peer_did, dcql_query)
+            .issue("t1", "did:key:unused", NOW)
+            .unwrap();
+        let challenge = serde_json::to_string(&challenge).unwrap();
+
+        let token = present(
+            &source,
+            &ReleasePolicy::new(&[&["groups"]]),
+            &id,
+            Some(peer_did),
+            &challenge,
+            NOW,
+        )
+        .expect("presents");
+
+        // Exactly the one released disclosure, verbatim, then a signed KB-JWT.
+        let parts: Vec<&str> = token.split('~').collect();
+        assert_eq!(parts.len(), 3, "{token}");
+        assert_eq!(parts[1], discs[0]);
+        assert!(verifies(&id, &token));
     }
 }

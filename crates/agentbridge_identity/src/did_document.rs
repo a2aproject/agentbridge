@@ -7,19 +7,15 @@ use serde_json::{json, Value};
 
 use crate::{IdentityError, ED25519_MULTICODEC};
 
-/// The DID, its verification method id, and its document for `key`: 32 raw
-/// bytes, or 33 with OpenPGP's `0x40` native-point prefix.
+/// The DID, its verification method id, and its document for `key`, the 32 raw
+/// public key bytes.
 pub fn ed25519_did_document(key: &[u8]) -> Result<(String, String, Value), IdentityError> {
-    let key = match key {
-        [0x40, rest @ ..] if rest.len() == 32 => rest,
-        _ if key.len() == 32 => key,
-        _ => {
-            return Err(IdentityError::InvalidDid(format!(
-                "unexpected Ed25519 key material length: {}",
-                key.len()
-            )))
-        }
-    };
+    if key.len() != 32 {
+        return Err(IdentityError::InvalidDid(format!(
+            "unexpected Ed25519 key material length: {}",
+            key.len()
+        )));
+    }
 
     let mut multicodec = Vec::with_capacity(ED25519_MULTICODEC.len() + key.len());
     multicodec.extend_from_slice(&ED25519_MULTICODEC);
@@ -63,10 +59,6 @@ mod tests {
         let (did, vm_id, doc) = ed25519_did_document(&identity.verifying_key_bytes()).unwrap();
         assert_eq!(did, identity.did());
         assert_eq!(doc["authentication"][0], vm_id.as_str());
-
-        let mut prefixed = vec![0x40];
-        prefixed.extend_from_slice(&identity.verifying_key_bytes());
-        assert_eq!(ed25519_did_document(&prefixed).unwrap().0, did);
         assert!(ed25519_did_document(&[0x01; 31]).is_err());
     }
 }

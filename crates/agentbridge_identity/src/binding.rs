@@ -44,9 +44,8 @@ pub fn looks_like_binding(bytes: &[u8]) -> bool {
 
 /// Issue a binding: `human` signs that `agent_did` is its agent `agent_name`.
 ///
-/// The human key is the root identity — an SSH key published at
-/// `github.com/<user>.keys` in the published-keys model — so issuing requires the human
-/// secret, exactly as deriving the agent key already does.
+/// The human key is the root identity, so issuing requires the human secret,
+/// exactly as deriving the agent key already does.
 pub fn issue_binding(
     human: &AgentIdentity,
     agent_did: &str,

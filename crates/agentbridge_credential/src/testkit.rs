@@ -11,11 +11,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 #[cfg(test)]
-use crate::sd_jwt::{import, parse_sd_jwt};
-#[cfg(test)]
-use crate::vault::tests::sqlcipher_vault;
+use crate::sd_jwt::{parse_sd_jwt, record};
 #[cfg(test)]
 use crate::Selection;
+use crate::{CredentialError, CredentialRecord, CredentialSource};
 
 pub const ISS: &str = "https://idp.example/realms/eng";
 pub const NOW: i64 = 1_700_000_000;
@@ -64,11 +63,20 @@ pub fn credential(key: &SigningKey, header: &Value, claims: &Value, discs: &[Str
     raw
 }
 
-/// `cred` imported, with its first `take` disclosures chosen.
+/// A holder's credentials, held in memory.
+pub struct MemorySource(pub Vec<CredentialRecord>);
+
+impl CredentialSource for MemorySource {
+    fn list(&self) -> Result<Vec<CredentialRecord>, CredentialError> {
+        Ok(self.0.clone())
+    }
+}
+
+/// `cred` recorded, with its first `take` disclosures chosen.
 #[cfg(test)]
 pub(crate) fn selection(cred: &str, take: usize) -> Selection {
     Selection {
-        record: import(&sqlcipher_vault(), cred, 1_000).unwrap(),
+        record: record(cred, 1_000).unwrap(),
         disclosures: parse_sd_jwt(cred).unwrap().disclosures[..take].to_vec(),
     }
 }

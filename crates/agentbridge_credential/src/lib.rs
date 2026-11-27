@@ -1,26 +1,28 @@
 // Copyright AGNTCY Contributors (https://github.com/agntcy)
 // SPDX-License-Identifier: Apache-2.0
 
-//! Verifiable credential handling for agentbridge: a local vault, and the SD-JWT VC
-//! format that currently fills it.
+//! The verifiable credential protocol for agentbridge: challenge and verify on
+//! the listener side, select and present on the holder side, with SD-JWT VC as
+//! the one format.
 //!
-//! The two are deliberately separate. [`vault`] and [`store`] know nothing
-//! about SD-JWT — they keep opaque credential bytes under columns they can
-//! query — while [`sd_jwt`] owns everything tilde-separated. A second
-//! credential format lands as a sibling of `sd_jwt`, not as a change to the
-//! storage.
+//! agentbridge stores no credential. The holder's credentials come from a
+//! [`CredentialSource`] the embedder implements over its own storage, and
+//! [`sd_jwt::record`] turns an issued credential into the record it stores. A
+//! holder in another process answers through [`bridge`]. A second credential
+//! format lands as a sibling of `sd_jwt`.
 
+// ponytail: Unix socket only. Ceiling: on Windows the CLI cannot present a credential out of process (it refuses the challenge); a named pipe comes when a Windows embedder needs it.
+#[cfg(unix)]
+pub mod bridge;
 pub mod dcql;
 pub mod jwks;
 pub mod nonce;
-pub mod oid4vci;
 pub mod policy;
 pub mod presentation;
 pub mod sd_jwt;
-pub mod store;
+pub mod source;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
-pub mod vault;
 pub mod verify;
 
 use thiserror::Error;
@@ -29,10 +31,10 @@ use thiserror::Error;
 #[non_exhaustive]
 pub enum CredentialError {
     /// The credential could not be read. Never embeds the credential itself —
-    /// raw bytes stay inside the vault.
+    /// raw bytes stay with the holder.
     #[error("malformed credential: {0}")]
     Malformed(String),
-    #[error("vault storage error: {0}")]
+    #[error("storage error: {0}")]
     Storage(String),
     /// Well-formed input that failed a check — an issuance response, a
     /// challenge, or a key lookup.
@@ -59,21 +61,22 @@ pub(crate) fn printable(s: &str) -> String {
     out
 }
 
+/// Issuer identifiers match apart from one trailing slash; every issuer
+/// comparison goes through this.
+pub fn pin_issuer(issuer: &str) -> &str {
+    issuer.strip_suffix('/').unwrap_or(issuer)
+}
+
 pub use dcql::{select, ClaimQuery, CredentialQuery, DcqlQuery, ReleasePolicy, Selection};
 pub use jwks::JwksStore;
 pub use nonce::{Challenge, NonceStore};
-pub use oid4vci::{check_id_token, proof_jwt, IdTokenClaims, IdpOrigin};
 pub use policy::{AdmissionPolicy, Decision, IssuerPolicy};
-pub use presentation::answer_challenge;
+pub use presentation::{answer_challenge, present};
 pub use sd_jwt::{
-    import, parse_presentation, parse_sd_jwt, Disclosure, Jwt, ParsedCredential,
+    parse_presentation, parse_sd_jwt, record, Disclosure, Jwt, ParsedCredential,
     ParsedPresentation, SD_JWT_FORMAT,
 };
-pub use store::{CredentialRecord, SqlCipherVault};
-pub use vault::{
-    default_backend, default_vault, pin_issuer, CredentialVault, KeychainVault, VaultBackend,
-    CREDENTIAL_KEY_PREFIX,
-};
+pub use source::{CredentialRecord, CredentialSource};
 pub use verify::{verify, VerifiedPresentation};
 
 #[cfg(test)]

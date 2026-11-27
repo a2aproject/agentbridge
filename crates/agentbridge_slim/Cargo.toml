@@ -17,7 +17,6 @@ agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.1.0", path 
 agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.1.0", path = "../agentbridge_a2a", features = ["slim"] }
 agentbridge_policy = { package = "agntcy-agentbridge-policy", version = "0.1.0", path = "../agentbridge_policy" }
 agentbridge_identity = { package = "agntcy-agentbridge-identity", version = "0.1.0", path = "../agentbridge_identity" }
-agentbridge_credential = { package = "agntcy-agentbridge-credential", version = "0.1.0", path = "../agentbridge_credential" }
 serde_json = "1.0"
 slim_bindings = { package = "agntcy-slim-bindings", version = "3.5.1" }
 # Not used directly: holds the transitive mls-rs line together. slim-persistence
@@ -29,6 +28,4 @@ tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-agentbridge_credential = { package = "agntcy-agentbridge-credential", version = "0.1.0", path = "../agentbridge_credential", features = ["testkit"] }
-tempfile = "3"
 tracing-subscriber = "0.3"

@@ -1587,14 +1587,14 @@ mod tests {
         // Set in agentbridge's own environment, so `pass_env` would copy them.
         let prior: Vec<_> = [
             "SLIM_TLS_KEY",
-            "OP_SERVICE_ACCOUNT_TOKEN",
+            "AGENTBRIDGE_MEMORY_KEY",
             "DIRECTORY_CLIENT_GITHUB_TOKEN",
         ]
         .iter()
         .map(|name| (*name, std::env::var_os(name)))
         .collect();
         std::env::set_var("SLIM_TLS_KEY", "/keys/slim.key");
-        std::env::set_var("OP_SERVICE_ACCOUNT_TOKEN", "ops-token");
+        std::env::set_var("AGENTBRIDGE_MEMORY_KEY", "memory-key");
         std::env::set_var("DIRECTORY_CLIENT_GITHUB_TOKEN", "gh-token");
         let profile = parse_profile(
             r#"{
@@ -1602,8 +1602,8 @@ mod tests {
               "bin": "/bin/sh",
               "current_dir_workdir": false,
               "env": { "SLIM_HUMAN_SEED": "root-secret" },
-              "pass_env": ["SLIM_TLS_KEY", "OP_SERVICE_ACCOUNT_TOKEN", "DIRECTORY_CLIENT_GITHUB_TOKEN"],
-              "execute": { "args": ["-c", "echo seed=${SLIM_HUMAN_SEED-unset} tls=${SLIM_TLS_KEY-unset} op=${OP_SERVICE_ACCOUNT_TOKEN-unset} dir=${DIRECTORY_CLIENT_GITHUB_TOKEN-unset}"] },
+              "pass_env": ["SLIM_TLS_KEY", "AGENTBRIDGE_MEMORY_KEY", "DIRECTORY_CLIENT_GITHUB_TOKEN"],
+              "execute": { "args": ["-c", "echo seed=${SLIM_HUMAN_SEED-unset} tls=${SLIM_TLS_KEY-unset} mem=${AGENTBRIDGE_MEMORY_KEY-unset} dir=${DIRECTORY_CLIENT_GITHUB_TOKEN-unset}"] },
               "result": { "kind": "stdout" }
             }"#,
         )
@@ -1619,7 +1619,7 @@ mod tests {
         }
         assert_eq!(
             out.unwrap().trim(),
-            "seed=unset tls=unset op=unset dir=unset"
+            "seed=unset tls=unset mem=unset dir=unset"
         );
     }
 

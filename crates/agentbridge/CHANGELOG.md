@@ -8,4 +8,4 @@
 
 ### Changed
 
-- `live_adapter` moved to `agntcy-agentbridge-slim`.
+- The live A2A adapter moved to `agntcy-agentbridge-slim`.

@@ -826,7 +826,7 @@ fn dispatch_peer_handoff(
     let registry = LocalAdapterRegistry::from_env();
     let target = resolve_handoff_target(to, slim_fallback, &registry)?;
     require_handoff_peer_did(&target, to)?;
-    let adapter = super::egress::live_adapter(LiveA2ATaskAdapterConfig {
+    let adapter = super::egress::adapter(LiveA2ATaskAdapterConfig {
         endpoint: target.slim_endpoint.clone().unwrap_or_default(),
         agent_id: from.to_string(),
         local_name: None,
@@ -4330,9 +4330,8 @@ test push ... FAILED
         .unwrap();
         let gate = CredentialGate::load(&policy, LISTENER_DID).unwrap();
 
-        let vault = agentbridge_credential::SqlCipherVault::open(&dir.path().join("vault.db"), "k")
-            .unwrap();
-        agentbridge_credential::import(&vault, &cred, now).unwrap();
+        let source =
+            testkit::MemorySource(vec![agentbridge_credential::record(&cred, now).unwrap()]);
 
         let task = agentbridge_identity::wrap_signed_message(&agent, b"real prompt").unwrap();
         let msg = sample_request(String::from_utf8(task).unwrap()).message;
@@ -4343,18 +4342,12 @@ test push ... FAILED
         else {
             panic!("an unpresented message must be challenged");
         };
-        let challenge: agentbridge_credential::Challenge = serde_json::from_str(&json).unwrap();
-
-        let policy = agentbridge_credential::ReleasePolicy::new(&[&["groups"]]);
-        let query = agentbridge_credential::DcqlQuery::parse(&challenge.dcql_query).unwrap();
-        let token = agentbridge_credential::answer_challenge(
-            &vault,
+        let token = agentbridge_credential::present(
+            &source,
+            &agentbridge_credential::ReleasePolicy::new(&[&["groups"]]),
             &agent,
-            &policy,
-            LISTENER_DID,
-            &challenge.aud,
-            &challenge.nonce,
-            &query,
+            Some(LISTENER_DID),
+            &json,
             now,
         )
         .unwrap();
@@ -5201,7 +5194,7 @@ test push ... FAILED
                     "agntcy/agentbridge/callee-a2a".to_string()
                 };
                 std::thread::spawn(move || {
-                    let adapter = egress::live_adapter(LiveA2ATaskAdapterConfig {
+                    let adapter = egress::adapter(LiveA2ATaskAdapterConfig {
                         endpoint,
                         agent_id: "caller".to_string(),
                         local_name: Some("agntcy/agentbridge/caller-a2a".to_string()),

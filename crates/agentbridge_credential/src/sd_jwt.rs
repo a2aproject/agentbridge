@@ -1,7 +1,7 @@
 // Copyright AGNTCY Contributors (https://github.com/agntcy)
 // SPDX-License-Identifier: Apache-2.0
 
-//! SD-JWT VC: the one credential format the vault currently holds.
+//! SD-JWT VC: the one credential format agentbridge currently reads.
 //!
 //! **Parsing here is mostly structural.** Nothing verifies the issuer
 //! signature, checks the key binding or evaluates any policy: a credential
@@ -12,7 +12,7 @@
 //! The one binding that is checked: every disclosure must be committed to by
 //! a digest in the issuer JWT's top-level `_sd`, or by a `{"...": digest}`
 //! array-element marker. A disclosure the issuer never committed to would read
-//! as an issuer claim to anyone who pulls the credential out of the vault, so
+//! as an issuer claim to anyone who pulls the credential out of storage, so
 //! it is refused here rather than left to each caller. Only `sha-256` digests
 //! can be checked; any other `_sd_alg` is refused.
 //!
@@ -28,9 +28,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
-use crate::store::CredentialRecord;
-
-use crate::vault::CredentialVault;
+use crate::source::CredentialRecord;
 use crate::{printable, CredentialError};
 
 /// The only issuer JWT `typ` this module reads.
@@ -49,7 +47,7 @@ pub struct Disclosure {
     pub raw: String,
 }
 
-/// What the vault lifts out of a credential at import.
+/// What a [`CredentialRecord`] lifts out of a credential at import.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ParsedCredential {
@@ -119,7 +117,7 @@ pub fn parse_sd_jwt(raw: &str) -> Result<ParsedCredential, CredentialError> {
 
     // A plain JWT with a trailing `~` is structurally close enough to pass
     // everything else here, so `typ` is the only thing that says this is an
-    // SD-JWT VC the vault can read back.
+    // SD-JWT VC the holder can read back.
     let header = decode_json(issuer_jwt[0], "the issuer JWT header")?;
     check_issuer_format(&header)?;
     let payload = decode_json(issuer_jwt[1], "the issuer JWT payload")?;
@@ -420,19 +418,15 @@ fn parse_disclosure(segment: &str) -> Result<Disclosure, CredentialError> {
     }
 }
 
-/// Parse `raw`, store it verbatim under a fresh vault-assigned id, and return
-/// the stored record.
+/// Parse `raw` into a record, verbatim under a fresh id, for the embedder to
+/// store.
 ///
 /// The id is ours, not the issuer's: a credential carries no stable id we
 /// control, and `jti` is visible to every verifier, so reusing it as a local
 /// handle would be both fragile and a correlation aid.
-pub fn import(
-    vault: &dyn CredentialVault,
-    raw: &str,
-    now: i64,
-) -> Result<CredentialRecord, CredentialError> {
+pub fn record(raw: &str, now: i64) -> Result<CredentialRecord, CredentialError> {
     let parsed = parse_sd_jwt(raw)?;
-    let record = CredentialRecord {
+    Ok(CredentialRecord {
         id: uuid::Uuid::new_v4().to_string(),
         agent_did: parsed.agent_did,
         issuer: parsed.issuer,
@@ -443,9 +437,7 @@ pub fn import(
         raw: raw.trim().to_string(),
         created_at: now,
         expires_at: parsed.expires_at,
-    };
-    vault.put(&record)?;
-    Ok(record)
+    })
 }
 
 #[cfg(test)]
@@ -454,7 +446,6 @@ mod tests {
     use crate::testkit::{
         b64, base_claims, base_header, credential, disclosure, issuer_key, present_n,
     };
-    use crate::vault::tests::sqlcipher_vault;
 
     /// The agent key the fixture credentials are bound to. Fixed bytes so the
     /// expected `did:key` is stable.
@@ -474,7 +465,7 @@ mod tests {
         b64(Sha256::digest(segment.as_bytes()))
     }
 
-    /// A credential in the shape the vault stores: issuer JWT, disclosures,
+    /// A credential in the shape a holder stores: issuer JWT, disclosures,
     /// trailing tilde, no KB-JWT.
     fn credential_with(mut payload: Value, disclosures: &[String]) -> String {
         let sd: Vec<String> = disclosures.iter().map(|d| digest_of(d)).collect();
@@ -545,7 +536,7 @@ mod tests {
 
     /// An issuer could craft (or an import could otherwise carry) a credential
     /// with an excessive disclosure count; this must be refused at import so
-    /// it never sits in the vault, where every `dcql::select` over it would
+    /// it never sits in storage, where every `dcql::select` over it would
     /// re-pay the same unbounded digest-check cost.
     #[test]
     fn refuses_too_many_disclosures_on_import() {
@@ -663,7 +654,7 @@ mod tests {
         }
     }
 
-    /// `exp` drives `find_valid`. A non-numeric one must be refused at import
+    /// `exp` drives `dcql::select`. A non-numeric one must be refused at import
     /// rather than silently stored as non-expiring.
     #[test]
     fn rejects_a_non_numeric_exp() {
@@ -725,7 +716,7 @@ mod tests {
         let err = parse_sd_jwt(&raw).expect_err("reject").to_string();
         assert!(err.contains("`admin`"), "{err}");
         assert!(!err.contains("sekrit-value"), "{err}");
-        assert!(import(&sqlcipher_vault(), &raw, 1_000).is_err());
+        assert!(record(&raw, 1_000).is_err());
     }
 
     #[test]
@@ -872,9 +863,8 @@ mod tests {
     }
 
     #[test]
-    fn import_stores_the_credential_verbatim_and_fills_the_columns() {
-        let vault = sqlcipher_vault();
-        let stored = import(&vault, &fixture(), 1_000).expect("import");
+    fn a_record_keeps_the_credential_verbatim_and_fills_the_columns() {
+        let stored = record(&fixture(), 1_000).expect("record");
 
         assert_eq!(stored.raw, fixture());
         assert_eq!(stored.format, "dc+sd-jwt");
@@ -886,34 +876,13 @@ mod tests {
         );
         assert_eq!(stored.expires_at, Some(2_000));
         assert_eq!(stored.created_at, 1_000);
-
-        assert_eq!(
-            vault
-                .find_valid(
-                    &stored.agent_did,
-                    &stored.issuer,
-                    &stored.credential_type,
-                    1_500
-                )
-                .expect("find"),
-            vec![stored]
-        );
     }
 
     #[test]
-    fn import_rejects_a_bad_credential_without_storing() {
-        let vault = sqlcipher_vault();
-        assert!(import(&vault, "nonsense", 1_000).is_err());
-        assert!(vault.list().expect("list").is_empty());
-    }
-
-    #[test]
-    fn each_import_gets_its_own_id() {
-        let vault = sqlcipher_vault();
-        let first = import(&vault, &fixture(), 1_000).expect("import");
-        let second = import(&vault, &fixture(), 1_000).expect("import");
+    fn each_record_gets_its_own_id() {
+        let first = record(&fixture(), 1_000).expect("record");
+        let second = record(&fixture(), 1_000).expect("record");
         assert_ne!(first.id, second.id);
-        assert_eq!(vault.list().expect("list").len(), 2);
     }
 
     fn presented(take: usize) -> (agentbridge_identity::AgentIdentity, String, String) {

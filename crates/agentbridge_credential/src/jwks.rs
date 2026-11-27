@@ -13,8 +13,7 @@ use ed25519_dalek::VerifyingKey;
 use serde_json::Value;
 
 use crate::sd_jwt::ed25519_from_jwk;
-use crate::vault::pin_issuer;
-use crate::{printable, CredentialError};
+use crate::{pin_issuer, printable, CredentialError};
 
 /// A real realm's JWKS is a few KiB; this bounds what a bad path can make us
 /// read into memory.

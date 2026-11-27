@@ -56,7 +56,7 @@ pub struct LiveA2ATaskAdapter {
 }
 
 /// Turns an opaque challenge into a `vp_token`.
-type Presenter = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+pub type Presenter = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
 impl LiveA2ATaskAdapter {
     pub fn new(config: LiveA2ATaskAdapterConfig) -> Self {

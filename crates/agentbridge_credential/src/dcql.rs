@@ -17,9 +17,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::sd_jwt::{parse_sd_jwt, Disclosure};
-use crate::store::CredentialRecord;
-use crate::vault::{pin_issuer, CredentialVault};
-use crate::CredentialError;
+use crate::source::{CredentialRecord, CredentialSource};
+use crate::{pin_issuer, CredentialError};
 
 /// Bytes of query text accepted: the whole query is peer-written.
 pub const MAX_QUERY_BYTES: usize = 8 * 1024;
@@ -250,11 +249,10 @@ pub struct Selection {
 
 /// Pick the credential and the minimum disclosure set that answers `query`.
 ///
-/// Reads `vault.list()` rather than `find_valid`: a query may name the one
-/// issuer it trusts via `trusted_authorities`, and a holder's vault is small
-/// enough that filtering in memory costs nothing.
+/// Filters `source.list()` in memory: a holder's credentials are few enough
+/// that this costs nothing.
 pub fn select(
-    vault: &dyn CredentialVault,
+    source: &dyn CredentialSource,
     agent_did: &str,
     query: &DcqlQuery,
     policy: &ReleasePolicy,
@@ -273,7 +271,7 @@ pub fn select(
         }
     }
 
-    let records = vault.list()?;
+    let records = source.list()?;
     let mut reason = "no held credential matches the requested format and type".to_string();
     // `validate` guarantees exactly one credential query.
     let credential = &query.credentials[0];
@@ -333,8 +331,8 @@ fn disclose(record: &CredentialRecord, claims: &[ClaimQuery]) -> Result<Vec<Disc
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sd_jwt::import;
-    use crate::vault::tests::sqlcipher_vault;
+    use crate::sd_jwt::record;
+    use crate::testkit::MemorySource;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
     use sha2::Digest;
@@ -411,14 +409,14 @@ mod tests {
         raw
     }
 
-    fn vault_with(typ: &str, vct: &str, exp: i64) -> impl CredentialVault {
-        let vault = sqlcipher_vault();
-        import(&vault, &credential(typ, vct, exp), 1_000).expect("import");
-        vault
+    fn source_with(typ: &str, vct: &str, exp: i64) -> MemorySource {
+        MemorySource(vec![
+            record(&credential(typ, vct, exp), 1_000).expect("record")
+        ])
     }
 
-    fn held() -> impl CredentialVault {
-        vault_with("dc+sd-jwt", VCT, 2_000)
+    fn held() -> MemorySource {
+        source_with("dc+sd-jwt", VCT, 2_000)
     }
 
     fn policy() -> ReleasePolicy {
@@ -442,11 +440,11 @@ mod tests {
     }
 
     fn run(
-        vault: &dyn CredentialVault,
+        source: &dyn CredentialSource,
         query: &DcqlQuery,
         policy: &ReleasePolicy,
     ) -> Result<Selection, CredentialError> {
-        select(vault, &agent(), query, policy, PEER, 1_500)
+        select(source, &agent(), query, policy, PEER, 1_500)
     }
 
     #[test]
@@ -561,24 +559,19 @@ mod tests {
 
     #[test]
     fn trusted_authorities_pick_the_named_issuer() {
-        let vault = sqlcipher_vault();
         let claims = &[("groups", serde_json::json!("platform-admins"))];
-        import(
-            &vault,
-            &issued_by("https://idp-a.example", "dc+sd-jwt", VCT, 2_000, claims),
-            1_000,
-        )
-        .expect("import a");
-        import(
-            &vault,
-            &issued_by("https://idp-b.example", "dc+sd-jwt", VCT, 2_000, claims),
-            1_000,
-        )
-        .expect("import b");
+        let source = MemorySource(
+            ["https://idp-a.example", "https://idp-b.example"]
+                .map(|issuer| {
+                    record(&issued_by(issuer, "dc+sd-jwt", VCT, 2_000, claims), 1_000)
+                        .expect("record")
+                })
+                .to_vec(),
+        );
 
         let query =
             trusted_authorities_query(r#"[{"path":["groups"]}]"#, &["https://idp-b.example"]);
-        let selection = run(&vault, &query, &policy()).expect("select");
+        let selection = run(&source, &query, &policy()).expect("select");
         assert_eq!(selection.record.issuer, "https://idp-b.example");
     }
 
@@ -697,7 +690,6 @@ mod tests {
     /// disclosures sharing a name.
     #[test]
     fn a_credential_repeating_a_claim_name_is_refused() {
-        let vault = sqlcipher_vault();
         let raw = credential_with(
             "dc+sd-jwt",
             VCT,
@@ -707,7 +699,7 @@ mod tests {
                 ("groups", serde_json::json!("platform-admins")),
             ],
         );
-        assert!(import(&vault, &raw, 1_000).is_err());
+        assert!(record(&raw, 1_000).is_err());
     }
 
     #[test]
@@ -724,10 +716,10 @@ mod tests {
 
     #[test]
     fn an_expired_credential_is_not_selected() {
-        let vault = vault_with("dc+sd-jwt", VCT, 1_500);
-        assert!(run(&vault, &sample(), &policy()).is_err());
-        let vault = vault_with("dc+sd-jwt", VCT, 1_501);
-        assert!(run(&vault, &sample(), &policy()).is_ok());
+        let source = source_with("dc+sd-jwt", VCT, 1_500);
+        assert!(run(&source, &sample(), &policy()).is_err());
+        let source = source_with("dc+sd-jwt", VCT, 1_501);
+        assert!(run(&source, &sample(), &policy()).is_ok());
     }
 
     #[test]
@@ -741,7 +733,7 @@ mod tests {
     #[test]
     fn selected_disclosures_are_within_the_request_and_the_policy() {
         let paths = ["groups", "email", "ssn", "phone"];
-        let vault = held();
+        let source = held();
         for asked in 0u32..16 {
             for allowed in 0u32..16 {
                 let pick = |mask: u32| -> Vec<&str> {
@@ -768,7 +760,7 @@ mod tests {
                 // Inside the policy and held: must succeed, so the checks below
                 // cannot pass vacuously.
                 let answerable = asked.iter().all(|p| allowed.contains(p) && *p != "phone");
-                let result = run(&vault, &query, &policy);
+                let result = run(&source, &query, &policy);
                 assert_eq!(result.is_ok(), answerable, "{asked:?} {allowed:?}");
                 let Ok(selection) = result else {
                     continue;

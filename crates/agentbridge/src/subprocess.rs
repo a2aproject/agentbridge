@@ -34,10 +34,8 @@ pub const WITHHELD_FROM_HARNESS: &[&str] = &[
     // The GitHub token used for the Agent Directory; agentbridge sets it only
     // on the `dirctl` it runs.
     "DIRECTORY_CLIENT_GITHUB_TOKEN",
-    // The 1Password service account token: it can read the whole vault.
-    "OP_SERVICE_ACCOUNT_TOKEN",
-    // The key of the credential vault.
-    "AGENTBRIDGE_CREDENTIAL_KEY",
+    // Where the credential holder listens.
+    "AGENTBRIDGE_PRESENTER_SOCKET",
 ];
 
 /// Remove [`WITHHELD_FROM_HARNESS`] from `cmd`'s environment, whether inherited
