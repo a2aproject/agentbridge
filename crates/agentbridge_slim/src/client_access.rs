@@ -7,6 +7,10 @@
 //! [`slim_tls_dir`]. With it, the token is sent as a bearer on the
 //! connection, a client certificate is optional, and the node is checked
 //! against the system roots unless `SLIM_TLS_CA` names a CA.
+//!
+//! An `http://` endpoint is dialled in plaintext instead, for a node that
+//! terminates TLS at an ingress or listens only inside a cluster. Nothing is
+//! presented to it and none of the above is read.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -33,6 +37,9 @@ pub struct ClientAccess {
     pub ca: Option<PathBuf>,
     /// File holding a bearer token sent on the connection.
     pub token_file: Option<PathBuf>,
+    /// The node is dialled without TLS, so there is nothing to present and
+    /// the three fields above are all `None`.
+    pub plaintext: bool,
 }
 
 impl ClientAccess {
@@ -41,25 +48,49 @@ impl ClientAccess {
             identity: Some(ClientIdentity { pem, key }),
             ca: Some(ca),
             token_file: None,
+            plaintext: false,
         }
     }
 
     /// Reads `SLIM_AUTH_TOKEN_FILE`, `SLIM_TLS_CERT`, `SLIM_TLS_KEY` and
     /// `SLIM_TLS_CA`. Without a token, the certificate defaults to the
     /// agent's (`agent_id`, else `AGENTBRIDGE_AGENT_ID`) or the shared one.
-    pub fn from_env(agent_id: Option<&str>) -> Result<Self, String> {
-        Self::resolve(|name| std::env::var_os(name), agent_id)
+    ///
+    /// `endpoint` decides whether any of that is read: a plaintext node
+    /// presents nothing, so none of those files need to exist.
+    pub fn from_env(agent_id: Option<&str>, endpoint: &str) -> Result<Self, String> {
+        Self::resolve(|name| std::env::var_os(name), agent_id, endpoint)
     }
 
     fn resolve(
         var: impl Fn(&str) -> Option<OsString>,
         agent_id: Option<&str>,
+        endpoint: &str,
     ) -> Result<Self, String> {
         let path = |name: &str| {
             var(name)
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         };
+        if dials_plaintext(endpoint) {
+            // A certificate that is never presented leaks nothing, so
+            // `SLIM_TLS_*` goes unread rather than refused: one of them set
+            // for another node should not stop this dial. A token is the
+            // other way round, since it would travel in the clear.
+            if let Some(token_file) = path("SLIM_AUTH_TOKEN_FILE") {
+                return Err(format!(
+                    "SLIM_AUTH_TOKEN_FILE {} would send a bearer token in the clear to {endpoint}; \
+                     dial the node over https:// or leave the token unset",
+                    token_file.display()
+                ));
+            }
+            return Ok(Self {
+                identity: None,
+                ca: None,
+                token_file: None,
+                plaintext: true,
+            });
+        }
         let identity = match (path("SLIM_TLS_CERT"), path("SLIM_TLS_KEY")) {
             (Some(pem), Some(key)) => Some(ClientIdentity { pem, key }),
             (None, None) => None,
@@ -74,6 +105,7 @@ impl ClientAccess {
                     identity,
                     ca,
                     token_file: Some(token_file),
+                    plaintext: false,
                 }
             }
             None => {
@@ -97,6 +129,7 @@ impl ClientAccess {
                     identity: Some(identity),
                     ca: Some(ca.unwrap_or_else(|| base.join("ca.crt"))),
                     token_file: None,
+                    plaintext: false,
                 }
             }
         };
@@ -111,9 +144,12 @@ impl ClientAccess {
         Ok(access)
     }
 
+    /// `insecure` turns TLS off, which is what a plaintext node asks for.
+    /// `insecure_skip_verify` answers a different question — whether to
+    /// accept a certificate that fails to verify — and nothing sets it.
     pub fn tls(&self) -> TlsClientConfig {
         TlsClientConfig {
-            insecure: false,
+            insecure: self.plaintext,
             insecure_skip_verify: false,
             source: match &self.identity {
                 Some(identity) => TlsSource::File {
@@ -128,7 +164,7 @@ impl ClientAccess {
                 },
                 None => CaSource::None,
             },
-            include_system_ca_certs_pool: self.ca.is_none(),
+            include_system_ca_certs_pool: !self.plaintext && self.ca.is_none(),
             tls_version: "tls1.3".to_string(),
         }
     }
@@ -157,6 +193,17 @@ impl ClientAccess {
             ..ClientConfig::default()
         }
     }
+}
+
+/// Whether a node is dialled without TLS. SLIM reads the scheme only to
+/// choose gRPC or websocket and applies TLS from its own `insecure` flag, so
+/// `http` is free to carry the decision here. Only `http`: a SLIM locator
+/// keeps the authority of a scheme it recognises and the bare prefix of one
+/// it does not, and it recognises `http` and `https` alone.
+fn dials_plaintext(endpoint: &str) -> bool {
+    endpoint
+        .split_once("://")
+        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("http"))
 }
 
 /// Where the local node's generated mTLS material lives.
@@ -265,11 +312,80 @@ mod tests {
     }
 
     fn resolve(vars: &[(&str, &Path)], agent_id: Option<&str>) -> Result<ClientAccess, String> {
+        resolve_at("node.example:46367", vars, agent_id)
+    }
+
+    fn resolve_at(
+        endpoint: &str,
+        vars: &[(&str, &Path)],
+        agent_id: Option<&str>,
+    ) -> Result<ClientAccess, String> {
         let vars: HashMap<String, OsString> = vars
             .iter()
             .map(|(name, value)| (name.to_string(), value.as_os_str().to_owned()))
             .collect();
-        ClientAccess::resolve(|name| vars.get(name).cloned(), agent_id)
+        ClientAccess::resolve(|name| vars.get(name).cloned(), agent_id, endpoint)
+    }
+
+    #[test]
+    fn a_plaintext_node_needs_no_certificate_at_all() {
+        let dir = Dir::new("plaintext");
+
+        let access = resolve_at(
+            "http://slim-dp:46367",
+            &[("AGENTBRIDGE_STATE_DIR", &dir.0)],
+            Some("avatar"),
+        )
+        .expect("a plaintext node reads nothing");
+
+        assert!(access.plaintext);
+        assert_eq!(access.identity, None);
+        assert_eq!(access.ca, None);
+        let tls = access.tls();
+        assert!(tls.insecure, "TLS is off");
+        assert!(!tls.include_system_ca_certs_pool, "nothing to verify");
+    }
+
+    #[test]
+    fn a_plaintext_node_ignores_certificates_but_refuses_a_token() {
+        let dir = Dir::new("plaintext-vars");
+        let cert = dir.file("my.crt", "pem");
+        let key = dir.file("my.key", "pem");
+        let token = dir.file("token", "header.payload.sig");
+
+        // Set for some other node; a certificate never presented leaks nothing.
+        let access = resolve_at(
+            "http://slim-dp:46367",
+            &[("SLIM_TLS_CERT", &cert), ("SLIM_TLS_KEY", &key)],
+            None,
+        )
+        .expect("certificates are left unread");
+        assert!(access.plaintext);
+        assert_eq!(access.identity, None);
+
+        let err = resolve_at(
+            "http://slim-dp:46367",
+            &[("SLIM_AUTH_TOKEN_FILE", &token)],
+            None,
+        )
+        .expect_err("a token would travel in the clear");
+        assert!(err.contains("in the clear"), "{err}");
+        assert!(err.contains("https://"), "{err}");
+    }
+
+    #[test]
+    fn only_http_means_plaintext() {
+        assert!(dials_plaintext("http://node:46367"));
+        assert!(dials_plaintext("HTTP://node:46367"));
+        for endpoint in [
+            "node.example:46367",
+            "https://node:46367",
+            "ws://node:46367",
+            "wss://node:46367",
+            "node.example:46367/http://",
+        ] {
+            assert!(!dials_plaintext(endpoint), "{endpoint}");
+        }
     }
 
     #[test]
@@ -391,6 +507,7 @@ mod tests {
                 identity: None,
                 ca: None,
                 token_file: Some(token.clone()),
+                plaintext: false,
             }
         );
         let config = access.client_config("node.example:443");

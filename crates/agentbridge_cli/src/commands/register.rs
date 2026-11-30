@@ -1495,7 +1495,7 @@ fn run_slim_listener(
         allowed_human_dids().len(),
     )?;
 
-    let access = ClientAccess::from_env(Some(agent_id))?;
+    let access = ClientAccess::from_env(Some(agent_id), endpoint)?;
 
     let service = Service::new(format!(
         "agentbridge-listener-{}-{}",
@@ -5049,7 +5049,7 @@ test push ... FAILED
     ) {
         open_admission_gate_check(admission, false, allowed_human_dids().len()).unwrap();
         let service = Service::new(format!("echo-listener-{agent_id}"));
-        let access = ClientAccess::from_env(Some(agent_id)).unwrap();
+        let access = ClientAccess::from_env(Some(agent_id), endpoint).unwrap();
         let connection_id = service.connect(access.client_config(endpoint)).unwrap();
         let ListenerApp { app, did, .. } =
             open_listener_app(&service, agent_id, connection_id, admission).unwrap();
@@ -5330,7 +5330,7 @@ test push ... FAILED
 
         let service = Service::new(format!("text-sender-{agent_id}-{}", std::process::id()));
         let sent = (|| -> Result<a2a::SendMessageResponse, String> {
-            let access = ClientAccess::from_env(Some(agent_id))?;
+            let access = ClientAccess::from_env(Some(agent_id), endpoint)?;
             let connection_id = service
                 .connect(access.client_config(endpoint))
                 .map_err(|e| e.to_string())?;
