@@ -32,7 +32,7 @@ SHOULD_TRIGGER = [
     ["docs/content/stylesheets/custom.css"],
     ["README.md"],
     ["CONTRIBUTING.md"],
-    ["crates/shadictl/README.md"],
+    ["crates/agentbridge_cli/README.md"],
     ["typos.toml"],
     [".markdownlint-cli2.jsonc"],
     ["lychee.toml"],
@@ -43,13 +43,13 @@ SHOULD_TRIGGER = [
 ]
 
 SHOULD_SKIP = [
-    ["crates/shadictl/src/main.rs"],
+    ["crates/agentbridge_cli/src/main.rs"],
     ["Cargo.toml"],
     ["Cargo.lock"],
     [".github/workflows/ci.yml"],
     ["just/vars.just"],
-    ["Formula/shadictl.rb"],
-    ["scripts/test_install_shadictl.sh"],
+    ["scripts/run_coverage.sh"],
+    ["codecov.yml"],
 ]
 
 
