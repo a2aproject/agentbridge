@@ -54,5 +54,5 @@ Stay involved with the AGNTCY community and SHADI contributors:
 
 Help build SHADI by contributing code, reporting bugs, or suggesting
 enhancements. Pick up a good first issue, review open pull requests, or read
-the [contributing guide](https://github.com/agntcy/shadi/blob/main/CONTRIBUTING.md)
+the [contributing guide](https://github.com/agntcy/agentbridge/blob/main/CONTRIBUTING.md)
 to get started.

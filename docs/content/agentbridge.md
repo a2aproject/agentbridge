@@ -2,7 +2,7 @@
 
 agentbridge is the layer of SHADI that bridges agents over the
 [A2A protocol](slim_a2a.md) — via a pluggable A2A transport (SLIMRPC or
-standard gRPC), DID identity, DIR discovery, and `shadi_mas` for autonomous
+standard gRPC), DID identity, DIR discovery, and `agentbridge_mas` for autonomous
 multi-round coordination — so they can exchange context, delegate tasks to
 each other, and coordinate autonomously toward a shared goal. Nothing in that
 mechanism is specific to any one kind of agent: any agent that speaks A2A, or
@@ -29,7 +29,7 @@ lost. There was no standard way to:
 - Have multiple agents propose solutions and converge on the best one without human mediation.
 
 agentbridge solves this using the existing SHADI infrastructure: A2A for task
-delegation, SLIMRPC or gRPC for transport, DIR for discovery, and `shadi_mas`
+delegation, SLIMRPC or gRPC for transport, DIR for discovery, and `agentbridge_mas`
 for autonomous multi-round coordination — the same general-purpose stack that
 would bridge any other kind of agent, applied here to coding tools first.
 
@@ -52,8 +52,8 @@ cargo run -p agentbridge_demo -- --scenario handoff
 cargo run -p agentbridge_demo -- --scenario bridge
 ```
 
-See [examples/agentbridge_demo/README.md](https://github.com/agntcy/shadi/blob/main/examples/agentbridge_demo/README.md)
-for the in-process scenarios, and [scripts/agentbridge_shell*.sh](https://github.com/agntcy/shadi/blob/main/scripts/)
+See [examples/agentbridge_demo/README.md](https://github.com/agntcy/agentbridge/blob/main/examples/agentbridge_demo/README.md)
+for the in-process scenarios, and [scripts/agentbridge_shell*.sh](https://github.com/agntcy/agentbridge/blob/main/scripts/)
 or [the DID agent-group demo](demos/did-agent-group.md) for a live SLIM run.
 
 ## Architecture
@@ -183,7 +183,7 @@ sequenceDiagram
 
 Coding harnesses (Claude Code, Cursor, Copilot, Codex) should **call the
 `agentbridge` CLI**, not speak SLIMRPC themselves. Install the skill pack
-by copying [`skills/agentbridge/`](https://github.com/agntcy/shadi/tree/main/skills/agentbridge)
+by copying [`skills/agentbridge/`](https://github.com/agntcy/agentbridge/tree/main/skills/agentbridge)
 to the host skills directory (folder name must be `agentbridge`):
 
 | Host | Destination |
@@ -263,7 +263,7 @@ For resumable Codex delegation, register a `codex-isolated` listener. It stores
 transcripts under its own Codex home. The plain `codex` profile runs with
 `--ephemeral` and does not resume delegated sessions.
 
-Implemented via `LiveA2ATaskAdapter::dispatch()` from `shadi_mas`. The result
+Implemented via `LiveA2ATaskAdapter::dispatch()` from `agentbridge_mas`. The result
 is an A2A artifact containing the generated code.
 
 ### 3. Autonomous multi-round coordination
@@ -395,7 +395,7 @@ runs, several calls at once, and the peer still sees the agent's own DID.
 ### Request handler stack
 
 ```text
-SlimRpcHandler (shadi_a2a)          ← SLIMRPC frames
+SlimRpcHandler (agentbridge_a2a)          ← SLIMRPC frames
 GrpcHandler (a2a-grpc)              ← official A2A gRPC (tonic)
 jsonrpc_router / rest_router        ← official JSON-RPC / HTTP+JSON (axum)
   └─ AgentBridgeRequestHandler      ← full A2A protocol surface
@@ -577,7 +577,7 @@ with `tools/generate_slim_mtls_certs.sh` and keep the CA private to the peers yo
 trust. gRPC listeners use a separate `A2A_TLS_*` pair and must not reuse those
 SLIM files.
 
-## Multi-agent coordination layer (`shadi_mas`)
+## Multi-agent coordination layer (`agentbridge_mas`)
 
 `agentbridge coordinate` is a driver for [SHADI MAS](shadi-mas.md). That
 crate owns epochs, engines, and ASSEMBLY / CONVERGE. This page only
@@ -590,7 +590,7 @@ covers how AgentBridge feeds it.
 scalar paper driver. `--assembly` infers the class first. See
 [ASSEMBLY and CONVERGE](assembly-converge.md).
 
-`LiveA2ATaskAdapter` (in `shadi_mas::experiments`) is the live task
+`LiveA2ATaskAdapter` (in `agentbridge_mas::experiments`) is the live task
 dispatch used by `delegate`, `handoff --from/--to slim:…`, and
 `coordinate` over SLIM or official A2A unicast. `CliToolAdapter` is
 AgentBridge’s `ToolAdapter` over a local CLI profile.
@@ -627,19 +627,19 @@ corrupting the state machine.
     | Requirement | Status | Detail |
     |-------------|--------|--------|
     | Architecture design | ✅ | Full A2A + SLIM + DIR stack documented |
-    | Coordination backbone | ✅ | `shadi_mas` migrated + `DevelopmentEngine` added |
+    | Coordination backbone | ✅ | `agentbridge_mas` migrated + `DevelopmentEngine` added |
     | `CliAdapter` trait | ✅ | Unified interface for any coding tool |
     | `ContextPacket` | ✅ | Portable session snapshot with JSON serde |
     | Generic subprocess adapter | ✅ | `GenericStdioAdapter` — newline-delimited JSON protocol |
     | Register profiles | ✅ | `ProfileAdapter` + `crates/agentbridge/profiles/*.json` (no per-CLI Rust) |
-    | `CliToolAdapter` bridge | ✅ | Any `CliAdapter` → `shadi_mas::ToolAdapter` |
+    | `CliToolAdapter` bridge | ✅ | Any `CliAdapter` → `agentbridge_mas::ToolAdapter` |
     | DIR registration | ✅ | Real AgentCard (skills + SLIM endpoint) published to DIR's `integration/a2a` OASF module, DID carried in `authors` |
     | DIR-driven group discovery | ✅ | `MemberSource` (skill search / DID lookup / explicit list) resolves SLIM group trust sets from Directory — see the [Agent Directory Discovery Demo](demos/dir-group-discovery.md) |
     | `agentbridge` library | ✅ | `crates/agentbridge` |
     | CLI binary | ✅ | `agentbridge register \| list \| handoff \| delegate \| coordinate` |
     | Live A2A transport | ✅ | `LiveA2ATaskAdapter` wired into `register`, `delegate`, `handoff --from/--to slim:…`, and `coordinate` |
     | Quorum-vote finalization | ✅ | `DevelopmentEngine` — autonomous, no human required |
-    | SLIM group relay | ✅ | `shadictl slim a2a-collaborate` (SLIMRPC `Collaborate` RPC via `shadi_a2a::A2AGroupChannel`) — see [SLIM and A2A](slim_a2a.md) |
+    | SLIM group relay | ✅ | `shadictl slim a2a-collaborate` (SLIMRPC `Collaborate` RPC via `agentbridge_a2a::A2AGroupChannel`) — see [SLIM and A2A](slim_a2a.md) |
     | DID-identified secure groups | ✅ | Moderator-invited channels admitted against a per-agent DID allow-list — see the [Secure Agent Group Demo](demos/did-agent-group.md) |
     | Application-layer DID proof | ✅ | Send/recv bound to `did:key`; forged DID rejected; `AUTH_REQUIRED` re-prove/ask/deny |
     | Native `handoff` specs | ✅ | Same `--from`/`--to` as `coordinate`, including `cursor-agent` and `slim:<id>` |
@@ -658,10 +658,10 @@ corrupting the state machine.
     **Yes — substantially.** Every component of the target architecture existed or
     was extended from existing SHADI infrastructure:
 
-    - **A2A**: `shadi_a2a::A2AChannel` / `A2AChannelBuilder` provide identity-verified A2A over SLIMRPC or gRPC. `LiveA2ATaskAdapter` in `shadi_mas` is a ready-made task dispatcher.
-    - **SLIM**: `agent_transport_slim::NativeSlimSession` and `LiveSlimMessagingAdapter` provide group and point-to-point messaging. The `LiveSlimGroupSender` handles multi-agent broadcast with receipt acknowledgements.
+    - **A2A**: `agentbridge_a2a::A2AChannel` / `A2AChannelBuilder` provide identity-verified A2A over SLIMRPC or gRPC. `LiveA2ATaskAdapter` in `agentbridge_mas` is a ready-made task dispatcher.
+    - **SLIM**: `agentbridge_transport_slim::NativeSlimSession` and `LiveSlimMessagingAdapter` provide group and point-to-point messaging. The `LiveSlimGroupSender` handles multi-agent broadcast with receipt acknowledgements.
     - **DIR**: `shadictl dir` subcommand already integrates with `agntcy/dir`. OASF records are the natural format for adapter agent cards.
-    - **shadi_mas**: The `DevelopmentEngine` required a new `PatternKind` and engine implementation, but the runtime, epoch discipline, adapter traits, and test infrastructure were already in place.
+    - **agentbridge_mas**: The `DevelopmentEngine` required a new `PatternKind` and engine implementation, but the runtime, epoch discipline, adapter traits, and test infrastructure were already in place.
     - **shadi_memory**: `SqlCipherStore` provides encrypted `ContextPacket` persistence with no additional code.
 
     The middleware was designed for exactly this use case. The agentbridge application is an adapter layer on top of an existing, tested coordination stack.
@@ -689,7 +689,7 @@ corrupting the state machine.
             handoff.rs
             delegate.rs        ← single-shot A2A dispatch
             coordinate.rs      ← MasRuntime driver (ASSEMBLY / CONVERGE)
-      shadi_mas/               ← coordination runtime (SHADI MAS)
+      agentbridge_mas/               ← coordination runtime (SHADI MAS)
     examples/
       agentbridge_demo/         ← self-contained demo (no infrastructure needed)
     ```

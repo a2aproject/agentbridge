@@ -281,7 +281,7 @@ hide:
         </a>
         <a
           class="shadi-community-contribute__btn"
-          href="https://github.com/agntcy/shadi/blob/main/CONTRIBUTING.md"
+          href="https://github.com/agntcy/agentbridge/blob/main/CONTRIBUTING.md"
           target="_blank"
           rel="noopener noreferrer"
         >

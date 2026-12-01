@@ -563,7 +563,7 @@ discovery labels `org.agntcy/discover=true` and `org.agntcy/agent-type=a2a`.
 The card is served on plain HTTP (`--card-listen`, port 8081) for discovery;
 `--advertise-url` puts the published A2A port in the card. Delegating to a
 container needs a certificate your machine trusts; see the
-[example's README](https://github.com/agntcy/shadi/tree/main/examples/agentbridge-container).
+[example's README](https://github.com/agntcy/agentbridge/tree/main/examples/agentbridge-container).
 
 ## 10. What doesn't work, and how it fails
 

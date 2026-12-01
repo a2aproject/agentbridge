@@ -7,10 +7,10 @@ The workspace contains these crates:
 - shadi_memory: SQLCipher-backed encrypted memory store
 - shadi_sandbox: OS sandbox enforcement layer
 - shadi_identity: DID identity derivation and SLIM DID-JWT auth
-- shadi_a2a: A2A-over-SLIM wrapper, including secure group (Collaborate) messaging
-- shadi_mas: SHADI MAS coordination runtime — epochs, engines, ASSEMBLY / CONVERGE. See [SHADI MAS](shadi-mas.md) and [ASSEMBLY and CONVERGE](assembly-converge.md).
+- agentbridge_a2a: A2A-over-SLIM wrapper, including secure group (Collaborate) messaging
+- agentbridge_mas: SHADI MAS coordination runtime — epochs, engines, ASSEMBLY / CONVERGE. See [SHADI MAS](shadi-mas.md) and [ASSEMBLY and CONVERGE](assembly-converge.md).
 - agentbridge / agentbridge_cli: general-purpose A2A agent interconnect (register, handoff, delegate, coordinate); ships with CLI coding-tool adapters (Claude Code, Copilot, Codex, Cursor Agent) as its flagship use case
-- agent_transport_slim: transport adapter for SLIM/A2A and stdio bridge for SHADI-managed sessions
+- agentbridge_transport_slim: transport adapter for SLIM/A2A and stdio bridge for SHADI-managed sessions
 - shadi_telemetry: OpenTelemetry tracing/metrics initialization
 
 Platform-specific backends live under agent_secrets/src/platform.

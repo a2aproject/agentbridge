@@ -76,7 +76,7 @@ jobs:
         # anonymously and failed on its 503s.
         run: >-
           lychee --include-fragments
-          --remap "https://github\.com/agntcy/shadi/(?:blob|tree)/main/(.*) file://$PWD/\$1"
+          --remap "https://github\.com/agntcy/agentbridge/(?:blob|tree)/main/(.*) file://$PWD/\$1"
           'docs/content/**/*.md'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

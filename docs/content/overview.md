@@ -51,7 +51,7 @@ SHADI presents the runtime as four product layers:
 - Process-scoped secret injection and trusted delivery with exact executable matching.
 - CLI workflows for policy, identity, key management, and sandbox execution.
 - Example agents and demos, including a SecOps workflow against real GitHub signals.
-- **SHADI MAS**: epoch-disciplined coordination runtime (`shadi_mas`) that
+- **SHADI MAS**: epoch-disciplined coordination runtime (`agentbridge_mas`) that
   drives ASSEMBLY / CONVERGE and the class engines AgentBridge consumes.
 - **agentbridge**: interconnect Claude Code, Copilot, Codex, Cursor Agent, and
   other CLI coding tools via A2A, SLIM, and DIR with autonomous coordination

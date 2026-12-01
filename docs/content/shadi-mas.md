@@ -1,7 +1,7 @@
 # SHADI MAS
 
 SHADI MAS is the coordination runtime for a team of agents. The crate is
-`shadi_mas` (`agntcy-shadi-mas`). It owns group semantics: epochs, event
+`agentbridge_mas` (`agntcy-agentbridge-mas`). It owns group semantics: epochs, event
 discipline, finalization, and the engines that apply a class update.
 
 It does not own transport, identity, sandboxing, or a coding-tool CLI.
@@ -17,7 +17,7 @@ those phases run on.
 
 | Name | Role |
 |------|------|
-| **SHADI MAS** (`shadi_mas`) | Coordination state machines and class engines |
+| **SHADI MAS** (`agentbridge_mas`) | Coordination state machines and class engines |
 | **AgentBridge** | Register, list, handoff, delegate, and the `coordinate` driver that feeds this runtime |
 
 SHADI MAS decides *how* a roster advances a shared problem once its peers can
@@ -114,7 +114,7 @@ plateau, class horizon). In the CLI,
 Development is still CONVERGE; it uses the artifact driver.
 
 To add a class: implement `CoordinationEngine` in
-`crates/shadi_mas/src/engines/<pattern>.rs`, export it from
+`crates/agentbridge_mas/src/engines/<pattern>.rs`, export it from
 `engines/mod.rs`, and add a `PatternKind` variant. The runtime and
 adapter traits do not change.
 
@@ -128,7 +128,7 @@ These are the only I/O seams the crate defines:
 | `TaskAdapter` | Dispatch a `TaskEnvelope` (pattern, epoch, body) |
 | `ToolAdapter` | Invoke a tool (`ToolProvider::Mcp` or `AgentSkills`) |
 
-`shadi_mas::experiments` ships the implementations that exist today:
+`agentbridge_mas::experiments` ships the implementations that exist today:
 
 | Type | Role |
 |------|------|
@@ -177,7 +177,7 @@ page. This crate does not parse clap flags.
 ## Tests
 
 ```bash
-cargo test -p agntcy-shadi-mas --lib
+cargo test -p agntcy-agentbridge-mas --lib
 ```
 
 Unit tests cover ASSEMBLY inference, each engine’s epoch rules, and
@@ -187,7 +187,7 @@ crate today.
 ## File map
 
 ```text
-crates/shadi_mas/src/
+crates/agentbridge_mas/src/
   lib.rs
   types.rs          PatternKind, SemanticEvent, outcomes, CONVERGE ballots
   runtime.rs        CoordinationEngine, MasRuntime
@@ -209,4 +209,4 @@ crates/shadi_mas/src/
 - Group phases, skills, and claims: [ASSEMBLY and CONVERGE](assembly-converge.md)
 - Driver CLI and listeners: [AgentBridge](agentbridge.md)
 - Transport and admission: [SLIM and A2A](slim_a2a.md)
-- Crate README: [`crates/shadi_mas/README.md`](https://github.com/agntcy/shadi/blob/main/crates/shadi_mas/README.md)
+- Crate README: [`crates/agentbridge_mas/README.md`](https://github.com/agntcy/agentbridge/blob/main/crates/agentbridge_mas/README.md)
