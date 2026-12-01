@@ -34,7 +34,7 @@ enum Request<'a> {
 }
 
 /// Maximum bytes accepted for one response line, including the newline.
-/// Mirrors `shadi_sandbox::control::CONTROL_LINE_MAX_BYTES`: a subprocess
+/// A subprocess
 /// that never emits a newline must not be able to grow this buffer without
 /// bound.
 pub const STDIO_LINE_MAX_BYTES: usize = 64 * 1024;

@@ -34,7 +34,6 @@ rustls-pki-types = "1.9"
 agent_secrets = { package = "agntcy-shadi-agent-secrets", version = "0.5.0", path = "../agent_secrets" }
 shadi_identity = { package = "agntcy-shadi-identity", version = "0.5.0", path = "../shadi_identity" }
 shadi_credential = { package = "agntcy-shadi-credential", version = "0.1.0", path = "../shadi_credential" }
-shadi_sandbox = { package = "agntcy-shadi-sandbox", version = "0.4.0", path = "../shadi_sandbox" }
 async-trait = "0.1"
 futures = "0.3"
 anyhow = "1"
