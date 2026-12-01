@@ -79,8 +79,8 @@ enum Cmd {
         a2a_listen: Option<String>,
 
         /// Official A2A binding for `--a2a-listen`: grpc, jsonrpc, or http+json.
-        #[arg(long, default_value = "grpc", value_parser = shadi_a2a::A2ABinding::parse_unicast)]
-        a2a_binding: shadi_a2a::A2ABinding,
+        #[arg(long, default_value = "grpc", value_parser = agentbridge_a2a::A2ABinding::parse_unicast)]
+        a2a_binding: agentbridge_a2a::A2ABinding,
 
         /// Admission policy file; a caller must present a credential it accepts.
         #[arg(long, env = "SHADI_ADMISSION_POLICY")]
@@ -280,8 +280,8 @@ enum Cmd {
 
         /// Binding for a bare `--a2a-url http://…` (ignored when the URL
         /// already has a locator scheme). Default is grpc.
-        #[arg(long, value_parser = shadi_a2a::A2ABinding::parse_unicast)]
-        a2a_binding: Option<shadi_a2a::A2ABinding>,
+        #[arg(long, value_parser = agentbridge_a2a::A2ABinding::parse_unicast)]
+        a2a_binding: Option<agentbridge_a2a::A2ABinding>,
 
         /// dir-runtime to look `--to` up in when it isn't a listener on this
         /// host (agents announced with `register --dir-announce`).
@@ -367,8 +367,8 @@ enum Cmd {
         /// Coordination pattern. Each value is a CONVERGE class.
         /// `development` (default) is propose/vote for code.
         /// `preference`, `cascade`, and `resource` use the scalar paper driver.
-        #[arg(long, default_value = "development", value_parser = shadi_mas::PatternKind::parse_cli)]
-        pattern: shadi_mas::PatternKind,
+        #[arg(long, default_value = "development", value_parser = agentbridge_mas::PatternKind::parse_cli)]
+        pattern: agentbridge_mas::PatternKind,
 
         /// Run ASSEMBLY first and infer the CONVERGE class from agent replies.
         #[arg(long)]
@@ -861,7 +861,7 @@ mod tests {
                 assert_eq!(goal, "build a parser");
                 assert_eq!(agents, ["claude-code", "copilot"]);
                 assert_eq!(quorum, 2);
-                assert_eq!(pattern, shadi_mas::PatternKind::Development);
+                assert_eq!(pattern, agentbridge_mas::PatternKind::Development);
                 assert!(!assembly);
             }
             _ => panic!("expected coordinate subcommand"),
@@ -886,7 +886,7 @@ mod tests {
             Cmd::Coordinate {
                 pattern, assembly, ..
             } => {
-                assert_eq!(pattern, shadi_mas::PatternKind::Resource);
+                assert_eq!(pattern, agentbridge_mas::PatternKind::Resource);
                 assert!(assembly);
             }
             _ => panic!("expected coordinate subcommand"),
@@ -1047,7 +1047,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(a2a_listen.as_deref(), Some("127.0.0.1:50051"));
-                assert_eq!(a2a_binding, shadi_a2a::A2ABinding::Grpc);
+                assert_eq!(a2a_binding, agentbridge_a2a::A2ABinding::Grpc);
                 assert!(!verbose, "--verbose should default to false");
             }
             _ => panic!("expected register subcommand"),
@@ -1066,7 +1066,7 @@ mod tests {
         .expect("parse register jsonrpc");
         match jsonrpc.command {
             Cmd::Register { a2a_binding, .. } => {
-                assert_eq!(a2a_binding, shadi_a2a::A2ABinding::Jsonrpc);
+                assert_eq!(a2a_binding, agentbridge_a2a::A2ABinding::Jsonrpc);
             }
             _ => panic!("expected register subcommand"),
         }

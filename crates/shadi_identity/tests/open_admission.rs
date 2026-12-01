@@ -71,7 +71,7 @@ fn name(s: &str) -> Arc<Name> {
     Arc::new(Name::from_string(s.to_string()).expect("valid SLIM name"))
 }
 
-/// Point-to-point with MLS, as `agent_transport_slim` configures it. The retry budget
+/// Point-to-point with MLS, as `agentbridge_transport_slim` configures it. The retry budget
 /// is short: a refused session fails after the initial send and two retries a second
 /// apart, about three seconds, inside [`REFUSAL_TIMEOUT`]. An honest session completes
 /// on loopback well before its first retry is due.

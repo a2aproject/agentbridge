@@ -19,8 +19,8 @@ use agentbridge::{
         SemanticPayload,
     },
 };
-use shadi_mas::experiments::{RecordingMessagingAdapter, RecordingTaskAdapter};
-use shadi_mas::ToolProvider;
+use agentbridge_mas::experiments::{RecordingMessagingAdapter, RecordingTaskAdapter};
+use agentbridge_mas::ToolProvider;
 use std::sync::Arc;
 
 // ─── Mock CLI adapters ────────────────────────────────────────────────────────
@@ -351,10 +351,10 @@ fn demo_tool_adapter_bridge() {
     let messaging = RecordingMessagingAdapter::default();
     let tasks = RecordingTaskAdapter::default();
 
-    println!("[1] CliToolAdapter wraps MockCodingAgent(claude-code) as a shadi_mas ToolAdapter");
+    println!("[1] CliToolAdapter wraps MockCodingAgent(claude-code) as a agentbridge_mas ToolAdapter");
     println!("    provider = {:?}", tool_adapter.provider());
 
-    use shadi_mas::{ToolAdapter, ToolCall};
+    use agentbridge_mas::{ToolAdapter, ToolCall};
     let call = ToolCall {
         provider: ToolProvider::AgentSkills,
         tool_name: "execute_prompt".to_string(),

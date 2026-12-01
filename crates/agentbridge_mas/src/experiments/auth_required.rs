@@ -239,7 +239,7 @@ fn parked_challenge(response: &SendMessageResponse) -> Result<Option<AuthChallen
         return Ok(None);
     };
     let message = task.status.message.as_ref();
-    let challenge = message.and_then(shadi_a2a::challenge_from_message);
+    let challenge = message.and_then(agentbridge_a2a::challenge_from_message);
     if challenge.is_some_and(|c| c.len() > MAX_CHALLENGE_BYTES) {
         return Err(format!(
             "AUTH_REQUIRED denied: challenge exceeds {MAX_CHALLENGE_BYTES} bytes"
@@ -249,7 +249,7 @@ fn parked_challenge(response: &SendMessageResponse) -> Result<Option<AuthChallen
         task_id: task.id.clone(),
         challenge: challenge.map(str::to_string),
         retry_after: message
-            .and_then(shadi_a2a::retry_after_from_message)
+            .and_then(agentbridge_a2a::retry_after_from_message)
             .map(Duration::from_secs),
     }))
 }
@@ -371,7 +371,7 @@ mod tests {
         let SendMessageResponse::Task(mut task) = parked_task() else {
             unreachable!()
         };
-        task.status.message = Some(shadi_a2a::insert_challenge(
+        task.status.message = Some(agentbridge_a2a::insert_challenge(
             Message::new(Role::Agent, vec![Part::text("prove".to_string())]),
             challenge,
         ));
@@ -583,7 +583,7 @@ mod tests {
         let SendMessageResponse::Task(mut task) = parked_task() else {
             unreachable!()
         };
-        task.status.message = Some(shadi_a2a::insert_retry_after(
+        task.status.message = Some(agentbridge_a2a::insert_retry_after(
             Message::new(Role::Agent, vec![Part::text("busy".to_string())]),
             secs,
         ));

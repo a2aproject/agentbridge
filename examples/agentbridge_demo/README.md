@@ -87,7 +87,7 @@ Sample output:
 
 ### Scenario 3: CliAdapter → ToolAdapter bridge
 
-Shows how any `CliAdapter` is bridged into `shadi_mas::ToolAdapter` via
+Shows how any `CliAdapter` is bridged into `agentbridge_mas::ToolAdapter` via
 `CliToolAdapter`, making it usable in coordination rounds without any changes
 to the underlying tool.
 
@@ -105,9 +105,9 @@ The demo uses in-process mock adapters for clarity. The full production stack ad
 | Coding-CLI profiles | `crates/agentbridge/profiles/*.json` + `ProfileAdapter` |
 | `register --tool cursor-agent` | `crates/agentbridge_cli/src/commands/register.rs` |
 | `list --local` | on-host leases in `crates/agentbridge/src/local_registry.rs` |
-| DID-proof send/recv + `AUTH_REQUIRED` | `shadi_identity::did_proof` + `shadi_mas` auth_required |
+| DID-proof send/recv + `AUTH_REQUIRED` | `shadi_identity::did_proof` + `agentbridge_mas` auth_required |
 | Native `handoff --from/--to` | same specs as `coordinate` |
-| A2A task delegation | `LiveA2ATaskAdapter` (crates/shadi_mas/src/experiments) |
+| A2A task delegation | `LiveA2ATaskAdapter` (crates/agentbridge_mas/src/experiments) |
 | SLIM group broadcast | `LiveSlimMessagingAdapter::group()` |
 | DIR agent discovery | `shadictl dir` / `agentbridge list --published` |
 | Running agent discovery | `agentbridge list` (this host and dir-runtime) |

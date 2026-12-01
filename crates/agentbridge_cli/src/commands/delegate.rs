@@ -5,8 +5,8 @@ use agentbridge::member_source::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
-use shadi_a2a::{A2ABinding, A2ALocator};
-use shadi_mas::{
+use agentbridge_a2a::{A2ABinding, A2ALocator};
+use agentbridge_mas::{
     experiments::LiveA2ATaskAdapterConfig, Epoch, PatternKind, TaskAdapter, TaskEnvelope,
 };
 

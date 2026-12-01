@@ -26,6 +26,6 @@ pub use types::{
 pub use update_rule::{derive, update_line, Derivation, Quantities, UpdateRule};
 
 pub mod integrations {
-    pub use agent_transport_slim;
-    pub use shadi_a2a;
+    pub use agentbridge_transport_slim;
+    pub use agentbridge_a2a;
 }

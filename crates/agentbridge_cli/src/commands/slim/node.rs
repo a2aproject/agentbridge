@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent_transport_slim::client_access::{slim_tls_dir, ClientAccess};
+use agentbridge_transport_slim::client_access::{slim_tls_dir, ClientAccess};
 use slim_bindings::{
     App, CaSource, ClientConfig, MlsSettings, Name, ServerConfig, Service, Session, SessionConfig,
     SessionType, TlsServerConfig, TlsSource,

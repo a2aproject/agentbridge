@@ -4,7 +4,7 @@
 //! Profile-driven [`CliAdapter`]: argv/env come from JSON, not a new `*.rs`.
 
 use serde::Deserialize;
-use shadi_mas::AgentId;
+use agentbridge_mas::AgentId;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -1056,11 +1056,11 @@ fn apply_trace_env(cmd: &mut Command, trace_env: Option<&[(String, String)]>) {
     let Some(trace_env) = trace_env else {
         return;
     };
-    for (_, name) in shadi_a2a::TRACE_ENV_VARS {
+    for (_, name) in agentbridge_a2a::TRACE_ENV_VARS {
         cmd.env_remove(name);
     }
     for (name, value) in trace_env {
-        if shadi_a2a::TRACE_ENV_VARS.iter().any(|(_, var)| var == name) {
+        if agentbridge_a2a::TRACE_ENV_VARS.iter().any(|(_, var)| var == name) {
             cmd.env(name, value);
         }
     }

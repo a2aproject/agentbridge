@@ -174,10 +174,10 @@ version = "0.5.0"
 dependencies = [
  "a2a-lf",
  "a2a-server-lf",
- "agntcy-shadi-a2a",
+ "agntcy-agentbridge-a2a",
  "agntcy-shadi-credential",
  "agntcy-shadi-identity",
- "agntcy-shadi-mas",
+ "agntcy-agentbridge-mas",
  "agntcy-shadi-sandbox",
  "futures",
  "libc",
@@ -201,7 +201,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "agntcy-shadi-a2a"
+name = "agntcy-agentbridge-a2a"
 version = "0.4.0"
 dependencies = [
  "a2a-client-lf",
@@ -235,7 +235,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "agntcy-shadi-agent-transport-slim"
+name = "agntcy-agentbridge-transport-slim"
 version = "0.5.0"
 dependencies = [
  "agntcy-shadi-agent-secrets",
@@ -281,14 +281,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "agntcy-shadi-mas"
+name = "agntcy-agentbridge-mas"
 version = "0.6.0"
 dependencies = [
  "a2a-client-lf",
  "a2a-lf",
- "agntcy-shadi-a2a",
+ "agntcy-agentbridge-a2a",
  "agntcy-shadi-agent-secrets",
- "agntcy-shadi-agent-transport-slim",
+ "agntcy-agentbridge-transport-slim",
  "agntcy-shadi-identity",
  "agntcy-slim-bindings",
  "agntcy-slim-persistence",

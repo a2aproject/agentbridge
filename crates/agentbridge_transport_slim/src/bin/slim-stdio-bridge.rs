@@ -4,7 +4,7 @@
 use std::env;
 use std::process::ExitCode;
 
-use agent_transport_slim::{bridge_usage, parse_bridge_args, run_stdio_bridge};
+use agentbridge_transport_slim::{bridge_usage, parse_bridge_args, run_stdio_bridge};
 
 fn main() -> ExitCode {
     let args = env::args().skip(1).collect::<Vec<_>>();

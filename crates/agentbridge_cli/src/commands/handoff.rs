@@ -2,7 +2,7 @@ use agentbridge::{
     adapters::generic_stdio::GenericStdioAdapter, local_registry::LocalAdapterRegistry,
     open_profile_adapter, CliAdapter, ContextPacket,
 };
-use shadi_mas::{
+use agentbridge_mas::{
     experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig},
     Epoch, PatternKind, TaskAdapter, TaskEnvelope,
 };
@@ -209,7 +209,7 @@ fn open_peer(spec: &str, slim_endpoint: &str) -> anyhow::Result<HandoffPeer> {
         let peer_did = resolve_peer_did(&agent_id);
         // Without a DID to pin there is nothing to check under open
         // admission: refuse now rather than at the first dispatch.
-        shadi_mas::experiments::require_peer_did_when_open(
+        agentbridge_mas::experiments::require_peer_did_when_open(
             peer_did.as_deref(),
             &format!("handoff slim:{agent_id}"),
         )
@@ -296,7 +296,7 @@ mod tests {
                 slim_endpoint: "127.0.0.1:47357".to_string(),
                 slim_name: String::new(),
                 a2a_url: String::new(),
-                a2a_binding: shadi_a2a::A2ABinding::Grpc,
+                a2a_binding: agentbridge_a2a::A2ABinding::Grpc,
                 pid: std::process::id(),
             })
             .unwrap();

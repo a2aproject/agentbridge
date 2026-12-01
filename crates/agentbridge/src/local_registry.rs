@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use shadi_a2a::A2ABinding;
+use agentbridge_a2a::A2ABinding;
 
 use crate::member_source::{CandidateMember, MemberSource};
 

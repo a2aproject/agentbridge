@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use agent_transport_slim::{BridgeArgs, NativeSlimBootstrap, start_bridge_with_io};
+use agentbridge_transport_slim::{BridgeArgs, NativeSlimBootstrap, start_bridge_with_io};
 use slim_bindings::{CaSource, Service, TlsSource};
 
 static ENV_LOCK: OnceLock<Mutex<()>> = OnceLock::new();

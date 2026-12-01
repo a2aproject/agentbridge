@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use shadi_mas::AgentId;
+use agentbridge_mas::AgentId;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     process::{Child, Command, Stdio},
@@ -128,7 +128,7 @@ impl GenericStdioAdapter {
         let mut cmd = Command::new(command);
         cmd.args(args);
         // A shared harness has no per-request trace environment.
-        for (_, name) in shadi_a2a::TRACE_ENV_VARS {
+        for (_, name) in agentbridge_a2a::TRACE_ENV_VARS {
             cmd.env_remove(name);
         }
         let mut child = withhold_shadi_secrets(&mut cmd)

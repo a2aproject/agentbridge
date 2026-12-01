@@ -12,7 +12,7 @@ use a2a_server::{
     AgentExecutor, DefaultRequestHandler, RequestHandler, ServiceParams as A2AServiceParams,
 };
 use agent_secrets::{AgentVerifier, RequestContext, SessionContext};
-use agent_transport_slim::client_access::ClientAccess;
+use agentbridge_transport_slim::client_access::ClientAccess;
 use agentbridge::{
     adapters::{
         generic_stdio::GenericStdioAdapter,
@@ -29,12 +29,12 @@ use agentbridge::{
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use futures::StreamExt;
-use shadi_a2a::{A2ABinding, SlimRpcHandler};
+use agentbridge_a2a::{A2ABinding, SlimRpcHandler};
 
 use super::egress;
 use super::names;
 use sha2::{Digest, Sha256};
-use shadi_mas::{
+use agentbridge_mas::{
     experiments::LiveA2ATaskAdapterConfig, Epoch, PatternKind, TaskAdapter, TaskEnvelope,
 };
 use slim_bindings::{Name, Service};
@@ -643,7 +643,7 @@ impl SessionPeer {
             return Self::NotBound;
         }
         params
-            .get(shadi_a2a::SLIM_PEER_SUBJECT_METADATA_KEY)
+            .get(agentbridge_a2a::SLIM_PEER_SUBJECT_METADATA_KEY)
             .and_then(|values| values.first())
             .filter(|subject| !subject.is_empty())
             .map_or(Self::PeerUnknown, |subject| Self::Peer(subject.clone()))
@@ -818,7 +818,7 @@ fn require_handoff_peer_did(target: &HandoffTarget, to: &str) -> Result<(), Stri
     if !target.dials_slim() {
         return Ok(());
     }
-    shadi_mas::experiments::require_peer_did_when_open(
+    agentbridge_mas::experiments::require_peer_did_when_open(
         target.peer_did.as_deref(),
         &format!("NEXT handoff to {to}"),
     )
@@ -949,7 +949,7 @@ impl AgentExecutor for AgentBridgeExecutor {
             gen_ai.output.messages = tracing::field::Empty,
         );
         if let Some(message) = ctx.message.as_ref() {
-            shadi_a2a::set_remote_parent(&span, message);
+            agentbridge_a2a::set_remote_parent(&span, message);
         }
         let _guard = span.enter();
         let refuse_with = |state,
@@ -1037,7 +1037,7 @@ impl AgentExecutor for AgentBridgeExecutor {
             .to_string();
 
         // Only an admitted prompt gets this far.
-        shadi_a2a::message_content::record_input(&span, &prompt);
+        agentbridge_a2a::message_content::record_input(&span, &prompt);
 
         let agent_id = self.adapter.agent_id().0.clone();
         println!("\n┌─ A2A recv [{agent_id}] task {}", ctx.task_id);
@@ -1066,7 +1066,7 @@ impl AgentExecutor for AgentBridgeExecutor {
                 let conversation = conversation_key(sender_did.as_deref(), &context_id);
                 // Taken here, inside the receive span: the blocking thread
                 // does not carry it, and the harness runs as its child.
-                let trace_env = shadi_a2a::trace_context_env();
+                let trace_env = agentbridge_a2a::trace_context_env();
                 match tokio::task::spawn_blocking(move || {
                     adapter.execute_prompt_in_traced(&conversation, &prompt_for_cli, &trace_env)
                 })
@@ -1092,7 +1092,7 @@ impl AgentExecutor for AgentBridgeExecutor {
                 reference_task_ids: None,
             };
             if let Some(did) = sender_did.as_deref() {
-                response = shadi_a2a::insert_dest_did(response, did);
+                response = agentbridge_a2a::insert_dest_did(response, did);
             }
             // Checked before anything prints it or forwards it, so a reply the
             // policy withholds reaches neither the log nor another peer.
@@ -1116,7 +1116,7 @@ impl AgentExecutor for AgentBridgeExecutor {
                 }))];
             }
 
-            shadi_a2a::message_content::record_output(&tracing::Span::current(), &response_text);
+            agentbridge_a2a::message_content::record_output(&tracing::Span::current(), &response_text);
 
             println!("\n┌─ A2A send [{agent_id}] ({} ms)", elapsed_ms);
             print_body(&response_text, 120, verbose);
@@ -1802,7 +1802,7 @@ fn run_slim_listener(
     result
 }
 
-// ─── SLIM helper fns (mirrors shadi_mas::experiments internals) ───────────────
+// ─── SLIM helper fns (mirrors agentbridge_mas::experiments internals) ───────────────
 
 /// A listener's SLIM app, subscribed under its DID's name (agntcy/shadi#563)
 /// and, for one release, its tool's.
@@ -1910,11 +1910,11 @@ fn terminal_task(
 ) -> BoxStream<'static, Result<StreamResponse, A2AError>> {
     let message = Message::new(Role::Agent, vec![Part::text(reason)]);
     let message = match challenge {
-        Some(challenge) => shadi_a2a::insert_challenge(message, challenge),
+        Some(challenge) => agentbridge_a2a::insert_challenge(message, challenge),
         None => message,
     };
     let message = match retry_after_secs {
-        Some(secs) => shadi_a2a::insert_retry_after(message, secs),
+        Some(secs) => agentbridge_a2a::insert_retry_after(message, secs),
         None => message,
     };
     let task = Task {
@@ -3586,10 +3586,10 @@ test push ... FAILED
     }
 
     /// Minimal adapter: the parked and rejected paths never reach it.
-    struct SilentAdapter(shadi_mas::AgentId);
+    struct SilentAdapter(agentbridge_mas::AgentId);
 
     impl CliAdapter for SilentAdapter {
-        fn agent_id(&self) -> &shadi_mas::AgentId {
+        fn agent_id(&self) -> &agentbridge_mas::AgentId {
             &self.0
         }
         fn snapshot_context(&self) -> Result<agentbridge::ContextPacket, agentbridge::CliAdapterError> {
@@ -3620,7 +3620,7 @@ test push ... FAILED
         session_bound: bool,
     ) -> AgentBridgeRequestHandler {
         AgentBridgeRequestHandler::new(
-            Arc::new(SilentAdapter(shadi_mas::AgentId("claude-code".to_string()))),
+            Arc::new(SilentAdapter(agentbridge_mas::AgentId("claude-code".to_string()))),
             "claude-code",
             agent_did,
             None,
@@ -3641,7 +3641,7 @@ test push ... FAILED
     #[tokio::test]
     async fn the_listeners_own_card_names_the_advertised_node() {
         let handler = AgentBridgeRequestHandler::new(
-            Arc::new(SilentAdapter(shadi_mas::AgentId("copilot".to_string()))),
+            Arc::new(SilentAdapter(agentbridge_mas::AgentId("copilot".to_string()))),
             "copilot",
             Some("did:key:zKey"),
             Some(SlimNode {
@@ -3948,10 +3948,10 @@ test push ... FAILED
     }
 
     /// Answers every prompt with the same reply.
-    struct ReplyAdapter(shadi_mas::AgentId);
+    struct ReplyAdapter(agentbridge_mas::AgentId);
 
     impl CliAdapter for ReplyAdapter {
-        fn agent_id(&self) -> &shadi_mas::AgentId {
+        fn agent_id(&self) -> &agentbridge_mas::AgentId {
             &self.0
         }
         fn snapshot_context(
@@ -3972,7 +3972,7 @@ test push ... FAILED
 
     /// Records the conversation each prompt runs in.
     struct ConversationAdapter {
-        id: shadi_mas::AgentId,
+        id: agentbridge_mas::AgentId,
         conversations: std::sync::Mutex<Vec<String>>,
         trace_envs: std::sync::Mutex<Vec<Vec<(String, String)>>>,
     }
@@ -3980,7 +3980,7 @@ test push ... FAILED
     impl ConversationAdapter {
         fn new() -> Self {
             Self {
-                id: shadi_mas::AgentId("claude-code".to_string()),
+                id: agentbridge_mas::AgentId("claude-code".to_string()),
                 conversations: std::sync::Mutex::new(Vec::new()),
                 trace_envs: std::sync::Mutex::new(Vec::new()),
             }
@@ -4005,7 +4005,7 @@ test push ... FAILED
     }
 
     impl CliAdapter for ConversationAdapter {
-        fn agent_id(&self) -> &shadi_mas::AgentId {
+        fn agent_id(&self) -> &agentbridge_mas::AgentId {
             &self.id
         }
         fn snapshot_context(
@@ -4109,7 +4109,7 @@ test push ... FAILED
         let sender = shadi_identity::AgentIdentity::generate().unwrap();
         let envelope = shadi_identity::seal_and_sign(&sender, None, b"hello", None).unwrap();
         let handler = AgentBridgeRequestHandler::new(
-            Arc::new(ReplyAdapter(shadi_mas::AgentId("claude-code".to_string()))),
+            Arc::new(ReplyAdapter(agentbridge_mas::AgentId("claude-code".to_string()))),
             "claude-code",
             None,
             None,
@@ -4303,7 +4303,7 @@ test push ... FAILED
 
     async fn traced_reply(capture: bool, policy: Arc<dyn AgentVerifier>) -> Trace {
         let _switch = CAPTURE_SWITCH.lock().await;
-        let variable = shadi_a2a::message_content::CAPTURE_CONTENT_ENV;
+        let variable = agentbridge_a2a::message_content::CAPTURE_CONTENT_ENV;
         if capture {
             std::env::set_var(variable, "true");
         } else {
@@ -4952,7 +4952,7 @@ test push ... FAILED
         let params = |values: &[&str]| -> A2AServiceParams {
             let values = values.iter().map(|v| v.to_string()).collect();
             [(
-                shadi_a2a::SLIM_PEER_SUBJECT_METADATA_KEY.to_string(),
+                agentbridge_a2a::SLIM_PEER_SUBJECT_METADATA_KEY.to_string(),
                 values,
             )]
             .into()
@@ -5341,7 +5341,7 @@ test push ... FAILED
 
     fn gated_handler(gate: Arc<CredentialGate>) -> AgentBridgeRequestHandler {
         AgentBridgeRequestHandler::new(
-            Arc::new(SilentAdapter(shadi_mas::AgentId("claude-code".to_string()))),
+            Arc::new(SilentAdapter(agentbridge_mas::AgentId("claude-code".to_string()))),
             "claude-code",
             Some(LISTENER_DID),
             None,
@@ -5379,9 +5379,9 @@ test push ... FAILED
         let task = sent_task(&handler, sample_request(text.clone())).await;
         assert_eq!(task.status.state, TaskState::AuthRequired);
         let status = task.status.message.as_ref().expect("a status message");
-        let secs = shadi_a2a::retry_after_from_message(status).expect("a retry-after hint");
+        let secs = agentbridge_a2a::retry_after_from_message(status).expect("a retry-after hint");
         assert!((1..=60).contains(&secs), "{secs}");
-        assert_eq!(shadi_a2a::challenge_from_message(status), None);
+        assert_eq!(agentbridge_a2a::challenge_from_message(status), None);
         let reason = extract_text(status);
         assert!(reason.contains("retry in"), "{reason}");
 
@@ -5409,8 +5409,8 @@ test push ... FAILED
         assert_eq!(resumed.id, task.id);
         assert_eq!(resumed.status.state, TaskState::AuthRequired);
         let status = resumed.status.message.as_ref().expect("a status message");
-        assert_eq!(shadi_a2a::retry_after_from_message(status), None);
-        let json = shadi_a2a::challenge_from_message(status).expect("a challenge");
+        assert_eq!(agentbridge_a2a::retry_after_from_message(status), None);
+        let json = agentbridge_a2a::challenge_from_message(status).expect("a challenge");
         let challenge: shadi_credential::Challenge = serde_json::from_str(json).unwrap();
         assert_eq!(challenge.task_id, task.id);
     }
@@ -5523,14 +5523,14 @@ test push ... FAILED
             }
         }
         let with = status_message(Some("{\"nonce\":\"n\"}"), None).await;
-        assert_eq!(shadi_a2a::challenge_from_message(&with), Some("{\"nonce\":\"n\"}"));
-        assert_eq!(shadi_a2a::retry_after_from_message(&with), None);
+        assert_eq!(agentbridge_a2a::challenge_from_message(&with), Some("{\"nonce\":\"n\"}"));
+        assert_eq!(agentbridge_a2a::retry_after_from_message(&with), None);
         assert_eq!(extract_text(&with), "why");
         let without = status_message(None, None).await;
-        assert_eq!(shadi_a2a::challenge_from_message(&without), None);
+        assert_eq!(agentbridge_a2a::challenge_from_message(&without), None);
         let busy = status_message(None, Some(50)).await;
-        assert_eq!(shadi_a2a::retry_after_from_message(&busy), Some(50));
-        assert_eq!(shadi_a2a::challenge_from_message(&busy), None);
+        assert_eq!(agentbridge_a2a::retry_after_from_message(&busy), Some(50));
+        assert_eq!(agentbridge_a2a::challenge_from_message(&busy), None);
     }
 
     #[test]
@@ -5964,11 +5964,11 @@ test push ... FAILED
     }
     /// Answers a task with its prompt.
     #[cfg(not(windows))]
-    struct EchoAdapter(shadi_mas::AgentId);
+    struct EchoAdapter(agentbridge_mas::AgentId);
 
     #[cfg(not(windows))]
     impl CliAdapter for EchoAdapter {
-        fn agent_id(&self) -> &shadi_mas::AgentId {
+        fn agent_id(&self) -> &agentbridge_mas::AgentId {
             &self.0
         }
         fn snapshot_context(
@@ -6012,7 +6012,7 @@ test push ... FAILED
             Some(slim_bindings::get_runtime()),
         ));
         let handler = Arc::new(AgentBridgeRequestHandler::new(
-            Arc::new(EchoAdapter(shadi_mas::AgentId(agent_id.to_string()))),
+            Arc::new(EchoAdapter(agentbridge_mas::AgentId(agent_id.to_string()))),
             agent_id,
             Some(did.as_str()),
             Some(SlimNode {
@@ -6311,7 +6311,7 @@ test push ... FAILED
             // slim_rpc captures the current runtime handle when the channel is built.
             let channel = {
                 let _enter = runtime.enter();
-                shadi_a2a::A2AChannelBuilder::new(
+                agentbridge_a2a::A2AChannelBuilder::new(
                     app,
                     remote,
                     Arc::new(agent_secrets::DidProofVerifier),
@@ -6321,7 +6321,7 @@ test push ... FAILED
                 .build()
             };
             let request = a2a::SendMessageRequest {
-                message: shadi_a2a::insert_dest_did(
+                message: agentbridge_a2a::insert_dest_did(
                     Message::new(Role::User, vec![Part::text(text)]),
                     peer_did,
                 ),

@@ -23,12 +23,12 @@ git_release_enable = true
 changelog_path = "CHANGELOG.md"
 changelog_include = [
   "agntcy-agentbridge",
-  "agntcy-shadi-a2a",
+  "agntcy-agentbridge-a2a",
+  "agntcy-agentbridge-mas",
+  "agntcy-agentbridge-transport-slim",
   "agntcy-shadi-agent-secrets",
-  "agntcy-shadi-agent-transport-slim",
   "agntcy-shadi-credential",
   "agntcy-shadi-identity",
-  "agntcy-shadi-mas",
   "agntcy-shadi-telemetry",
 ]
 
@@ -41,9 +41,9 @@ name = "agntcy-agentbridge"
 semver_check = false
 
 [[package]]
-name = "agntcy-shadi-a2a"
+name = "agntcy-agentbridge-a2a"
 semver_check = false
 
 [[package]]
-name = "agntcy-shadi-mas"
+name = "agntcy-agentbridge-mas"
 semver_check = false

@@ -3,7 +3,7 @@ name = "agntcy-agentbridge"
 version = "0.6.0"
 edition = "2021"
 rust-version.workspace = true
-description = "General-purpose agent interconnect over A2A, built on shadi_mas."
+description = "General-purpose agent interconnect over A2A, built on agentbridge_mas."
 license.workspace = true
 repository.workspace = true
 
@@ -11,8 +11,8 @@ repository.workspace = true
 name = "agentbridge"
 
 [dependencies]
-shadi_mas = { package = "agntcy-shadi-mas", version = "0.7.0", path = "../shadi_mas" }
-shadi_a2a = { package = "agntcy-shadi-a2a", version = "0.5.0", path = "../shadi_a2a" }
+agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.7.0", path = "../agentbridge_mas" }
+agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.5.0", path = "../agentbridge_a2a" }
 shadi_identity = { package = "agntcy-shadi-identity", version = "0.5.0", path = "../shadi_identity" }
 url = "2"
 shadi_credential = { package = "agntcy-shadi-credential", version = "0.1.0", path = "../shadi_credential" }

@@ -15,7 +15,7 @@
 //! `Route{name, link_id}` here causes the target node's controller to
 //! translate it into a real `Subscribe` message on its datapath.
 
-use agent_transport_slim::client_access::ClientAccess;
+use agentbridge_transport_slim::client_access::ClientAccess;
 use slim_config::client::ClientConfig as CoreClientConfig;
 use slim_config::grpc::client::TransportChannel;
 use slim_proto::controller::proto::v1::{

@@ -1,6 +1,6 @@
-# shadi_mas
+# agentbridge_mas
 
-`shadi_mas` (`agntcy-shadi-mas`) is the coordination runtime for SHADI
+`agentbridge_mas` (`agntcy-agentbridge-mas`) is the coordination runtime for AgentBridge
 multi-agent systems. It owns group semantics: epochs, event discipline,
 finalization, and the engines that apply a class update.
 
@@ -109,7 +109,7 @@ let winner = runtime.engine().selected_artifact(Epoch(0)).unwrap();
 Traits in `adapters.rs`: `MessagingAdapter`, `TaskAdapter`,
 `ToolAdapter`.
 
-`shadi_mas::experiments` provides `RecordingMessagingAdapter`,
+`agentbridge_mas::experiments` provides `RecordingMessagingAdapter`,
 `RecordingTaskAdapter`, and `LiveA2ATaskAdapter` (A2A over SLIMRPC or
 official unicast, DID-proof envelopes, `AUTH_REQUIRED` handling).
 AgentBridge supplies `CliToolAdapter`.
@@ -125,5 +125,5 @@ certificates or keys.
 ## Tests
 
 ```bash
-cargo test -p agntcy-shadi-mas --lib
+cargo test -p agntcy-agentbridge-mas --lib
 ```

@@ -1,5 +1,5 @@
 use agentbridge::owner_intake::{owner_service_name, render_request};
-use shadi_mas::{
+use agentbridge_mas::{
     experiments::LiveA2ATaskAdapterConfig, Epoch, PatternKind, TaskAdapter, TaskEnvelope,
 };
 
@@ -14,7 +14,7 @@ fn owner_config(
     endpoint: &str,
     owner_did: Option<&str>,
 ) -> anyhow::Result<LiveA2ATaskAdapterConfig> {
-    shadi_mas::experiments::require_peer_did_when_open(owner_did, "request-invite")
+    agentbridge_mas::experiments::require_peer_did_when_open(owner_did, "request-invite")
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(LiveA2ATaskAdapterConfig {
         endpoint: endpoint.to_string(),

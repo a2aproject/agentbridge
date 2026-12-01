@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use shadi_mas::experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
+use agentbridge_mas::experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
 
 /// A live adapter that answers a credential challenge with [`present`].
 pub fn live_adapter(config: LiveA2ATaskAdapterConfig) -> LiveA2ATaskAdapter {
