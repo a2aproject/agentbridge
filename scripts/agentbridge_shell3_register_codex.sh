@@ -11,7 +11,7 @@ LOG_FILE="${LOG_DIR}/codex.log"
 : > "${LOG_FILE}"
 
 if [[ ! -x "${SHADICTL}" ]]; then
-  echo "ERROR: ${SHADICTL} not found. Run: cargo build -p agntcy-shadi-cli"
+  echo "ERROR: shadictl not found at ${SHADICTL}. Install it from agntcy/shadi, or set SHADICTL to any sandbox launcher that blocks network by default."
   exit 1
 fi
 if ! command -v codex &>/dev/null; then

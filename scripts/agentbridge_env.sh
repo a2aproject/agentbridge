@@ -15,4 +15,11 @@ source "${ROOT_DIR}/docs/content/demos/demo-env.sh"
 export LOG_DIR="${ROOT_DIR}/.tmp/agentbridge-logs"
 mkdir -p "${LOG_DIR}"
 
-SHADICTL="${ROOT_DIR}/target/debug/shadictl"
+# shadictl ships from agntcy/shadi, not this repository. Take it from the
+# environment, else a local build, else PATH. agentbridge requires *a* sandbox
+# that blocks network by default, not this one specifically — see
+# agentbridge::confinement.
+SHADICTL="${SHADICTL:-${ROOT_DIR}/target/debug/shadictl}"
+if [[ ! -x "${SHADICTL}" ]] && command -v shadictl >/dev/null 2>&1; then
+  SHADICTL="$(command -v shadictl)"
+fi

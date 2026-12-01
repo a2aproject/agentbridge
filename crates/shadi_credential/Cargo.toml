@@ -26,7 +26,7 @@ thiserror = "1.0"
 url = "2.5"
 uuid = { version = "1", features = ["v4"] }
 
-# Mirrors shadi_memory's crypto provider choice; see the comment there.
+# Pins the crypto provider explicitly; see agent_secrets for the same choice.
 [target.'cfg(not(windows))'.dependencies]
 rusqlite = { workspace = true, features = ["bundled-sqlcipher"] }
 
