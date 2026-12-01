@@ -13,6 +13,11 @@
 # A2A port, so the card names an address clients can reach. Set the OASF
 # server with OASF_SCHEMA_URL rather than --oasf-schema-url, so the sandbox
 # allows it.
+#
+# SLIM_ENDPOINT names a SLIM node to dial, which register reads itself and
+# which is allowed through the sandbox here. Pass --slim-advertise as an
+# argument when the address callers use is not the one dialled, as it is for a
+# node reached from inside a cluster by its service name.
 set -eu
 
 A2A_PORT="${A2A_PORT:-8443}"
@@ -31,6 +36,17 @@ case "$oasf_authority" in
   *) oasf_authority="$oasf_authority:$oasf_port" ;;
 esac
 
+# The SLIM node register dials when SLIM_ENDPOINT names one, which --net-block
+# refuses without an entry of its own. The allow-list reads an entry as
+# host:port, so the scheme has to go first: http://node:46367, which is how a
+# plaintext node is named, otherwise reads as a host with no port.
+slim_allow=""
+if [ -n "${SLIM_ENDPOINT:-}" ]; then
+  slim_authority="${SLIM_ENDPOINT#*://}"
+  slim_authority="${slim_authority%%/*}"
+  slim_allow="--net-allow $slim_authority"
+fi
+
 if [ -z "${A2A_TLS_CERT:-}" ]; then
   mkdir -p "$TLS_DIR"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 7 -subj "/CN=${HOSTNAME:-agentbridge}" \
@@ -41,11 +57,13 @@ fi
 # The sandbox only reads what it is given: grant the profiles and the
 # certificate and key directories, whether generated above or mounted, and
 # let the listener write its local lease.
+# $slim_allow is left unquoted so that it expands to nothing when there is no
+# SLIM node; a host:port holds no whitespace to split on.
 exec shadictl --net-block \
   --read "$AGENTBRIDGE_PROFILES_DIR" --allow "$SHADI_TMP_DIR" \
   --read "$(dirname "$A2A_TLS_CERT")" --read "$(dirname "$A2A_TLS_KEY")" \
   --net-allow "0.0.0.0:${A2A_PORT}" --net-allow "0.0.0.0:${CARD_PORT}" \
-  --net-allow "$oasf_authority" \
+  --net-allow "$oasf_authority" $slim_allow \
   -- agentbridge register --tool fake-harness \
      --a2a-listen "0.0.0.0:${A2A_PORT}" --a2a-binding http+json \
      --card-listen "0.0.0.0:${CARD_PORT}" --oasf-schema-url "$OASF_SCHEMA_URL" "$@"
