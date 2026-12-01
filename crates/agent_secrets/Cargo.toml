@@ -31,7 +31,7 @@ security-framework = "2.11"
 security-framework-sys = "2.17"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Links the distro's libcrypto, like shadi_memory; building needs libssl-dev.
+# Links the distro's libcrypto; building needs libssl-dev.
 rusqlite = { workspace = true, features = ["bundled-sqlcipher"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

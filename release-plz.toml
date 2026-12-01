@@ -8,40 +8,29 @@ publish_no_verify = true
 publish_timeout = "30m"
 
 [[package]]
-name = "shadi_demo_bot"
-publish = false
-release = false
-
-[[package]]
 name = "agentbridge_demo"
 publish = false
 release = false
 
 [[package]]
-name = "agntcy-shadi-cli"
+name = "agntcy-agentbridge-cli"
 git_release_enable = true
 # The root CHANGELOG is the workspace-wide view, so release-plz owns it rather
 # than anyone maintaining it by hand — the hand-written one had drifted twelve
 # days and two releases behind. Paths are relative to the root Cargo.toml, so
-# shadictl no longer keeps a crate-local changelog.
+# no crate keeps a crate-local changelog. This role was shadictl's before the
+# split; agentbridge_cli is this workspace's binary crate.
 changelog_path = "CHANGELOG.md"
 changelog_include = [
   "agntcy-agentbridge",
-  "agntcy-agentbridge-cli",
   "agntcy-shadi-a2a",
   "agntcy-shadi-agent-secrets",
   "agntcy-shadi-agent-transport-slim",
   "agntcy-shadi-credential",
   "agntcy-shadi-identity",
   "agntcy-shadi-mas",
-  "agntcy-shadi-memory",
-  "agntcy-shadi-sandbox",
   "agntcy-shadi-telemetry",
 ]
-
-[[package]]
-name = "agntcy-agentbridge-cli"
-git_release_enable = true
 
 # cargo-semver-checks rebuilds each crate's crates.io baseline without a
 # lockfile, and these baselines no longer build: a2a-client-lf 0.2.6 moved to

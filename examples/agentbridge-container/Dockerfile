@@ -15,6 +15,12 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends cmake clang protobuf-compiler \
  && rm -rf /var/lib/apt/lists/*
 COPY . .
+# shadictl ships from agntcy/shadi and is no longer in this workspace, so this
+# image does not build. The container needs *a* sandbox that blocks network by
+# default — see agentbridge::confinement — and Docker expresses that with a
+# deny rule rather than `--network=none`, which would also cut SLIM. Reworking
+# it is tracked in #12; the example is kept because the dir-runtime
+# discovery demo is written against its profiles and compose file.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release -p agntcy-agentbridge-cli -p agntcy-shadi-cli \
