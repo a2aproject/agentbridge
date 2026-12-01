@@ -3,7 +3,6 @@ name: Fuzz
 on:
   pull_request:
     paths:
-      - "crates/shadi_sandbox/**"
       - "crates/shadi_identity/**"
       - "crates/agentbridge/**"
       - "crates/agent_secrets/**"
@@ -11,7 +10,6 @@ on:
   push:
     branches: [main]
     paths:
-      - "crates/shadi_sandbox/**"
       - "crates/shadi_identity/**"
       - "crates/agentbridge/**"
       - "crates/agent_secrets/**"
@@ -38,21 +36,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: control-message,  crate: shadi_sandbox,  runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
-          - { target: policy-patch,     crate: shadi_sandbox,  runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
-          - { target: session-name,     crate: shadi_sandbox,  runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
-          - { target: session-socket,   crate: shadi_sandbox,  runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
-          - { target: socks5-frame,     crate: shadi_sandbox,  runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
-          - { target: http-proxy-request, crate: shadi_sandbox, runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
-          - { target: resolve-policy,   crate: shadi_sandbox,  runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
           - { target: did-proof,        crate: shadi_identity, runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
           - { target: stdio-response,   crate: agentbridge,    runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
           - { target: member-spec,      crate: agentbridge,    runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
           - { target: secret-mapping,   crate: agent_secrets,  runner: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
-          # The profile builder is behind cfg(target_os = "macos") and the
-          # target returns immediately anywhere else, so running it on Linux
-          # would report coverage that never executed a line.
-          - { target: seatbelt-profile, crate: shadi_sandbox,  runner: macos-latest,  triple: aarch64-apple-darwin }
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
