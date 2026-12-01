@@ -1496,26 +1496,26 @@ pub fn preflight(
     Ok(())
 }
 
-/// Require that this process is running under a SHADI sandbox with network
-/// blocked by default before it may expose a remote-reachable listener.
+/// Require that the kernel blocks this process's network by default before it
+/// may expose a remote-reachable listener.
 ///
 /// Seatbelt (macOS), Landlock (Linux), and AppContainer + Job Objects
 /// (Windows) sandboxes are all kernel-enforced and inherited by descendant
-/// processes, so wrapping `agentbridge register` in `shadictl`'s sandbox is
-/// enough to constrain whatever CLI tool an adapter spawns to run a task —
-/// no sandboxing code is needed in agentbridge itself. See
-/// [`shadi_sandbox::sandbox_enforced`].
+/// processes, so confining `agentbridge register` is enough to constrain
+/// whatever CLI tool an adapter spawns to run a task — no sandboxing code is
+/// needed in agentbridge itself. Any sandbox that achieves it will do; see
+/// [`agentbridge::confinement::network_confined`].
 fn require_sandbox_enforced(agent_id: &str, endpoint: &str) -> Result<(), String> {
-    if shadi_sandbox::sandbox_enforced() {
+    if agentbridge::confinement::network_confined() {
         return Ok(());
     }
     Err(format!(
-        "agentbridge register --slim-endpoint / --a2a-listen requires running under a SHADI sandbox with \
-         network blocked by default — a remote-reachable listener must not execute tasks \
-         unsandboxed. Launch as:\n\n  \
+        "agentbridge register --slim-endpoint / --a2a-listen requires a sandbox that blocks \
+         network by default — a remote-reachable listener must not execute tasks \
+         unsandboxed. Launch under one, for example:\n\n  \
          shadictl --net-block --net-allow {endpoint} -- agentbridge register --tool {agent_id} \
          --slim-endpoint {endpoint} ...\n  \
-         or: shadictl --net-block --net-allow {endpoint} -- agentbridge register --tool {agent_id} \
+         docker run --network=none ... agentbridge register --tool {agent_id} \
          --a2a-listen {endpoint} ...\n"
     ))
 }
@@ -2937,35 +2937,26 @@ mod tests {
     }
 
     #[test]
-    fn require_sandbox_enforced_rejects_unsandboxed_and_permissive() {
+    fn require_sandbox_enforced_rejects_unsandboxed_and_cannot_be_spoofed() {
         // These env vars are touched by no other test in this crate, so a single
         // sequential test needs no cross-test lock.
-        std::env::remove_var(shadi_sandbox::SANDBOX_ACTIVE_ENV);
-        std::env::remove_var(shadi_sandbox::SANDBOX_NET_BLOCKED_ENV);
         let err = require_sandbox_enforced("copilot", "127.0.0.1:47357")
             .expect_err("must reject when not running under any sandbox");
-        assert!(err.contains("shadictl --net-block"));
+        assert!(err.contains("network by default"));
         assert!(err.contains("--tool copilot"));
         assert!(err.contains("127.0.0.1:47357"));
 
-        std::env::set_var(shadi_sandbox::SANDBOX_ACTIVE_ENV, "1");
-        std::env::set_var(shadi_sandbox::SANDBOX_NET_BLOCKED_ENV, "0");
+        // The gate asks the kernel, so SHADI's own flags carry no authority:
+        // exporting them by hand must change nothing.
+        std::env::set_var("SHADI_SANDBOX_ACTIVE", "1");
+        std::env::set_var("SHADI_SANDBOX_NET_BLOCKED", "1");
+        let spoofed = require_sandbox_enforced("copilot", "127.0.0.1:47357");
+        std::env::remove_var("SHADI_SANDBOX_ACTIVE");
+        std::env::remove_var("SHADI_SANDBOX_NET_BLOCKED");
         assert!(
-            require_sandbox_enforced("copilot", "127.0.0.1:47357").is_err(),
-            "an active but network-permissive sandbox must still be rejected"
+            spoofed.is_err(),
+            "exporting the sandbox flags must not pass the gate"
         );
-
-        std::env::set_var(shadi_sandbox::SANDBOX_NET_BLOCKED_ENV, "1");
-        assert!(
-            require_sandbox_enforced("copilot", "127.0.0.1:47357").is_err(),
-            "exporting both flags without a sandbox must not pass the gate"
-        );
-        #[allow(deprecated)]
-        let legacy = shadi_sandbox::sandbox_enforced_from_env();
-        assert!(!legacy, "the deprecated name must not be spoofable either");
-
-        std::env::remove_var(shadi_sandbox::SANDBOX_ACTIVE_ENV);
-        std::env::remove_var(shadi_sandbox::SANDBOX_NET_BLOCKED_ENV);
     }
 
     #[test]

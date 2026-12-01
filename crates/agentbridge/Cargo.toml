@@ -15,7 +15,6 @@ shadi_mas = { package = "agntcy-shadi-mas", version = "0.7.0", path = "../shadi_
 shadi_a2a = { package = "agntcy-shadi-a2a", version = "0.5.0", path = "../shadi_a2a" }
 shadi_identity = { package = "agntcy-shadi-identity", version = "0.5.0", path = "../shadi_identity" }
 url = "2"
-shadi_sandbox = { package = "agntcy-shadi-sandbox", version = "0.4.0", path = "../shadi_sandbox" }
 shadi_credential = { package = "agntcy-shadi-credential", version = "0.1.0", path = "../shadi_credential" }
 a2a = { package = "a2a-lf", version = "0.4.3" }
 a2a-server = { package = "a2a-server-lf", version = "0.6.0" }

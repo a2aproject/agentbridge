@@ -534,10 +534,11 @@ impl ProfileAdapter {
             )));
         }
 
-        if self.profile.require_sandbox && !shadi_sandbox::sandbox_enforced() {
+        if self.profile.require_sandbox && !crate::confinement::network_confined() {
             return Err(CliAdapterError::Subprocess(format!(
-                "profile '{}' ({}) only runs under the SHADI sandbox (shadictl --net-block): \
-                 it runs without its own approvals or sandbox, or runs a DIR record's skills",
+                "profile '{}' ({}) only runs under a sandbox that blocks network by \
+                 default: it runs without its own approvals or sandbox, or runs a DIR \
+                 record's skills",
                 self.profile.id, self.profile.bin
             )));
         }
@@ -1949,13 +1950,13 @@ echo '{"result":"ok","session_id":"sid-9"}'
                 "execute":{"args":["{prompt}"]}}"#,
         )
         .unwrap();
-        // Tests don't run under shadictl.
-        assert!(!shadi_sandbox::sandbox_enforced());
+        // The suite does not run under a network-blocking sandbox.
+        assert!(!crate::confinement::network_confined());
         let err = ProfileAdapter::new(profile, std::env::temp_dir())
             .execute_prompt("x")
             .unwrap_err()
             .to_string();
-        assert!(err.contains("only runs under the SHADI sandbox"), "{err}");
+        assert!(err.contains("only runs under a sandbox that blocks network"), "{err}");
     }
 
     #[cfg(unix)]
