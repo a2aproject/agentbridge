@@ -27,6 +27,8 @@ slim_rpc = { package = "agntcy-slim-rpc", version = "3.5.1" }
 slim_proto = { package = "agntcy-slim-proto", version = "0.9.0" }
 a2a-client = { package = "a2a-client-lf", version = "0.3.0" }
 signal-hook = "0.4"
+# The Windows half of the SLIM node's shutdown wait; signal-hook covers unix.
+ctrlc = "3.5"
 a2a = { package = "a2a-lf", version = "0.4.3" }
 a2a-server = { package = "a2a-server-lf", version = "0.6.0" }
 a2a-grpc = { version = "0.4.0" }
