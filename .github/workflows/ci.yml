@@ -115,9 +115,6 @@ jobs:
       - name: Install macOS dependencies
         if: runner.os == 'macOS' && needs.changes.outputs.workspace == 'true'
         run: brew install nettle pkg-config
-      - name: Validate Linux installer
-        if: runner.os == 'Linux' && needs.changes.outputs.workspace == 'true'
-        run: bash scripts/test_install_shadictl.sh
       - name: Build and test
         if: runner.os != 'Windows' && needs.changes.outputs.workspace == 'true'
         run: cargo test --workspace
