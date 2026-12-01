@@ -1,0 +1,279 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// SPDX-License-Identifier: Apache-2.0
+
+//! Native SLIM helpers and the A2A-over-SLIMRPC surface.
+//!
+//! These moved here from `shadictl`, which keeps only sandboxing after the
+//! split (agntcy/shadi#649). `shadictl slim create-group` did not come with
+//! them: it hands off into shadictl's interactive shell, which stays there.
+
+use clap::Subcommand;
+use std::path::PathBuf;
+
+pub mod a2a;
+pub mod controller;
+pub mod node;
+
+#[derive(clap::Args, Clone, Debug)]
+pub struct SlimControllerConnectArgs {
+    /// Controller endpoint to connect to (host:port) — the node's controller
+    /// server, not its data-plane endpoint.
+    #[arg(long, value_name = "ENDPOINT")]
+    pub endpoint: String,
+
+    /// Connection to create: <link_id>@<target-endpoint>. Repeatable.
+    #[arg(long = "create-connection", value_name = "LINK_ID@ENDPOINT")]
+    pub create_connection: Vec<String>,
+
+    /// Link id of a connection to delete. Repeatable.
+    #[arg(long = "delete-connection", value_name = "LINK_ID")]
+    pub delete_connection: Vec<String>,
+
+    /// Route (subscription) to set: <name>@<link_id>, name as org/ns/agent or
+    /// org/ns/agent/id (id: an integer, a UUID, or NULL_COMPONENT). Repeatable.
+    #[arg(long = "set-route", value_name = "NAME@LINK_ID")]
+    pub set_route: Vec<String>,
+
+    /// Route to delete: <name>@<link_id> (same name format as --set-route). Repeatable.
+    #[arg(long = "delete-route", value_name = "NAME@LINK_ID")]
+    pub delete_route: Vec<String>,
+
+    #[arg(long, default_value_t = 10)]
+    pub timeout_seconds: u64,
+}
+
+#[derive(clap::Args, Clone, Debug)]
+pub struct SlimControllerListArgs {
+    #[arg(long, value_name = "ENDPOINT")]
+    pub endpoint: String,
+
+    #[arg(long, default_value_t = 10)]
+    pub timeout_seconds: u64,
+}
+
+#[derive(clap::Args, Clone, Debug)]
+pub struct SlimA2AEchoPeerArgs {
+    #[arg(long, env = "SLIM_ENDPOINT", value_name = "ENDPOINT")]
+    pub endpoint: Option<String>,
+
+    #[arg(long, env = "SHADI_AGENT_ID", default_value = "secops-a")]
+    pub agent_id: String,
+
+    #[arg(long, default_value_t = 20)]
+    pub listen_timeout_seconds: u64,
+
+    #[arg(long)]
+    pub ready_file: Option<PathBuf>,
+
+    #[arg(long, default_value_t = false)]
+    pub start_local_node: bool,
+}
+
+#[derive(clap::Args, Clone, Debug)]
+pub struct SlimA2ASendArgs {
+    #[arg(long, env = "SLIM_ENDPOINT", value_name = "ENDPOINT")]
+    pub endpoint: Option<String>,
+
+    #[arg(long, env = "SHADI_AGENT_ID", default_value = "avatar")]
+    pub agent_id: String,
+
+    #[arg(long, default_value = "secops-a")]
+    pub peer_agent_id: String,
+
+    #[arg(long)]
+    pub destination: Option<String>,
+
+    #[arg(long, default_value = "hello from SHADI A2A")]
+    pub message: String,
+
+    #[arg(long, default_value_t = false)]
+    pub stream: bool,
+
+    #[arg(long, default_value_t = 20)]
+    pub timeout_seconds: u64,
+
+    #[arg(long, default_value = "shadictl-a2a-session")]
+    pub session_id: String,
+}
+
+#[derive(clap::Args, Clone, Debug)]
+pub struct SlimA2ACollaborateArgs {
+    #[arg(long, env = "SLIM_ENDPOINT", value_name = "ENDPOINT")]
+    pub endpoint: Option<String>,
+
+    #[arg(long, env = "SHADI_AGENT_ID", default_value = "avatar")]
+    pub agent_id: String,
+
+    /// Comma-separated agent ids of the other group members.
+    #[arg(long, value_name = "ID1,ID2,...")]
+    pub peer_agent_ids: String,
+
+    #[arg(long, default_value = "hello from SHADI A2A")]
+    pub message: String,
+
+    #[arg(long, default_value_t = 20)]
+    pub timeout_seconds: u64,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SlimCmd {
+    /// Run a native SLIM node in the foreground with SHADI's mTLS defaults.
+    #[command(name = "start-node")]
+    StartNode,
+    /// Serve one task-backed A2A request over SLIMRPC.
+    #[command(name = "a2a-echo-peer")]
+    A2AEchoPeer(SlimA2AEchoPeerArgs),
+    /// Send a unary or streaming A2A request over SLIMRPC.
+    #[command(name = "a2a-send")]
+    A2ASend(SlimA2ASendArgs),
+    /// Collaborate with a group of A2A peers over SLIMRPC.
+    #[command(name = "a2a-collaborate")]
+    A2ACollaborate(SlimA2ACollaborateArgs),
+    /// Drive a SLIM node's controller API.
+    #[command(subcommand, name = "controller")]
+    Controller(ControllerCmd),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ControllerCmd {
+    /// Create connections and routes on a running node.
+    Connect(SlimControllerConnectArgs),
+    /// List the routes a node currently holds.
+    #[command(name = "list-routes")]
+    ListRoutes(SlimControllerListArgs),
+    /// List the connections a node currently holds.
+    #[command(name = "list-connections")]
+    ListConnections(SlimControllerListArgs),
+}
+
+/// The lifted modules report `String` errors, as they did in shadictl; the
+/// rest of this CLI uses `anyhow`, so convert at the boundary.
+pub fn run(command: SlimCmd) -> anyhow::Result<()> {
+    let result = match command {
+        SlimCmd::StartNode => node::run_foreground_node(),
+        SlimCmd::A2AEchoPeer(args) => a2a::run_a2a_echo_peer(args),
+        SlimCmd::A2ASend(args) => a2a::run_a2a_send(args),
+        SlimCmd::A2ACollaborate(args) => a2a::run_a2a_collaborate(args),
+        SlimCmd::Controller(ControllerCmd::Connect(args)) => {
+            controller::run_controller_connect(args)
+        }
+        SlimCmd::Controller(ControllerCmd::ListRoutes(args)) => {
+            controller::run_controller_list_routes(args)
+        }
+        SlimCmd::Controller(ControllerCmd::ListConnections(args)) => {
+            controller::run_controller_list_connections(args)
+        }
+    };
+    result.map_err(|err| anyhow::anyhow!("{err}"))
+}
+
+
+/// The secret store these commands read the SLIM shared secret from.
+#[cfg(not(test))]
+fn open_default_store() -> Box<dyn agent_secrets::SecretStore> {
+    agent_secrets::default_store()
+}
+
+#[cfg(test)]
+fn open_default_store() -> Box<dyn agent_secrets::SecretStore> {
+    Box::new(test_store::Fake)
+}
+
+/// `InvalidInput` already says the key is absent, so repeating it adds noise.
+fn lookup_failure(message: String, err: &agent_secrets::SecretError) -> String {
+    match err {
+        agent_secrets::SecretError::InvalidInput => message,
+        err => format!("{message}: {err}"),
+    }
+}
+
+/// These commands read process-wide environment variables, so their tests
+/// serialise on one lock rather than racing each other.
+#[cfg(test)]
+pub(crate) fn lock_test_env() -> std::sync::MutexGuard<'static, ()> {
+    test_store::env_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+pub(crate) fn test_store_put(key: &str, secret: &[u8]) {
+    test_store::map()
+        .lock()
+        .expect("test store")
+        .insert(key.to_string(), secret.to_vec());
+}
+
+#[cfg(test)]
+pub(crate) fn test_store_fail_get(key: &str, err: fn() -> agent_secrets::SecretError) {
+    test_store::get_failures()
+        .lock()
+        .expect("test store")
+        .insert(key.to_string(), err);
+}
+
+#[cfg(test)]
+mod test_store {
+    use agent_secrets::{SecretError, SecretResult, SecretStore};
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    type GetFailures = HashMap<String, fn() -> SecretError>;
+
+    pub(super) fn map() -> &'static Mutex<HashMap<String, Vec<u8>>> {
+        static MAP: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+        MAP.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    pub(super) fn get_failures() -> &'static Mutex<GetFailures> {
+        static FAILURES: OnceLock<Mutex<GetFailures>> = OnceLock::new();
+        FAILURES.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    pub(super) fn env_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    pub(super) struct Fake;
+
+    impl SecretStore for Fake {
+        fn put(&self, key: &str, secret: &[u8]) -> SecretResult<()> {
+            map()
+                .lock()
+                .map_err(|_| SecretError::StorageFailure)?
+                .insert(key.to_string(), secret.to_vec());
+            Ok(())
+        }
+
+        fn get(&self, key: &str) -> SecretResult<agent_secrets::memory::SecretBytes> {
+            if let Some(make_err) = get_failures()
+                .lock()
+                .map_err(|_| SecretError::StorageFailure)?
+                .get(key)
+            {
+                return Err(make_err());
+            }
+            let guard = map().lock().map_err(|_| SecretError::StorageFailure)?;
+            let value = guard.get(key).ok_or(SecretError::InvalidInput)?.clone();
+            Ok(agent_secrets::memory::SecretBytes::new(value))
+        }
+
+        fn delete(&self, key: &str) -> SecretResult<()> {
+            map()
+                .lock()
+                .map_err(|_| SecretError::StorageFailure)?
+                .remove(key);
+            Ok(())
+        }
+
+        fn list_keys(&self) -> SecretResult<Vec<String>> {
+            Ok(map()
+                .lock()
+                .map_err(|_| SecretError::StorageFailure)?
+                .keys()
+                .cloned()
+                .collect())
+        }
+    }
+}

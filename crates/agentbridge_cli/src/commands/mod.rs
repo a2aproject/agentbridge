@@ -9,6 +9,7 @@ pub mod names;
 pub mod record;
 pub mod register;
 pub mod request_invite;
+pub mod slim;
 
 /// Tests that set process-wide environment variables (`A2A_TLS_KEY`,
 /// `SHADI_TMP_DIR`, `SHADI_DIRCTL_BINARY`, ...) hold this across the change

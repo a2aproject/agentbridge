@@ -390,6 +390,11 @@ enum Cmd {
         #[arg(long, value_name = "ADDR", default_value = agentbridge::member_source::DEFAULT_RUNTIME_ADDR)]
         runtime: String,
     },
+    /// Native SLIM helpers and the A2A-over-SLIMRPC surface.
+    Slim {
+        #[command(subcommand)]
+        command: commands::slim::SlimCmd,
+    },
 }
 
 /// The console keeps RUST_LOG, warn by default. Traces go to the collector
@@ -533,6 +538,7 @@ fn main() {
     let cli = Cli::parse();
 
     let result = match cli.command {
+        Cmd::Slim { command } => commands::slim::run(command),
         Cmd::Register {
             tool,
             name,
