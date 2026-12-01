@@ -47,6 +47,17 @@ if [ -n "${SLIM_ENDPOINT:-}" ]; then
   slim_allow="--net-allow $slim_authority"
 fi
 
+# Set the admission policy with ADMISSION_POLICY rather than
+# --admission-policy, so the sandbox grants its directory: the flag alone
+# fails the read. The directory, not the file, because the policy names its
+# issuer JWKS relative to itself and the listener reads that too.
+policy_read=""
+policy_arg=""
+if [ -n "${ADMISSION_POLICY:-}" ]; then
+  policy_read="--read $(dirname "$ADMISSION_POLICY")"
+  policy_arg="--admission-policy $ADMISSION_POLICY"
+fi
+
 if [ -z "${A2A_TLS_CERT:-}" ]; then
   mkdir -p "$TLS_DIR"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 7 -subj "/CN=${HOSTNAME:-agentbridge}" \
@@ -57,13 +68,14 @@ fi
 # The sandbox only reads what it is given: grant the profiles and the
 # certificate and key directories, whether generated above or mounted, and
 # let the listener write its local lease.
-# $slim_allow is left unquoted so that it expands to nothing when there is no
-# SLIM node; a host:port holds no whitespace to split on.
+# $slim_allow, $policy_read and $policy_arg are left unquoted so that each
+# expands to nothing when unset; none of their values holds whitespace to
+# split on, a policy path no more than a host:port.
 exec shadictl --net-block \
   --read "$AGENTBRIDGE_PROFILES_DIR" --allow "$SHADI_TMP_DIR" \
   --read "$(dirname "$A2A_TLS_CERT")" --read "$(dirname "$A2A_TLS_KEY")" \
   --net-allow "0.0.0.0:${A2A_PORT}" --net-allow "0.0.0.0:${CARD_PORT}" \
-  --net-allow "$oasf_authority" $slim_allow \
-  -- agentbridge register --tool fake-harness \
+  --net-allow "$oasf_authority" $slim_allow $policy_read \
+  -- agentbridge register --tool fake-harness $policy_arg \
      --a2a-listen "0.0.0.0:${A2A_PORT}" --a2a-binding http+json \
      --card-listen "0.0.0.0:${CARD_PORT}" --oasf-schema-url "$OASF_SCHEMA_URL" "$@"
