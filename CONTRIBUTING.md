@@ -43,12 +43,12 @@ participate in the discussion around bugs and participate in reviewing PRs.
 ### Asking for General Help
 
 If you have reviewed existing documentation and still have questions or are
-having problems, you can [open an issue] asking for help.
+having problems, you can [open a discussion] asking for help.
 
 In exchange for receiving help, we ask that you contribute back a documentation
 PR that helps others avoid the problems that you encountered.
 
-[open an issue]: https://github.com/agntcy/agentbridge/issues
+[open a discussion]: https://github.com/agntcy/agentbridge/discussions/new
 
 ### Submitting a Bug Report
 
