@@ -173,8 +173,6 @@ impl SlimShellState {
             did_identity_for_display(&agent_id),
         ))
     }
-
-    #[allow(dead_code)] // moderator side only; join/status await a participant command
     pub(crate) fn join_group_session(
         &mut self,
         channel: &str,
@@ -289,8 +287,6 @@ impl SlimShellState {
         self.app = Some(app.clone());
         Ok(app)
     }
-
-    #[allow(dead_code)] // moderator side only; join/status await a participant command
     fn ensure_channel_subscription(&mut self, channel: &str) -> Result<(), String> {
         if self.subscribed_channel.as_deref() == Some(channel) {
             return Ok(());
