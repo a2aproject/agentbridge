@@ -36,6 +36,7 @@ mod disabled {
         pub slim_endpoint: Option<&'a str>,
         pub peers: &'a [String],
         pub verbose: bool,
+        pub report: Option<&'a str>,
     }
 
     // Built by `main` in both configurations, read only by the enabled one.
@@ -55,6 +56,7 @@ mod disabled {
         pub slim_endpoint: &'a str,
         pub session: Option<&'a str>,
         pub report: Option<&'a str>,
+        pub as_agent: Option<&'a str>,
     }
 
     pub fn register(_: MemberOptions<'_>) -> anyhow::Result<()> {
@@ -78,6 +80,7 @@ mod disabled {
                 slim_endpoint: Some("127.0.0.1:1"),
                 peers: &[],
                 verbose: false,
+                report: None,
             })
             .unwrap_err()
             .to_string();
@@ -126,6 +129,8 @@ mod enabled {
         pub peers: &'a [String],
         /// Print the whole of every event, not a line of it.
         pub verbose: bool,
+        /// Write the run's report to this path as JSON.
+        pub report: Option<&'a str>,
     }
 
     pub struct CoordinateOptions<'a> {
@@ -147,6 +152,10 @@ mod enabled {
         pub slim_endpoint: &'a str,
         pub session: Option<&'a str>,
         pub report: Option<&'a str>,
+        /// The agent that opens the run, under its own identity and name,
+        /// instead of the default coordinator. It takes part in the run when it
+        /// is among the participants.
+        pub as_agent: Option<&'a str>,
     }
 
     /// How a member joins the group: its connection to the SLIM node and the
@@ -219,7 +228,7 @@ mod enabled {
         node.observe(move |event| log_event(event, opts.verbose));
         stop_on_signal(node.stop_flag(), adapter);
         match node.run() {
-            Ok(report) => finish(&report, None),
+            Ok(report) => finish(&report, opts.report),
             Err(NodeError::Stopped) => {
                 eprintln!("Stopped before the run ended.");
                 Ok(())
@@ -295,6 +304,16 @@ mod enabled {
         }
     }
 
+    /// The other members of a run that `me` opens: the participants without
+    /// `me` itself, which takes part through its own node, not through a peer.
+    fn peers_of(participants: &[String], me: &str) -> Vec<String> {
+        participants
+            .iter()
+            .filter(|participant| participant.as_str() != me)
+            .cloned()
+            .collect()
+    }
+
     /// The candidate schema: inline JSON, or the path of a file that holds it.
     fn read_schema(value: &str) -> anyhow::Result<serde_json::Value> {
         let text = if Path::new(value).is_file() {
@@ -347,12 +366,20 @@ mod enabled {
             None => Box::new(NoModel),
         };
 
-        // The members name this id among their peers to reach the coordinator.
-        let id = match opts.session {
-            Some(session) => format!("{COORDINATOR}-{session}"),
-            None => COORDINATOR.to_string(),
+        // Who opens the run: the default coordinator, or an agent under its own
+        // identity. The members name this id among their peers to reach it.
+        let (id, auth_id) = match (opts.as_agent, opts.session) {
+            (Some(_), Some(_)) => {
+                bail!("--session names the default coordinator; it cannot be combined with --as")
+            }
+            (Some(agent), None) => (agent.to_string(), agent),
+            (None, Some(session)) => (format!("{COORDINATOR}-{session}"), COORDINATOR),
+            (None, None) => (COORDINATOR.to_string(), COORDINATOR),
         };
-        let config = collaborate_config(&id, COORDINATOR, opts.slim_endpoint, opts.participants)?;
+        // An initiator that is among the participants takes part, and its peers
+        // are the other members, not itself.
+        let peers = peers_of(opts.participants, &id);
+        let config = collaborate_config(&id, auth_id, opts.slim_endpoint, &peers)?;
         let channel = CollaborateChannel::connect(config).map_err(|e| anyhow!("{e}"))?;
         let mut node = Node::new(Agent::new(&id)?, channel, responder, NodeConfig::default());
         node.observe(|event| log_event(event, false));
@@ -456,11 +483,30 @@ mod enabled {
                 slim_endpoint: "127.0.0.1:1",
                 session: None,
                 report: None,
+                as_agent: None,
             }
         }
 
         fn names(ids: &[&str]) -> Vec<String> {
             ids.iter().map(ToString::to_string).collect()
+        }
+
+        #[test]
+        fn an_initiator_that_takes_part_is_not_its_own_peer() {
+            let all = names(&["ace", "king", "queen"]);
+            assert_eq!(peers_of(&all, "queen"), names(&["ace", "king"]));
+            // The default coordinator is not a participant: everyone is a peer.
+            assert_eq!(peers_of(&all, "coordinator"), all);
+        }
+
+        #[test]
+        fn a_session_cannot_be_combined_with_an_initiator_identity() {
+            let participants = names(&["a", "b"]);
+            let mut opts = options(&participants);
+            opts.as_agent = Some("a");
+            opts.session = Some("s1");
+            let error = coordinate(opts).unwrap_err().to_string();
+            assert!(error.contains("--session"), "{error}");
         }
 
         #[test]
@@ -518,6 +564,7 @@ mod enabled {
                 slim_endpoint: None,
                 peers: &peers,
                 verbose: false,
+                report: None,
             })
             .unwrap_err()
             .to_string();
@@ -530,6 +577,7 @@ mod enabled {
                 slim_endpoint: Some("127.0.0.1:1"),
                 peers: &[],
                 verbose: false,
+                report: None,
             })
             .unwrap_err()
             .to_string();

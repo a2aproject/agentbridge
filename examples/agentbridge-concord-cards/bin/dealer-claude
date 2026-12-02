@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""The dealer's harness: what runs once per task the dealer receives.
+
+Two kinds of task arrive over A2A on SLIM:
+
+* a player's question: runs `claude` (through claude-logged, next to this file)
+  and passes on only the ANSWER line of what it wrote. The dealer thinks first
+  (FACTS, CHECK, ANSWER), which makes its answers reliable, and the thinking
+  must not reach the players: it would give the card away. The whole text stays
+  in claude.log. With no ANSWER line the reply is "Can't say".
+
+* `DONE <player>`: the player has asked all its questions and written down the
+  answers. Answered here, with no model, from .run/dealer/signals.json under a
+  lock: `LAST` to the player whose message completes the set of players (in the
+  `players` file next to it), `WAIT` to the others. That player opens the CONCORD
+  run. The same player always gets the same reply, so a retry is harmless.
+
+* `STATUS`: `ALL` once every player has said DONE, else `MORE <the players still
+  asking>`. The players that got WAIT poll it, so that nobody starts the CONCORD
+  run before the last answer is in.
+"""
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PLAYERS_FILE, STATE_FILE, LOCK_FILE = "players", "signals.json", "signals.lock"
+
+
+def players():
+    if os.path.exists(PLAYERS_FILE):
+        with open(PLAYERS_FILE) as f:
+            return [p for p in re.split(r"[,\s]+", f.read()) if p]
+    return ["ace", "king", "queen"]
+
+
+def done(player):
+    """Record that `player` is done; LAST for the one that completes the set."""
+    if player not in players():
+        return "UNKNOWN"
+    with open(LOCK_FILE, "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = {"done": [], "last": None}
+        if os.path.exists(STATE_FILE):
+            with open(STATE_FILE) as f:
+                state = json.load(f)
+        if player not in state["done"]:
+            state["done"].append(player)
+            if state["last"] is None and set(players()) <= set(state["done"]):
+                state["last"] = player
+            with open(STATE_FILE, "w") as f:
+                json.dump(state, f)
+        return "LAST" if state["last"] == player else "WAIT"
+
+
+def status():
+    """ALL when every player is done, else MORE and who is still asking."""
+    with open(LOCK_FILE, "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        finished = []
+        if os.path.exists(STATE_FILE):
+            with open(STATE_FILE) as f:
+                finished = json.load(f).get("done", [])
+    missing = [p for p in players() if p not in finished]
+    return "MORE " + ",".join(missing) if missing else "ALL"
+
+
+prompt = sys.argv[-1].strip() if len(sys.argv) > 1 else ""
+if prompt == "STATUS":
+    sys.stdout.write(json.dumps({"result": status()}))
+    sys.exit(0)
+signal = re.fullmatch(r"DONE\s+([A-Za-z0-9_-]+)", prompt)
+if signal:
+    sys.stdout.write(json.dumps({"result": done(signal.group(1))}))
+    sys.exit(0)
+
+run = subprocess.run([os.path.join(HERE, "claude-logged"), *sys.argv[1:]],
+                     capture_output=True, text=True, stdin=subprocess.DEVNULL)
+sys.stderr.write(run.stderr)
+try:
+    reply = json.loads(run.stdout)
+    text = reply["result"]
+except (ValueError, KeyError, TypeError):
+    sys.stdout.write(run.stdout)  # not what we expected: let the caller see it
+    sys.exit(run.returncode)
+
+answers = re.findall(r"^\s*ANSWER:[ \t]*(.+?)\s*$", text, re.MULTILINE | re.IGNORECASE)
+reply["result"] = answers[-1] if answers else "Can't say"
+sys.stdout.write(json.dumps(reply))
+sys.exit(run.returncode)

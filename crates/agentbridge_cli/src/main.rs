@@ -219,6 +219,10 @@ enum Cmd {
             requires = "protocol"
         )]
         peer_agent_ids: Vec<String>,
+
+        /// Write the report of the run to this path as JSON (with --protocol).
+        #[arg(long, value_name = "PATH", requires = "protocol")]
+        report: Option<String>,
     },
 
     /// List available adapters (Agent Directory or this machine).
@@ -477,6 +481,13 @@ enum Cmd {
         /// Times a participant asks again before the run is aborted (with --protocol concord; default 3).
         #[arg(long, requires = "protocol")]
         retries: Option<i64>,
+
+        /// Open the run as this agent, under its own identity and name, instead
+        /// of as the default coordinator (with --protocol concord). The agent
+        /// takes part in the run when it is among the --participants, with
+        /// --tool as its model.
+        #[arg(long = "as", value_name = "AGENT_ID", requires = "protocol")]
+        as_agent: Option<String>,
     },
     /// Native SLIM helpers and the A2A-over-SLIMRPC surface.
     Slim {
@@ -494,8 +505,11 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
         Cmd::Register {
             protocol: None,
             peer_agent_ids,
+            report,
             ..
-        } if !peer_agent_ids.is_empty() => Some("--peer-agent-ids needs --protocol concord"),
+        } if !peer_agent_ids.is_empty() || report.is_some() => {
+            Some("--peer-agent-ids and --report need --protocol concord")
+        }
         Cmd::Coordinate {
             protocol: None,
             tool,
@@ -508,8 +522,10 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
             budget,
             timeout,
             retries,
+            as_agent,
             ..
         } if !participants.is_empty()
+            || as_agent.is_some()
             || tool.is_some()
             || command.is_some()
             || reject.is_some()
@@ -522,7 +538,7 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
         {
             Some(
                 "--participants, --tool, --command, --reject, --ideal, --schema, --threshold, \
-                 --budget, --timeout and --retries need --protocol concord",
+                 --budget, --timeout, --retries and --as need --protocol concord",
             )
         }
         _ => None,
@@ -683,6 +699,7 @@ fn main() {
             slim_endpoint,
             peer_agent_ids,
             verbose,
+            report,
             ..
         } => commands::concord::register(commands::concord::MemberOptions {
             tool: &tool,
@@ -691,6 +708,7 @@ fn main() {
             slim_endpoint: slim_endpoint.as_deref(),
             peers: &peer_agent_ids,
             verbose,
+            report: report.as_deref(),
         }),
         Cmd::Register {
             tool,
@@ -724,6 +742,7 @@ fn main() {
             record_oidc_subject,
             protocol: None,
             peer_agent_ids: _,
+            report: _,
         } => {
             // All three serve or announce a listener, so they need one; a
             // --record without one would be provisioned and removed at once.
@@ -926,6 +945,7 @@ fn main() {
             budget,
             timeout,
             retries,
+            as_agent,
             ..
         } => commands::concord::coordinate(commands::concord::CoordinateOptions {
             goal: &goal,
@@ -942,6 +962,7 @@ fn main() {
             slim_endpoint: &slim_endpoint,
             session: session.as_deref(),
             report: report.as_deref(),
+            as_agent: as_agent.as_deref(),
         }),
         Cmd::Coordinate {
             goal,
@@ -1356,6 +1377,85 @@ mod tests {
             "127.0.0.1:9000",
             "--peer-agent-ids",
             "a",
+        ])
+        .expect("clap alone lets it through");
+        assert!(misplaced_protocol_flags(&cli.command).is_some());
+    }
+
+    #[test]
+    fn a_concord_member_can_write_its_report() {
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "claude-code",
+            "--slim-endpoint",
+            "127.0.0.1:47357",
+            "--protocol",
+            "concord",
+            "--peer-agent-ids",
+            "king,queen",
+            "--report",
+            "report.json",
+        ])
+        .expect("parse");
+        match cli.command {
+            Cmd::Register { report, .. } => assert_eq!(report.as_deref(), Some("report.json")),
+            _ => panic!("expected register subcommand"),
+        }
+        // A report path means nothing without a protocol.
+        assert!(Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "claude-code",
+            "--report",
+            "report.json",
+        ])
+        .is_err());
+    }
+
+    #[test]
+    fn a_concord_run_can_be_opened_as_a_participant() {
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "coordinate",
+            "--goal",
+            "decide",
+            "--protocol",
+            "concord",
+            "--participants",
+            "ace,king,queen",
+            "--as",
+            "queen",
+            "--tool",
+            "queen",
+        ])
+        .expect("parse");
+        match cli.command {
+            Cmd::Coordinate {
+                as_agent,
+                participants,
+                tool,
+                ..
+            } => {
+                assert_eq!(as_agent.as_deref(), Some("queen"));
+                assert_eq!(participants, ["ace", "king", "queen"]);
+                assert_eq!(tool.as_deref(), Some("queen"));
+            }
+            _ => panic!("expected coordinate subcommand"),
+        }
+        // An identity to open a run as means nothing without a protocol. clap's
+        // `requires` lets it through next to --agents, so the check catches it.
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "coordinate",
+            "--goal",
+            "x",
+            "--agents",
+            "slim:a",
+            "--as",
+            "queen",
         ])
         .expect("clap alone lets it through");
         assert!(misplaced_protocol_flags(&cli.command).is_some());

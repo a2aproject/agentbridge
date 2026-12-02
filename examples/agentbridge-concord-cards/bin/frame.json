@@ -1,0 +1,15 @@
+{
+  "players": [
+    "ace",
+    "king",
+    "queen"
+  ],
+  "goal": "The dealer holds one card from a standard 52-card deck (no jokers). Each of you asked the dealer yes/no questions on your own; your questions and the dealer's answers are in knowledge.md in your working directory, and nobody else has seen them. Agree on the one card the dealer holds. Start every card you propose with '<rank> of <suit>', then say what your answers tell you, so the others can check it against theirs. Rate a card by whether it fits every answer you were given: a card that contradicts one of your answers must score low.",
+  "reject": "Before: nobody has agreed on a card. After, in the worst case: the team settles on a card that at least one player's answers from the dealer rule out.",
+  "ideal": "Before: nobody has agreed on a card. After, in the best case: the team agrees on a card that fits every answer every player was given, and that the players' answers together leave as the only possible card.",
+  "schema": {
+    "type": "string",
+    "description": "One card of a standard 52-card deck, written first as <rank> of <suit> (for example 7 of hearts), then a dash and what the proposer's own answers from the dealer tell about the card."
+  },
+  "threshold": "0.8"
+}

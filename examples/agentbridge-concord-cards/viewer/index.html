@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guess the card</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --panel: #fffdf8; --ink: #1d1b16; --muted: #6d675b; --line: #e3ddd0;
+    --accent: #1f6f5c; --accent-soft: #dcefe8; --gold: #c9951a; --red: #c0392b; --ok: #1f7a4d; --no: #8a4b3a;
+    --chip: #efe9db; --shadow: 0 1px 2px rgba(40, 30, 10, .06), 0 6px 18px rgba(40, 30, 10, .05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1c1f25; --ink: #ece8de; --muted: #9a9486; --line: #2c3038;
+      --accent: #5fc7a8; --accent-soft: #1e3a33; --gold: #e3b341; --red: #ef7a6c; --ok: #5fcf92; --no: #e0907d;
+      --chip: #272b33; --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+  header { padding: 18px 28px 14px; display: flex; flex-wrap: wrap; gap: 14px 32px; align-items: center;
+    justify-content: space-between; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+  h1 small { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 8px; }
+  .steps { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+  .steps li { padding: 5px 14px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: 13px; }
+  .steps li.past { color: var(--ink); }
+  .steps li.now { background: var(--accent); color: #fff; font-weight: 600; }
+  #status { width: 100%; margin: 0; color: var(--muted); }
+  main { padding: 22px 28px 40px; display: grid; gap: 20px; max-width: 1500px; margin: 0 auto; }
+  .row { display: grid; gap: 20px; }
+  .players { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lower { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 1000px) { .players, .lower { grid-template-columns: minmax(0, 1fr); } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow); }
+  .panel h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+  .who { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700;
+    font-size: 17px; flex: none; }
+  .a-ace { background: #3b6ea8; } .a-king { background: #a8613b; } .a-queen { background: #7b4aa0; }
+  .who b { font-size: 17px; text-transform: capitalize; display: block; }
+  .who span { color: var(--muted); font-size: 13px; }
+  .who .badge { margin-left: auto; font-size: 12px; font-weight: 600; background: var(--gold); color: #1d1b16; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 8px; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+  .dots { display: flex; gap: 5px; margin: 0 0 10px; align-items: center; color: var(--muted); font-size: 12px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+  .dot.on { background: var(--accent); }
+  .qa { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .qa li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; background: var(--chip); border-radius: 10px; animation: pop .35s ease; }
+  .qa .n { font-weight: 700; color: var(--muted); font-size: 12px; padding-top: 3px; }
+  .qa .q { flex: 1; font-size: 14px; }
+  .ans { font-weight: 700; font-size: 12px; padding: 3px 10px; border-radius: 999px; white-space: nowrap; margin-top: 1px; }
+  .ans.yes { background: var(--ok); color: #fff; } .ans.no { background: var(--no); color: #fff; } .ans.other { background: var(--muted); color: #fff; }
+  .empty { color: var(--muted); font-style: italic; padding: 6px 2px; }
+  .final { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 6px; font-size: 13px; }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  .timeline { display: grid; gap: 12px; }
+  .ev { display: grid; grid-template-columns: 38px 1fr; gap: 12px; animation: pop .35s ease; }
+  .ev .avatar { width: 32px; height: 32px; font-size: 14px; }
+  .ev .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .ev .head b { text-transform: capitalize; }
+  .ev .time { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 2px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+  .why { color: var(--muted); font-size: 13px; margin: 4px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  details > summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 4px; }
+  details p { font-size: 13px; margin: 6px 0 0; color: var(--muted); }
+  .rates { display: grid; gap: 6px; margin-top: 6px; }
+  .rate { display: grid; grid-template-columns: 70px 1fr 58px; gap: 8px; align-items: center; font-size: 13px; }
+  .rate b { text-align: right; white-space: nowrap; }
+  .rate b small { font-weight: 400; color: var(--muted); font-size: 11px; }
+  .bar { height: 8px; background: var(--chip); border-radius: 99px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 99px; transition: width .5s; }
+  .mini { display: inline-flex; align-items: center; justify-content: center; gap: 1px; min-width: 52px; padding: 2px 7px; border: 1px solid var(--line);
+    border-radius: 6px; background: #fff; color: #1d1b16; font-weight: 700; font-size: 14px; }
+  .mini.red { color: var(--red); }
+  .outcome { padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 14px; }
+  .outcome .scores { display: flex; gap: 14px; margin-top: 6px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+
+  .deck { display: grid; grid-template-columns: 22px repeat(13, 1fr); gap: 3px; align-items: center; }
+  .deck .suit { font-size: 15px; text-align: center; }
+  .deck .suit.red { color: var(--red); }
+  .c { aspect-ratio: 3 / 4; border-radius: 4px; background: var(--chip); color: var(--muted); font-size: 10px; font-weight: 700;
+    display: grid; place-items: center; border: 2px solid transparent; transition: all .4s; }
+  .c.seen { background: #fff; color: #1d1b16; border-color: var(--accent); }
+  .c.guess { background: var(--accent); color: #fff; border-color: var(--accent); transform: scale(1.18); }
+  .c.secret { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); transform: scale(1.18); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; border: 2px solid transparent; }
+  .reveal { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; perspective: 900px; }
+  .slot { text-align: center; font-size: 12px; color: var(--muted); }
+  .flip { position: relative; aspect-ratio: 5 / 7; margin: 0 auto 8px; max-width: 150px; transform-style: preserve-3d; transition: transform .9s cubic-bezier(.3, .8, .3, 1); }
+  .flip.up { transform: rotateY(180deg); }
+  .face, .back { position: absolute; inset: 0; border-radius: 12px; backface-visibility: hidden; display: grid; place-items: center; box-shadow: var(--shadow); }
+  .back { background: repeating-linear-gradient(45deg, #2b4f8c 0 8px, #36609f 8px 16px); border: 5px solid #fff; }
+  .face { background: #fff; color: #1d1b16; transform: rotateY(180deg); border: 1px solid var(--line); }
+  .face.red { color: var(--red); }
+  .face b { font-size: 44px; line-height: 1; display: block; } .face span { font-size: 40px; }
+  .banner { margin-top: 16px; text-align: center; font-size: 22px; font-weight: 800; padding: 12px; border-radius: 12px; animation: pop .5s ease; }
+  .banner.win { background: var(--ok); color: #fff; } .banner.lose { background: var(--no); color: #fff; }
+  .banner small { display: block; font-weight: 500; font-size: 13px; opacity: .9; margin-top: 2px; }
+  :root { --p2p: var(--accent); --group: #8a5cc2; }
+  @media (prefers-color-scheme: dark) { :root { --group: #b48cf0; } }
+  .net { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: stretch; }
+  @media (max-width: 1000px) { .net { grid-template-columns: minmax(0, 1fr); } }
+  #net { width: 100%; max-width: 640px; height: auto; display: block; margin: 0 auto; }
+  #net text { fill: var(--ink); font-family: inherit; }
+  #net .dim { fill: var(--muted); }
+  .edge { stroke: var(--p2p); stroke-width: 2; opacity: .35; transition: opacity .3s, stroke-width .3s; }
+  .edge.hot { opacity: 1; stroke-width: 4; }
+  .bus { stroke: var(--group); stroke-width: 2; stroke-dasharray: 6 5; opacity: .45; transition: opacity .3s, stroke-width .3s; }
+  .bus.hot { opacity: 1; stroke-width: 4; }
+  .grp { fill: none; stroke: var(--group); stroke-width: 1.5; stroke-dasharray: 3 6; opacity: .5; }
+  .node .ring { fill: none; stroke: transparent; stroke-width: 4; transition: stroke .3s; }
+  .node.hot .ring { stroke: var(--gold); }
+  .legend.net-legend { margin-top: 4px; }
+  .legend .key { display: inline-block; width: 22px; height: 0; border-top: 3px solid var(--p2p); margin-right: 6px; vertical-align: 3px; }
+  .legend .key.group { border-top: 3px dashed var(--group); }
+  #log { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; display: grid; gap: 6px; align-content: start; }
+  #log li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 6px 9px; background: var(--chip); border-radius: 9px; font-size: 13px; animation: pop .3s ease; }
+  #log .meta { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+  #log .meta b { color: var(--ink); text-transform: capitalize; }
+  #log .txt { grid-column: 1 / -1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .chan { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; padding: 1px 7px; border-radius: 999px; color: #fff; background: var(--p2p); }
+  .chan.group { background: var(--group); }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guess the card <small>three Claudes, one dealer, CONCORD</small></h1>
+  <ol class="steps" id="steps"></ol>
+  <p id="status" aria-live="polite"></p>
+</header>
+<main>
+  <div class="row net">
+    <section class="panel"><h2>Messages between the agents</h2>
+      <svg id="net" viewBox="0 0 620 380" role="img" aria-label="The dealer and the three players, and the messages between them"></svg>
+      <div class="legend net-legend">
+        <span><i class="key"></i>A2A over SLIM, point to point</span>
+        <span><i class="key group"></i>A2A Collaborate over a SLIM group (CONCORD)</span>
+      </div>
+    </section>
+    <section class="panel"><h2>Message log</h2><ol id="log"></ol></section>
+  </div>
+  <div class="row players" id="players"></div>
+  <div class="row lower">
+    <section class="panel"><h2>The agents agree on a card</h2><div class="timeline" id="timeline"></div></section>
+    <aside class="panel"><h2>The deck</h2><div class="deck" id="deck"></div>
+      <div class="legend">
+        <span><i style="border-color:var(--accent);background:#fff"></i>proposed</span>
+        <span><i style="background:var(--accent)"></i>the team's card</span>
+        <span><i style="border-color:var(--gold)"></i>the dealer's card</span>
+      </div>
+      <div id="reveal"></div>
+    </aside>
+  </div>
+</main>
+<script>
+const STEPS = [["dealt", "Dealt"], ["asking", "Asking"], ["agreeing", "Agreeing"], ["reveal", "Reveal"]];
+const RANKS = ["ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "jack", "queen", "king"];
+const LABEL = { ace: "A", jack: "J", queen: "Q", king: "K" };
+const SUITS = [["spades", "♠"], ["hearts", "♥"], ["diamonds", "♦"], ["clubs", "♣"]];
+const SYMBOL = Object.fromEntries(SUITS);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const rankLabel = (r) => LABEL[r] || r;
+const isRed = (suit) => suit === "hearts" || suit === "diamonds";
+const split = (card) => { const [rank, suit] = (card || "").split(" of "); return { rank, suit }; };
+const miniCard = (card) => {
+  if (!card) return `<span class="mini">?</span>`;
+  const { rank, suit } = split(card);
+  return `<span class="mini ${isRed(suit) ? "red" : ""}">${rankLabel(rank)}${SYMBOL[suit] || ""}</span>`;
+};
+const num = (v) => typeof v === "number" && Number.isFinite(v);   // a missing score must not read as a red bar
+const heat = (v) => `hsl(${Math.max(0, Math.min(100, v)) * 1.2} 55% 45%)`;
+
+let last = "", revealedFor = null, seen = null, seenGame = null;
+const SVGNS = "http://www.w3.org/2000/svg";
+const POS = { dealer: { x: 95, y: 190 }, ace: { x: 420, y: 80 }, king: { x: 420, y: 190 }, queen: { x: 420, y: 300 } };
+const BUS_X = 556, DEALER_OUT = POS.dealer.x + 46,   // the bus of the SLIM group; where the dealer's lines leave its card
+  GROUP = { x: 346, y: 6, w: 240, h: 368 }, COLOR = { ace: "#3b6ea8", king: "#a8613b", queen: "#7b4aa0", dealer: "#2b4f8c" };
+const LABEL_OF = { question: "?", answer: null, done: "DONE", role: null, claim: "claim", verdict: null, init: "run", join: "join", proposal: "guess", ratings: "scores" };
+
+// Update the page in place. Replacing the HTML on every poll rebuilt every element, so
+// answers vanished and came back and every entry animation played again. This keeps
+// the elements already on screen, changes only what differs, and leaves a <details>
+// the viewer opened open. Children with a data-key are matched by key (so a message
+// inserted at the top moves nothing else); the others are matched by position.
+function morph(parent, html, svg = false) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = svg ? `<svg xmlns="${SVGNS}">${html}</svg>` : html;
+  patchChildren(parent, [...(svg ? tpl.content.firstChild : tpl.content).childNodes]);
+}
+const keyOf = (n) => (n.nodeType === 1 && n.dataset ? n.dataset.key : undefined);
+function patchChildren(parent, next) {
+  if (next.some((n) => keyOf(n) != null)) return patchKeyed(parent, next);
+  const current = [...parent.childNodes];
+  next.forEach((n, i) => (current[i] ? patchNode(current[i], n) : parent.appendChild(n)));
+  current.slice(next.length).forEach((c) => c.remove());
+}
+function patchKeyed(parent, next) {
+  const old = new Map([...parent.children].filter((c) => keyOf(c) != null).map((c) => [keyOf(c), c]));
+  const kept = new Set();
+  let ref = parent.firstChild;
+  next.filter((n) => keyOf(n) != null).forEach((n) => {
+    let el = old.get(keyOf(n));
+    if (el) patchNode(el, n); else el = n;
+    kept.add(el);
+    if (el === ref) ref = ref.nextSibling; else parent.insertBefore(el, ref);
+  });
+  [...parent.childNodes].forEach((c) => { if (!kept.has(c)) c.remove(); });
+}
+function patchNode(c, n) {
+  if (c.nodeType !== n.nodeType || c.nodeName !== n.nodeName) { c.replaceWith(n); return; }
+  if (c.nodeType !== 1) { if (c.nodeValue !== n.nodeValue) c.nodeValue = n.nodeValue; return; }
+  const own = (name) => c.nodeName === "DETAILS" && name === "open";   // the viewer's own state
+  for (const a of [...n.attributes]) {
+    if (own(a.name)) continue;
+    let value = a.value;
+    if (a.name === "class" && c.classList.contains("hot") && !/\bhot\b/.test(value)) value += " hot"; // a flash in progress
+    if (c.getAttribute(a.name) !== value) c.setAttribute(a.name, value);
+  }
+  for (const a of [...c.attributes]) {
+    if (own(a.name) || n.hasAttribute(a.name)) continue;
+    if (a.name === "class" && c.classList.contains("hot")) c.setAttribute("class", "hot"); else c.removeAttribute(a.name);
+  }
+  if (n.hasAttribute("data-keep")) return;                              // the packets in flight
+  patchChildren(c, [...n.childNodes]);
+}
+
+function render(s) {
+  const phases = STEPS.map(([k]) => k);
+  const at = phases.indexOf(s.phase);
+  morph(document.getElementById("steps"), STEPS.map(([k, name], i) =>
+    `<li class="${i < at ? "past" : i === at ? "now" : ""}">${name}</li>`).join(""));
+
+  const names = Object.fromEntries((s.players || []).map((p) => [p.id, p]));
+  const status = {
+    waiting: "No game yet. Run ./new-game.sh, then start the node, the dealer and ./play.sh.",
+    dealt: "A card has been dealt. The players are about to ask the dealer.",
+    asking: "The players are asking the dealer yes/no questions, in parallel, over A2A on SLIM.",
+    agreeing: `${s.initiator ? cap(s.initiator) + " asked last and opened the run." : "The run is open."} The three agents now negotiate one card with CONCORD.`,
+    reveal: s.result ? (s.result.won ? "The team found the dealer's card." : "The team missed the dealer's card.") : "",
+  }[s.phase] || "";
+  document.getElementById("status").textContent = status;
+
+  morph(document.getElementById("players"), (s.players || []).map((p) => `
+    <section class="panel" data-key="${esc(p.id)}">
+      <div class="who"><div class="avatar a-${esc(p.id)}">${esc(p.id[0].toUpperCase())}</div>
+        <div><b>${esc(p.id)}</b><span>${esc(p.role)}</span></div>
+        ${p.opens ? `<span class="badge">opened the run</span>` : ""}</div>
+      <div class="dots">${Array.from({ length: p.total }, (_, i) => `<span class="dot ${i < p.asked.length ? "on" : ""}"></span>`).join("")}
+        <span>${p.done ? "done asking" : p.asked.length ? `${p.asked.length} of ${p.total} asked` : "waiting"}</span></div>
+      <ul class="qa">${p.asked.map((a) => `
+        <li data-key="q${a.n}"><span class="n">Q${a.n}</span><span class="q">${esc(a.question)}</span>
+        <span class="ans ${/^yes/i.test(a.answer) ? "yes" : /^no/i.test(a.answer) ? "no" : "other"}">${esc(a.answer)}</span></li>`).join("")}</ul>
+      ${p.asked.length ? "" : `<div class="empty">Nothing asked yet.</div>`}
+      ${p.final ? `<div class="final"><b>The dealer:</b> ${esc(p.final)}</div>` : ""}
+    </section>`).join(""));
+
+  const idCard = {};
+  (s.events || []).forEach((e) => { if (e.type === "proposal") idCard[e.id] = e.card; });
+  const events = (s.events || []).map((e, i) => {
+    const head = `<div class="avatar a-${esc(e.agent)}">${esc(e.agent[0].toUpperCase())}</div>`;
+    if (e.type === "proposal") {
+      return `<div class="ev" data-key="p-${esc(e.id)}">${head}<div><div class="head"><b>${esc(e.agent)}</b> proposes ${miniCard(e.card)}
+        <span class="tag">${e.flavour === "seed" ? "first guess" : "repair " + esc(e.id.split("-")[0])}</span>
+        ${e.self != null ? `<span class="tag">own score ${esc(e.self)}/100</span>` : ""}<span class="time">${esc(e.t)}</span></div>
+        <details><summary>${esc((e.text.split(" — ")[1] || e.text).slice(0, 110))}…</summary><p>${esc(e.text)}</p>
+        ${e.rationale ? `<p><i>${esc(e.rationale)}</i></p>` : ""}</details></div></div>`;
+    }
+    return `<div class="ev" data-key="r-${esc(e.agent)}-${esc(e.t)}-${esc(e.scores.map((sc) => sc.id).join(","))}">${head}<div><div class="head"><b>${esc(e.agent)}</b> rates
+      <span class="time">${esc(e.t)}</span></div><div class="rates">${e.scores.map((sc) => `
+        <div class="rate"><span>${miniCard(idCard[sc.id])}</span>
+        <span class="bar"><i style="width:${num(sc.raw) ? esc(sc.raw) : 0}%;background:${num(sc.raw) ? heat(sc.raw) : "var(--muted)"}"></i></span><b>${num(sc.raw) ? esc(sc.raw) + "<small>/100</small>" : "–"}</b></div>`).join("")}</div>
+        <details><summary>why these scores</summary>${e.scores.map((sc) =>
+          `<p>${miniCard(idCard[sc.id])} ${esc(sc.reasoning)}</p>`).join("")}</details></div></div>`;
+  });
+  if (s.result) {
+    const r = s.result;
+    events.push(`<div class="outcome" data-key="outcome"><b>${r.agreed ? "Agreement reached" : "No full agreement: settled for the best candidate"}</b>
+      ${r.rounds != null ? ` after ${esc(r.rounds)} repair round${r.rounds === 1 ? "" : "s"}` : ""}.
+      <div class="scores">${Object.entries(r.scores).map(([k, v]) => `<span>${esc(k)} <b>${Math.round(v * 100)}/100</b></span>`).join("")}</div></div>`);
+  }
+  if (s.phase === "agreeing" && events.length) events.push(`<div class="empty" data-key="waiting"><span class="pulse"></span>waiting for the next move…</div>`);
+  const tl = document.getElementById("timeline");
+  morph(tl, events.join("") || `<div class="empty" data-key="empty">${s.phase === "agreeing" ? "Every player has asked. The run opens in a moment…" : "The agents start once every player has asked its questions."}</div>`);
+
+  const proposed = new Set(s.cards || []);
+  const guess = s.result && s.result.guess, secret = s.result && s.result.secret;
+  morph(document.getElementById("deck"), SUITS.map(([suit, sym]) =>
+    `<span class="suit ${isRed(suit) ? "red" : ""}">${sym}</span>` + RANKS.map((r) => {
+      const card = `${r} of ${suit}`;
+      const cls = ["c", proposed.has(card) ? "seen" : "", card === guess ? "guess" : "", card === secret ? "secret" : ""].join(" ");
+      return `<span class="${cls}" title="${card}">${rankLabel(r)}</span>`;
+    }).join("")).join(""));
+
+  renderNet(s);
+  renderLog(s);
+
+  const reveal = document.getElementById("reveal");
+  if (!s.result) { morph(reveal, ""); revealedFor = null; return; }
+  const face = (card) => { const { rank, suit } = split(card); return card
+    ? `<div class="face ${isRed(suit) ? "red" : ""}"><div><b>${rankLabel(rank)}</b><span>${SYMBOL[suit]}</span></div></div>`
+    : `<div class="face"><b>?</b></div>`; };
+  const r = s.result, fresh = revealedFor !== s.game;
+  morph(reveal, `<div class="reveal">
+      <div class="slot"><div class="flip ${fresh ? "" : "up"}" id="f1"><div class="back"></div>${face(r.guess)}</div>The team's card</div>
+      <div class="slot"><div class="flip ${fresh ? "" : "up"}" id="f2"><div class="back"></div>${face(r.secret)}</div>The dealer's card</div></div>
+    <div class="banner ${r.won ? "win" : "lose"}">${r.won ? "THE TEAM WINS!" : "THE DEALER WINS"}
+      <small>${r.agreed ? "the agents agreed" : "the agents did not fully agree"} · ${r.guess ? "they named the " + esc(r.guess) : "no card named"}</small></div>`);
+  if (fresh) {
+    revealedFor = s.game;
+    setTimeout(() => document.getElementById("f1")?.classList.add("up"), 400);
+    setTimeout(() => document.getElementById("f2")?.classList.add("up"), 1500);
+  }
+}
+
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function renderNet(s) {
+  const players = s.players || [], d = s.dealer || { answered: 0, expected: 0, done: [], last: null, card: null };
+  const node = (id, label, sub) => `<g class="node" id="n-${id}">
+    <circle class="ring" cx="${POS[id].x}" cy="${POS[id].y}" r="34"/>
+    <circle cx="${POS[id].x}" cy="${POS[id].y}" r="28" fill="${COLOR[id]}"/>
+    <text x="${POS[id].x}" y="${POS[id].y + 7}" text-anchor="middle" font-size="20" font-weight="700" style="fill:#fff">${label[0].toUpperCase()}</text>
+    <text x="${POS[id].x}" y="${POS[id].y + 52}" text-anchor="middle" font-size="14" font-weight="600">${esc(cap(label))}</text>
+    <text class="dim" x="${POS[id].x}" y="${POS[id].y + 68}" text-anchor="middle" font-size="11">${esc(sub)}</text></g>`;
+  const face = d.card ? split(d.card) : null, ink = face && isRed(face.suit) ? "#c0392b" : "#1d1b16";
+  const dx = POS.dealer.x, dy = POS.dealer.y;
+  const dealerNode = `<g class="node" id="n-dealer">
+      <rect class="ring" x="${dx - 44}" y="${dy - 66}" width="88" height="118" rx="12"/>
+      ${face ? `<rect x="${dx - 38}" y="${dy - 60}" width="76" height="106" rx="9" fill="#fff" stroke="#c9c2b4"/>
+        <text x="${dx}" y="${dy - 12}" text-anchor="middle" font-size="30" font-weight="800" style="fill:${ink}">${rankLabel(face.rank)}</text>
+        <text x="${dx}" y="${dy + 25}" text-anchor="middle" font-size="30" style="fill:${ink}">${SYMBOL[face.suit]}</text>`
+        : `<rect x="${dx - 38}" y="${dy - 60}" width="76" height="106" rx="9" fill="url(#back)" stroke="#fff" stroke-width="4"/>`}
+      <text x="${dx}" y="${dy + 75}" text-anchor="middle" font-size="14" font-weight="600">Dealer</text>
+      <text class="dim" x="${dx}" y="${dy + 92}" text-anchor="middle" font-size="11">${face ? "holds this card" : "holds the card, face down"}</text>
+      <text class="dim" x="${dx}" y="${dy + 108}" text-anchor="middle" font-size="11">answered ${d.answered} of ${d.expected}</text>
+      <text class="dim" x="${dx}" y="${dy + 124}" text-anchor="middle" font-size="11">done ${d.done.length} of ${players.length}</text>
+      ${d.last ? `<text class="dim" x="${dx}" y="${dy + 140}" text-anchor="middle" font-size="11">${esc(cap(d.last))} opens the run</text>` : ""}</g>`;
+  morph(document.getElementById("net"), `
+    <defs><pattern id="back" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="12" height="12" fill="#2b4f8c"/><rect width="6" height="12" fill="#36609f"/></pattern></defs>
+    <rect class="grp" x="${GROUP.x}" y="${GROUP.y}" width="${GROUP.w}" height="${GROUP.h}" rx="22"/>
+    <text class="dim" x="${GROUP.x + GROUP.w / 2}" y="${GROUP.y + 20}" text-anchor="middle" font-size="11">SLIM group · CONCORD</text>
+    ${players.map((p) => `<line class="edge" id="e-${p.id}" x1="${DEALER_OUT}" y1="${POS.dealer.y}" x2="${POS[p.id].x - 36}" y2="${POS[p.id].y}"/>`).join("")}
+    <line class="bus" id="bus" x1="${BUS_X}" y1="${POS.ace.y}" x2="${BUS_X}" y2="${POS.queen.y}"/>
+    ${players.map((p) => `<line class="bus" id="b-${p.id}" x1="${POS[p.id].x + 36}" y1="${POS[p.id].y}" x2="${BUS_X}" y2="${POS[p.id].y}"/>`).join("")}
+    ${dealerNode}
+    ${players.map((p) => node(p.id, p.id, p.role)).join("")}
+    <g id="packets" data-keep></g>`, true);
+}
+
+function renderLog(s) {
+  const msgs = s.messages || [];
+  morph(document.getElementById("log"), msgs.slice().reverse().slice(0, 80).map((m) => `
+    <li data-key="${esc(m.ts)}|${esc(m.from)}|${esc(m.to)}|${esc(m.kind)}"><div class="meta"><span>${esc(m.t)}</span><b>${esc(m.from)}</b> → ${m.to === "group" ? "<span>the group</span>" : `<b>${esc(m.to)}</b>`}
+      <span class="chan ${m.channel === "group" ? "group" : ""}">${m.channel === "group" ? "SLIM group" : "SLIM p2p"}</span></div>
+      <div class="txt">${esc(m.text)}</div></li>`).join("") || `<li data-key="none"><div class="txt dim">No messages yet.</div></li>`);
+}
+
+// A message that arrives while the page is open travels as a dot along its line.
+function polyline(m) {
+  const P = POS, edge = (id) => ({ x: id === "dealer" ? DEALER_OUT : P[id].x - 36, y: P[id].y });
+  if (m.channel !== "group") return [[edge(m.from), edge(m.to)]];
+  const out = (id) => ({ x: P[id].x + 36, y: P[id].y });
+  const others = ["ace", "king", "queen"].filter((id) => id !== m.from);
+  return others.map((to) => [out(m.from), { x: BUS_X, y: P[m.from].y }, { x: BUS_X, y: P[to].y }, out(to)]);
+}
+
+function fly(m) {
+  const packets = document.getElementById("packets");
+  if (!packets || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const color = m.channel === "group" ? "var(--group)" : "var(--p2p)";
+  const label = LABEL_OF[m.kind] ?? m.text.split(/[\s:—.,]/)[0].slice(0, 6);
+  polyline(m).forEach((points) => {
+    const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
+    const total = lengths.reduce((a, b) => a + b, 0) || 1;
+    let run = 0; const offsets = [0, ...lengths.map((l) => (run += l) / total)];
+    const g = document.createElementNS(SVGNS, "g");
+    g.innerHTML = `<circle r="9" fill="${color}" stroke="#fff" stroke-width="2"/><text y="-14" text-anchor="middle" font-size="11" font-weight="700">${esc(label)}</text>`;
+    packets.appendChild(g);
+    g.animate(points.map((p, i) => ({ transform: `translate(${p.x}px, ${p.y}px)`, offset: offsets[i] })),
+      { duration: 700 + total * 1.6, easing: "ease-in-out", fill: "forwards" }).onfinish = () => g.remove();
+  });
+  const hot = (id) => { const el = document.getElementById(id); if (!el) return; el.classList.add("hot"); setTimeout(() => el.classList.remove("hot"), 900); };
+  const other = (m.from === "dealer" ? m.to : m.from);
+  if (m.channel === "group") { hot("bus"); hot(`b-${m.from}`); } else { hot(`e-${m.from === "dealer" ? m.to : m.from}`); }
+  hot(`n-${m.from}`); setTimeout(() => hot(`n-${m.channel === "group" ? m.from : m.to}`), 600);
+}
+
+function animateNew(s) {
+  if (seenGame !== s.game) { seen = null; seenGame = s.game; }
+  const key = (m) => `${m.ts}|${m.from}|${m.to}|${m.kind}`;
+  const fresh = (s.messages || []).filter((m) => !seen || !seen.has(key(m)));
+  const first = seen === null;
+  seen = new Set((s.messages || []).map(key));
+  if (first || fresh.length > 10) return;          // a page that just opened, or a burst: no replay
+  fresh.forEach((m, i) => setTimeout(() => fly(m), i * 450));
+}
+
+async function tick() {
+  try {
+    const text = await (await fetch("/api/state", { cache: "no-store" })).text();
+    if (text !== last) { last = text; const s = JSON.parse(text); render(s); animateNew(s); }
+  } catch (e) { document.getElementById("status").textContent = "The viewer lost the server. Is viewer.sh still running?"; }
+}
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>
