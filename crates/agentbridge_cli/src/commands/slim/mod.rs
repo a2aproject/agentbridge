@@ -148,6 +148,18 @@ pub struct SlimGroupArgs {
     pub limit: usize,
 }
 
+#[derive(clap::Args, Clone, Debug)]
+pub struct SlimJoinArgs {
+    /// Channel to join, e.g. agntcy/agentbridge/my-room.
+    #[arg(long, value_name = "CHANNEL")]
+    pub channel: String,
+
+    /// How long to wait for the moderator's invitation before giving up.
+    /// Without it, waits indefinitely.
+    #[arg(long, value_name = "SECONDS")]
+    pub timeout_seconds: Option<u64>,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum SlimCmd {
     /// Run a native SLIM node in the foreground with SHADI's mTLS defaults.
@@ -165,6 +177,12 @@ pub enum SlimCmd {
     /// Create a channel, invite its members, and stay attached as moderator.
     #[command(name = "group")]
     Group(SlimGroupArgs),
+    /// Join a channel and wait for the moderator's invitation.
+    #[command(name = "join")]
+    Join(SlimJoinArgs),
+    /// Print this agent's SLIM name, role and DID.
+    #[command(name = "whoami")]
+    Whoami,
     /// Drive a SLIM node's controller API.
     #[command(subcommand, name = "controller")]
     Controller(ControllerCmd),
@@ -188,6 +206,8 @@ pub fn run(command: SlimCmd) -> anyhow::Result<()> {
     let result = match command {
         SlimCmd::StartNode => node::run_foreground_node(),
         SlimCmd::Group(args) => group::run_slim_group(args),
+        SlimCmd::Join(args) => group::run_slim_join(args),
+        SlimCmd::Whoami => group::run_slim_whoami(),
         SlimCmd::A2AEchoPeer(args) => a2a::run_a2a_echo_peer(args),
         SlimCmd::A2ASend(args) => a2a::run_a2a_send(args),
         SlimCmd::A2ACollaborate(args) => a2a::run_a2a_collaborate(args),

@@ -6,6 +6,8 @@
 //! who is in the trust set, who is invitable — live in [`super::node`], where
 //! they are tested.
 
+use std::time::Duration;
+
 use super::node::{
     partition_invitable, require_did_auth_for_group, resolve_group_trust, wait_for_shutdown_signal,
     SlimShellState,
@@ -39,4 +41,41 @@ pub(crate) fn run_slim_group(args: crate::commands::slim::SlimGroupArgs) -> Resu
     );
 
     wait_for_shutdown_signal()
+}
+
+/// `slim join`: subscribe to the channel, wait for the moderator's
+/// invitation, then stay attached.
+///
+/// The participant half of [`run_slim_group`]. It blocks in the same way the
+/// shell's `/slim join` did — a session is live state, and leaving would drop
+/// it — so the waiting is the point rather than an accident.
+pub(crate) fn run_slim_join(args: crate::commands::slim::SlimJoinArgs) -> Result<(), String> {
+    require_did_auth_for_group()?;
+
+    let mut state = SlimShellState::new();
+    println!("{}", state.whoami()?);
+    let timeout = args.timeout_seconds.map(Duration::from_secs);
+    match timeout {
+        Some(limit) => println!(
+            "waiting up to {}s for an invitation to {}",
+            limit.as_secs(),
+            args.channel
+        ),
+        None => println!("waiting for an invitation to {}", args.channel),
+    }
+
+    println!("{}", state.join_group_session(&args.channel, timeout)?);
+    println!("joined {}; interrupt to leave", args.channel);
+
+    wait_for_shutdown_signal()
+}
+
+/// `slim whoami`: this agent's SLIM name, role and DID.
+///
+/// The demos read the DID from here to build a moderator's trust set, which
+/// is why it is a command rather than something only the shell showed.
+pub(crate) fn run_slim_whoami() -> Result<(), String> {
+    let mut state = SlimShellState::new();
+    println!("{}", state.whoami()?);
+    Ok(())
 }
