@@ -2,7 +2,7 @@
 
 `agentbridge` is a general-purpose agent adapter library. It bridges any agent
 that speaks the `CliAdapter` trait or the agentbridge JSON subprocess protocol
-into the `shadi_mas` coordination runtime so they can exchange context, delegate
+into the `agentbridge_mas` coordination runtime so they can exchange context, delegate
 tasks, and coordinate autonomously toward a shared goal.
 
 Today's built-in adapters target CLI coding tools (Claude Code, GitHub
@@ -14,7 +14,7 @@ runtime is specific to coding tools.
 ## How it fits into SHADI
 
 ```
-CLI tools          agentbridge adapters       shadi_mas engine
+CLI tools          agentbridge adapters       agentbridge_mas engine
 ──────────────     ─────────────────────     ─────────────────────────────
 Claude Code    ──► ProfileAdapter      ──►
 Copilot CLI    ──► (profiles/*.json)   ──►
@@ -70,13 +70,13 @@ let restored = ContextPacket::from_bytes(&bytes)?;
 
 ### `CliToolAdapter<A>` (wrapper)
 
-Bridges any `CliAdapter` into `shadi_mas::ToolAdapter` so it can participate
+Bridges any `CliAdapter` into `agentbridge_mas::ToolAdapter` so it can participate
 directly in `MasRuntime<DevelopmentEngine>` coordination rounds.
 
 ```rust
 let inner = Arc::new(MyAdapter::new());
 let tool_adapter = CliToolAdapter::new(inner);
-// tool_adapter now implements shadi_mas::ToolAdapter
+// tool_adapter now implements agentbridge_mas::ToolAdapter
 ```
 
 ## Subprocess protocol (`GenericStdioAdapter`)
@@ -112,7 +112,7 @@ let adapter = GenericStdioAdapter::spawn(
 
 ```rust
 use agentbridge::{CliAdapter, CliAdapterError, ContextPacket};
-use shadi_mas::AgentId;
+use agentbridge_mas::AgentId;
 
 struct MyCliAdapter { id: AgentId }
 
@@ -144,5 +144,5 @@ impl CliAdapter for MyCliAdapter {
 ## Crate features
 
 This crate ships with zero optional features. All heavy infrastructure
-(`shadi_mas` coordination, A2A, SLIM) is brought in at the `agentbridge_cli`
+(`agentbridge_mas` coordination, A2A, SLIM) is brought in at the `agentbridge_cli`
 binary level so the library stays lightweight.

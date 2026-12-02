@@ -1,7 +1,7 @@
 # ASSEMBLY and CONVERGE
 
 ASSEMBLY and CONVERGE are the two **group** phases in
-[SHADI MAS](shadi-mas.md) (`shadi_mas`). A team first builds a shared
+[SHADI MAS](shadi-mas.md) (`agentbridge_mas`). A team first builds a shared
 model of a problem and derives the update rule it will run, then each
 agent applies that rule to its local state while a class engine applies
 what the agents announce, and the team decides whether to stop.
@@ -247,7 +247,7 @@ paper instance.
 ## Agent Skills
 
 Peers are instrumented with Agent Skills, using the same install map as
-[`skills/agentbridge`](https://github.com/agntcy/shadi/tree/main/skills/agentbridge).
+[`skills/agentbridge`](https://github.com/agntcy/agentbridge/tree/main/skills/agentbridge).
 Copy the folder. The folder name must match. Do not paste `SKILL.md`
 into `--text`.
 
@@ -333,10 +333,10 @@ preference-linear.
 
 | Item | Location |
 |------|----------|
-| `ProtocolPhase::{Assembly, Converge}` | `crates/shadi_mas/src/types.rs` |
+| `ProtocolPhase::{Assembly, Converge}` | `crates/agentbridge_mas/src/types.rs` |
 | `PatternKind`, `ConvergeBallot`, `ConvergeHalt`, `ConvergeSignal` | same |
-| `AssemblySession`, `infer_pattern` | `crates/shadi_mas/src/assembly.rs` |
-| `ConvergeController`, `ConvergeSurface` | `crates/shadi_mas/src/engines/converge.rs` |
+| `AssemblySession`, `infer_pattern` | `crates/agentbridge_mas/src/assembly.rs` |
+| `ConvergeController`, `ConvergeSurface` | `crates/agentbridge_mas/src/engines/converge.rs` |
 | Class engines | `engines/development.rs`, `preference.rs`, `cascade.rs`, `resource.rs` |
 | CLI driver | `crates/agentbridge_cli/src/commands/coordinate.rs` |
 | Skills | `skills/assembly/`, `skills/converge/` |

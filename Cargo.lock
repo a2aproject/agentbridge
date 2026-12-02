@@ -182,7 +182,7 @@ name = "agentbridge_demo"
 version = "0.1.0"
 dependencies = [
  "agntcy-agentbridge",
- "agntcy-shadi-mas",
+ "agntcy-agentbridge-mas",
 ]
 
 [[package]]
@@ -191,10 +191,10 @@ version = "0.6.0"
 dependencies = [
  "a2a-lf",
  "a2a-server-lf",
- "agntcy-shadi-a2a",
+ "agntcy-agentbridge-a2a",
+ "agntcy-agentbridge-mas",
  "agntcy-shadi-credential",
  "agntcy-shadi-identity",
- "agntcy-shadi-mas",
  "async-trait",
  "futures",
  "libc",
@@ -211,6 +211,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "agntcy-agentbridge-a2a"
+version = "0.5.0"
+dependencies = [
+ "a2a-client-lf",
+ "a2a-grpc",
+ "a2a-lf",
+ "a2a-pb",
+ "a2a-server-lf",
+ "a2a-slimrpc",
+ "agntcy-shadi-agent-secrets",
+ "agntcy-slim-bindings",
+ "agntcy-slim-persistence",
+ "async-stream",
+ "async-trait",
+ "axum",
+ "futures",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tonic",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "agntcy-agentbridge-cli"
 version = "0.4.0"
 dependencies = [
@@ -220,12 +248,12 @@ dependencies = [
  "a2a-pb",
  "a2a-server-lf",
  "agntcy-agentbridge",
- "agntcy-shadi-a2a",
+ "agntcy-agentbridge-a2a",
+ "agntcy-agentbridge-mas",
+ "agntcy-agentbridge-transport-slim",
  "agntcy-shadi-agent-secrets",
- "agntcy-shadi-agent-transport-slim",
  "agntcy-shadi-credential",
  "agntcy-shadi-identity",
- "agntcy-shadi-mas",
  "agntcy-shadi-telemetry",
  "agntcy-slim-bindings",
  "agntcy-slim-config",
@@ -266,31 +294,37 @@ dependencies = [
 ]
 
 [[package]]
-name = "agntcy-shadi-a2a"
-version = "0.5.0"
+name = "agntcy-agentbridge-mas"
+version = "0.7.0"
 dependencies = [
  "a2a-client-lf",
- "a2a-grpc",
  "a2a-lf",
- "a2a-pb",
- "a2a-server-lf",
- "a2a-slimrpc",
+ "agntcy-agentbridge-a2a",
+ "agntcy-agentbridge-transport-slim",
  "agntcy-shadi-agent-secrets",
+ "agntcy-shadi-identity",
  "agntcy-slim-bindings",
  "agntcy-slim-persistence",
- "async-stream",
- "async-trait",
- "axum",
- "futures",
  "opentelemetry",
  "opentelemetry_sdk",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
- "tonic",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "agntcy-agentbridge-transport-slim"
+version = "0.6.0"
+dependencies = [
+ "agntcy-shadi-agent-secrets",
+ "agntcy-shadi-identity",
+ "agntcy-slim-bindings",
+ "agntcy-slim-persistence",
 ]
 
 [[package]]
@@ -305,16 +339,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "zeroize",
-]
-
-[[package]]
-name = "agntcy-shadi-agent-transport-slim"
-version = "0.6.0"
-dependencies = [
- "agntcy-shadi-agent-secrets",
- "agntcy-shadi-identity",
- "agntcy-slim-bindings",
- "agntcy-slim-persistence",
 ]
 
 [[package]]
@@ -358,30 +382,6 @@ dependencies = [
  "tokio",
  "uuid",
  "zeroize",
-]
-
-[[package]]
-name = "agntcy-shadi-mas"
-version = "0.7.0"
-dependencies = [
- "a2a-client-lf",
- "a2a-lf",
- "agntcy-shadi-a2a",
- "agntcy-shadi-agent-secrets",
- "agntcy-shadi-agent-transport-slim",
- "agntcy-shadi-identity",
- "agntcy-slim-bindings",
- "agntcy-slim-persistence",
- "opentelemetry",
- "opentelemetry_sdk",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "uuid",
 ]
 
 [[package]]

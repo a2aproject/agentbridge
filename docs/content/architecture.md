@@ -127,13 +127,13 @@ The system can be read as four presentation layers:
   is checked against an explicit DID allow-list.
 - **SLIM/A2A**: point-to-point and moderator/participant group sessions
   additionally enable MLS session encryption for confidentiality and
-  integrity between agents (`agent_transport_slim`, `shadictl slim create`/
+  integrity between agents (`agentbridge_transport_slim`, `shadictl slim create`/
   `invite`/`join`).
 - **Verified sessions**: Messages are only sent/received after DID/VC checks.
 
 ### Coordination layer (SHADI MAS)
 
-- **Runtime**: `shadi_mas` is the epoch-disciplined coordination crate.
+- **Runtime**: `agentbridge_mas` is the epoch-disciplined coordination crate.
   `MasRuntime<E>` applies `SemanticEvent` values to a
   `CoordinationEngine` and records history.
 - **Group phases**: ASSEMBLY infers a class; CONVERGE applies that
@@ -147,12 +147,12 @@ map, and [ASSEMBLY and CONVERGE](assembly-converge.md) for the protocol.
 
 ??? note "Code map (SHADI MAS)"
 
-    - `crates/shadi_mas/src/runtime.rs`: `CoordinationEngine`, `MasRuntime`.
-    - `crates/shadi_mas/src/types.rs`: `PatternKind`, `SemanticEvent`, outcomes.
-    - `crates/shadi_mas/src/assembly.rs`: `AssemblySession`.
-    - `crates/shadi_mas/src/engines/`: class engines and `ConvergeController`.
-    - `crates/shadi_mas/src/adapters.rs`: Messaging / Task / Tool traits.
-    - `crates/shadi_mas/src/experiments/`: recording adapters, `LiveA2ATaskAdapter`.
+    - `crates/agentbridge_mas/src/runtime.rs`: `CoordinationEngine`, `MasRuntime`.
+    - `crates/agentbridge_mas/src/types.rs`: `PatternKind`, `SemanticEvent`, outcomes.
+    - `crates/agentbridge_mas/src/assembly.rs`: `AssemblySession`.
+    - `crates/agentbridge_mas/src/engines/`: class engines and `ConvergeController`.
+    - `crates/agentbridge_mas/src/adapters.rs`: Messaging / Task / Tool traits.
+    - `crates/agentbridge_mas/src/experiments/`: recording adapters, `LiveA2ATaskAdapter`.
 
 ### Secret delivery and policy framework
 
@@ -198,14 +198,14 @@ delivery, and the prompt-injection boundary, see
 
     **Transport layer**
 
-    - `crates/agent_transport_slim/src/lib.rs`: transport adapter, verifier gating, and native SLIM session bootstrap.
-    - `crates/agent_transport_slim/src/bin/slim-stdio-bridge.rs`: standalone stdio bridge helper; the same bridge engine is now used directly by shadictl for in-sandbox SLIM sessions.
+    - `crates/agentbridge_transport_slim/src/lib.rs`: transport adapter, verifier gating, and native SLIM session bootstrap.
+    - `crates/agentbridge_transport_slim/src/bin/slim-stdio-bridge.rs`: standalone stdio bridge helper; the same bridge engine is now used directly by shadictl for in-sandbox SLIM sessions.
 
     **Coordination layer (SHADI MAS)**
 
-    - `crates/shadi_mas/src/runtime.rs`: `CoordinationEngine`, `MasRuntime`.
-    - `crates/shadi_mas/src/types.rs`: `PatternKind`, `SemanticEvent`, outcomes.
-    - `crates/shadi_mas/src/engines/`: class engines and `ConvergeController`.
+    - `crates/agentbridge_mas/src/runtime.rs`: `CoordinationEngine`, `MasRuntime`.
+    - `crates/agentbridge_mas/src/types.rs`: `PatternKind`, `SemanticEvent`, outcomes.
+    - `crates/agentbridge_mas/src/engines/`: class engines and `ConvergeController`.
 
     **Secret delivery and policy framework**
 

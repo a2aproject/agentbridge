@@ -16,8 +16,8 @@ use agentbridge::{
     },
     open_profile_adapter,
 };
-use shadi_a2a::A2ALocator;
-use shadi_mas::{
+use agentbridge_a2a::A2ALocator;
+use agentbridge_mas::{
     experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig},
     TaskAdapter, ToolAdapter, ToolCall, ToolProvider, ToolResult,
 };
@@ -742,8 +742,8 @@ fn invoke_tool(
     phase: &str,
     epoch: u64,
 ) -> Result<String, String> {
-    let call = shadi_mas::ToolCall {
-        provider: shadi_mas::ToolProvider::AgentSkills,
+    let call = agentbridge_mas::ToolCall {
+        provider: agentbridge_mas::ToolProvider::AgentSkills,
         tool_name: "execute_prompt".to_string(),
         arguments: prompt.as_bytes().to_vec(),
         target: None,
@@ -835,7 +835,7 @@ impl ToolAdapter for SlimToolAdapter {
         println!("│  {}", truncate(&prompt, 120));
         println!("└─────────────────────────────────────────────────────────");
 
-        let task = shadi_mas::TaskEnvelope {
+        let task = agentbridge_mas::TaskEnvelope {
             task_id: format!("slim-tool-{idx}"),
             pattern: PatternKind::Development,
             epoch: request.epoch,
@@ -1210,7 +1210,7 @@ fn build_agents_with(
             // Under open admission the peer's DID is the only pin there is, so
             // a lookup that found none is refused here rather than at the first
             // dispatch.
-            shadi_mas::experiments::require_peer_did_when_open(
+            agentbridge_mas::experiments::require_peer_did_when_open(
                 target.peer_did.as_deref(),
                 &format!("coordinate slim:{agent_id}"),
             )
@@ -1250,7 +1250,7 @@ fn build_agents_with(
 mod tests {
     use super::*;
     use agentbridge::mas::UpdateClass;
-    use shadi_mas::{SemanticPayload, ToolResult};
+    use agentbridge_mas::{SemanticPayload, ToolResult};
 
     /// A listener as a lease or a dir-runtime workload describes it.
     fn candidate(name: &str, did: &str, endpoint: Option<&str>, slim_name: Option<&str>) -> CandidateMember {

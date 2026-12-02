@@ -1,7 +1,7 @@
 # SLIM and A2A
 
 [A2A](https://a2a-protocol.org/) is the conversation protocol (tasks,
-messages, streaming). SHADI's wrapper (`shadi_a2a`) sits in front of the
+messages, streaming). SHADI's wrapper (`agentbridge_a2a`) sits in front of the
 official Rust SDK from
 [`a2aproject/a2a-rs`](https://github.com/a2aproject/a2a-rs) and keeps the
 same DID-proof verifier on every binding.

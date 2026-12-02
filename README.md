@@ -1,106 +1,86 @@
-# SHADI and AgentBridge
+# AgentBridge
 
-[![Docs](https://github.com/agntcy/shadi/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/agntcy/shadi/actions/workflows/docs-pages.yml)
-[![Docs Site](https://img.shields.io/badge/docs-agntcy.github.io%2Fshadi-blue)](https://agntcy.github.io/shadi)
+[![CI](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml)
+[![Docs](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml)
 [![codecov](https://codecov.io/gh/agntcy/agentbridge/branch/main/graph/badge.svg)](https://codecov.io/gh/agntcy/agentbridge)
-[![CI](https://github.com/agntcy/shadi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agntcy/shadi/actions/workflows/ci.yml)
-[![Crates](https://github.com/agntcy/shadi/actions/workflows/release-rust.yml/badge.svg?branch=main)](https://github.com/agntcy/shadi/actions/workflows/release-rust.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/agntcy/shadi/badge)](https://scorecard.dev/viewer/?uri=github.com/agntcy/shadi)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14437/badge)](https://www.bestpractices.dev/projects/14437)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/agntcy/agentbridge/badge)](https://scorecard.dev/viewer/?uri=github.com/agntcy/agentbridge)
 
-**SHADI** (Secure Host for Agentic AI Dynamic Instantiation) hardens *this*
-machine. **AgentBridge** connects agents that may live on this host or on
-other hosts.
+**AgentBridge** is the agent interconnect over A2A. It wraps a CLI coding
+agent — Claude Code, Copilot, Codex, Cursor Agent, Goose, opencode, or any
+stdio command — as a DID-signed A2A listener, and lets agents on this host
+and on other hosts delegate, hand off, and coordinate work.
 
-SHADI is the local security boundary: identity verification, gated secret
-access, OS-level sandboxing, encrypted local memory, and the SLIM node this
-host admits. It does not control a remote agent's process, files, or
-sandbox — only what runs here.
-
-AgentBridge is the A2A interconnect across that gap. It wraps Claude Code,
-Copilot, Codex, Cursor Agent, or any `CliAdapter` as a DID-signed listener
-and talks to peers over SLIM, wherever they are registered. `list --local`
-shows listeners on this host; `delegate`, `handoff`, and `coordinate` reach
-a `slim://` peer on this machine or another.
+A2A is the wire protocol: SLIMRPC, gRPC, JSON-RPC, or HTTP+JSON. SLIM carries
+it between hosts, with authenticated peers and group encryption. AgentBridge
+adds the adapter layer that turns a terminal coding agent into a peer on that
+network, and the coordination runtime that drives multi-round work across
+several of them.
 
 ## Why this repo
 
-For teams that want a locked-down host for the agents they run locally, and
-a way to pass work to agents that are not on that host.
+For teams that already run coding agents in a terminal and want them to reach
+each other — on the same machine or across a network — over a protocol rather
+than ad-hoc pipes.
 
-- Verify who a local agent is before releasing secrets on this machine.
-- Constrain what a local process can read, write, execute, and reach.
-- Keep this host's memory encrypted at rest.
-- Admit only authenticated SLIM peers onto this host's node.
-- Reach agents on other hosts over A2A (`agentbridge`), not ad-hoc pipes.
-- Audit local changes with snapshots and runtime inspection tools.
+- Expose a local coding agent as an addressable, identity-verified A2A peer.
+- Delegate a single task to an agent that is not on this host.
+- Hand off accumulated context from one agent to another.
+- Run autonomous multi-round coordination across a group of agents.
+- Discover peers through the Agent Directory, or just list what is local.
 
-## What You Get
+## What you get
 
-- [`shadictl`](https://agntcy.github.io/shadi/cli/#shadictl-shadi): the main CLI for policy, sandbox execution, identity, secrets, memory, and shell control.
-- [`agentbridge`](https://agntcy.github.io/shadi/agentbridge/): the A2A interconnect across hosts — coding CLIs (Claude Code, Copilot, Codex, Cursor Agent) are the flagship peers.
-- [`shadi_sandbox`](https://agntcy.github.io/shadi/architecture/#2-sandbox-layer): OS-enforced sandbox policy.
-- [`agent_secrets`](https://agntcy.github.io/shadi/architecture/#1-secrets-layer): keychain-backed secret storage and verification gates.
-- [`shadi_memory`](https://agntcy.github.io/shadi/architecture/#3-memory-layer): SQLCipher-backed local memory.
-- [`agent_transport_slim`](https://agntcy.github.io/shadi/architecture/#4-transport-layer): secure transport and stdio bridge support.
-- [`examples/shadi_demo_bot`](examples/shadi_demo_bot/README.md): a Rust demo bot that exercises the main SHADI features, including SLIM messaging.
+`agentbridge` is the CLI:
 
-## Install the CLI
+| Command | What it does |
+| --- | --- |
+| `register` | Wrap a CLI tool as a DID-signed A2A listener and start it. |
+| `list` | Show adapters in the Agent Directory, or on this machine. |
+| `delegate` | Send one task to a remote adapter over A2A/SLIM. |
+| `handoff` | Move context from one CLI tool to another. |
+| `coordinate` | Run autonomous multi-round coordination toward a goal. |
+| `request-invite` | Ask a channel's owner for admission to the channel. |
+| `slim` | Run a native SLIM node and drive its controller API. |
 
-On Linux, install the latest released `shadictl` with:
+The crates behind it:
 
-```bash
-curl -fsSL https://agntcy.github.io/shadi/install.sh | bash
-```
+- [`agntcy-agentbridge`](crates/agentbridge) — the bridge itself: CLI
+  adapters, the A2A listener, the task store, and the local and Agent
+  Directory registries.
+- [`agntcy-agentbridge-mas`](crates/agentbridge_mas/README.md) — the
+  coordination runtime: epochs, event discipline, finalization, the ASSEMBLY
+  and CONVERGE phases, and the class engines.
+- [`agntcy-agentbridge-a2a`](crates/agentbridge_a2a) — A2A channels over
+  SLIMRPC, gRPC, JSON-RPC and HTTP+JSON, including secure group messaging.
+- [`agntcy-agentbridge-transport-slim`](crates/agentbridge_transport_slim) —
+  SLIM transport integration and the stdio bridge.
 
-For pinned versions, custom install paths, and installer environment overrides,
-see [Install the CLI](https://agntcy.github.io/shadi/install/).
+Identity, secrets, credentials and telemetry live in `crates/shadi_*` and
+`crates/agent_secrets` for now; they move to their own repository once it
+publishes them.
 
-On macOS, you can install the latest released `shadictl` or `agentbridge`
-formula with Homebrew:
-
-```bash
-brew tap agntcy/shadi https://github.com/agntcy/shadi
-brew install agntcy/shadi/shadictl
-brew install agntcy/shadi/agentbridge
-```
-
-On Windows, once the matching WinGet manifest has landed in the default source,
-you can install or upgrade either CLI with:
-
-```powershell
-winget install --id AGNTCY.shadictl -e
-winget install --id AGNTCY.agentbridge -e
-winget upgrade --id AGNTCY.shadictl -e
-winget upgrade --id AGNTCY.agentbridge -e
-```
-
-Each Homebrew formula builds from its own published release tag
-(`agntcy-shadi-cli` for `shadictl`, `agntcy-agentbridge-cli` for `agentbridge`).
-Both releases also include prebuilt archives for Linux (`x86_64` and
-`aarch64`), macOS (`arm64` and `x86_64`), and Windows (`x86_64`).
-For unreleased changes or any other host, use the source build flow below.
-
-## Quick Start
+## Quick start
 
 ```bash
 cargo build
 cargo test
-cargo run -p shadi_demo_bot -- feature-bot
+cargo run -p agentbridge_demo
 ```
 
-The demo bot runs a compact end-to-end check across secrets, memory, sandboxing, and local SLIM messaging.
+The demo is self-contained: it exercises registration, handoff, coordination
+and the bridge across the four supported coding agents, with no SLIM node and
+no LLM API key. See
+[`examples/agentbridge_demo`](examples/agentbridge_demo/README.md) for the
+individual scenarios.
 
-## Learn More
+## Learn more
 
-- Start here: [Getting Started](https://agntcy.github.io/shadi/getting_started/)
-- Agent interconnect: [AgentBridge](https://agntcy.github.io/shadi/agentbridge/)
-- Token-passing coding demo: [Round-robin Rust](https://agntcy.github.io/shadi/demos/collab-rust/)
-- System model: [Architecture](https://agntcy.github.io/shadi/architecture/)
-- Security model: [Security Notes](https://agntcy.github.io/shadi/security/)
-- CLI reference: [CLI Reference](https://agntcy.github.io/shadi/cli/)
-- Sandbox and policy details: [Sandbox and Policies](https://agntcy.github.io/shadi/sandbox/)
-- Shell and demo workflows: [examples/shell_demo/README.md](examples/shell_demo/README.md) and [examples/shadi_demo_bot/README.md](examples/shadi_demo_bot/README.md)
+- [AgentBridge](docs/content/agentbridge.md) — the interconnect in depth.
+- [CLI reference](docs/content/cli.md) — every command and flag.
+- [SLIM and A2A](docs/content/slim_a2a.md) — the transport and channel model.
+- [ASSEMBLY and CONVERGE](docs/content/assembly-converge.md) — the two group
+  phases of the coordination runtime.
+- [Architecture](docs/content/architecture.md) — the system model.
 
 ## Contributing
 

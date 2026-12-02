@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use a2a::AgentCard;
 use serde_json::{json, Value};
-use shadi_a2a::A2ABinding;
+use agentbridge_a2a::A2ABinding;
 
 pub use agentbridge::local_registry::DEFAULT_WORKLOADS_DIR;
 use agentbridge::local_registry::{

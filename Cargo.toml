@@ -1,10 +1,10 @@
 [workspace]
 members = [
   "crates/agent_secrets",
-  "crates/agent_transport_slim",
-  "crates/shadi_a2a",
+  "crates/agentbridge_transport_slim",
+  "crates/agentbridge_a2a",
   "examples/agentbridge_demo",
-  "crates/shadi_mas",
+  "crates/agentbridge_mas",
   "crates/agentbridge",
   "crates/agentbridge_cli",
   "crates/shadi_identity",
@@ -13,10 +13,10 @@ members = [
 ]
 default-members = [
   "crates/agent_secrets",
-  "crates/agent_transport_slim",
-  "crates/shadi_a2a",
+  "crates/agentbridge_transport_slim",
+  "crates/agentbridge_a2a",
   "examples/agentbridge_demo",
-  "crates/shadi_mas",
+  "crates/agentbridge_mas",
   "crates/agentbridge",
   "crates/agentbridge_cli",
   "crates/shadi_identity",
@@ -27,7 +27,7 @@ resolver = "2"
 
 [workspace.package]
 license = "Apache-2.0"
-repository = "https://github.com/agntcy/shadi"
+repository = "https://github.com/agntcy/agentbridge"
 rust-version = "1.98"
 
 # Pinned workspace-wide: two crates open SQLCipher databases and Cargo allows

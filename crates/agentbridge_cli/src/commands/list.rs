@@ -5,7 +5,7 @@ use agentbridge::local_registry::{LocalAdapterRecord, LocalAdapterRegistry};
 use agentbridge::member_source::{
     A2AAgentSearchSource, CandidateMember, DirLookupOptions, MemberSource, RunningAgentSource,
 };
-use shadi_a2a::A2ALocator;
+use agentbridge_a2a::A2ALocator;
 
 /// Where `agentbridge list` looks.
 pub struct ListOptions<'a> {
@@ -209,7 +209,7 @@ fn render_local_listing(records: &[LocalAdapterRecord]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shadi_a2a::A2ABinding;
+    use agentbridge_a2a::A2ABinding;
 
     fn candidate(name: &str, did: &str, url: &str) -> CandidateMember {
         CandidateMember {
@@ -217,7 +217,7 @@ mod tests {
             did: did.into(),
             slim_endpoint: None,
             a2a_url: Some(url.into()),
-            a2a_binding: Some(shadi_a2a::A2ABinding::HttpJson),
+            a2a_binding: Some(agentbridge_a2a::A2ABinding::HttpJson),
             slim_name: None,
         }
     }

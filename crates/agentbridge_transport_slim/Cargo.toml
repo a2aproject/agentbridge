@@ -1,13 +1,13 @@
 [package]
-name = "agntcy-shadi-agent-transport-slim"
+name = "agntcy-agentbridge-transport-slim"
 version = "0.6.0"
 edition = "2021"
-description = "SLIM transport integration and stdio bridge support for SHADI."
+description = "SLIM transport integration and stdio bridge support for AgentBridge."
 license.workspace = true
 repository.workspace = true
 
 [lib]
-name = "agent_transport_slim"
+name = "agentbridge_transport_slim"
 
 [features]
 default = []

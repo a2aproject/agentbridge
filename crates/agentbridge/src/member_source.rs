@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::process::Command;
 
 use serde_json::Value;
-use shadi_a2a::{A2ABinding, A2ALocator};
+use agentbridge_a2a::{A2ABinding, A2ALocator};
 
 use crate::dir_registry::dirctl_binary;
 

@@ -226,8 +226,8 @@ fn park(next_park: &mut u64, task: &Task, now: Instant) -> Option<Parked> {
     let resumable = match task.status.state {
         TaskState::InputRequired => true,
         TaskState::AuthRequired => task.status.message.as_ref().is_some_and(|message| {
-            shadi_a2a::challenge_from_message(message).is_some()
-                || shadi_a2a::retry_after_from_message(message).is_some()
+            agentbridge_a2a::challenge_from_message(message).is_some()
+                || agentbridge_a2a::retry_after_from_message(message).is_some()
         }),
         _ => return None,
     };
@@ -585,7 +585,7 @@ mod tests {
     /// `id` parked `AuthRequired` as the listener parks a challenge: the
     /// challenge on the status message, and `owner` stamped when given.
     fn challenged(id: &str, owner: Option<&str>) -> Task {
-        let message = shadi_a2a::insert_challenge(
+        let message = agentbridge_a2a::insert_challenge(
             Message::new(Role::Agent, vec![Part::text("answer this".to_string())]),
             "{}",
         );
@@ -598,7 +598,7 @@ mod tests {
     /// `id` parked `AuthRequired` as the listener parks a busy refusal: a
     /// retry-after of `secs` and no challenge.
     fn busy(id: &str, owner: Option<&str>, secs: u64) -> Task {
-        let message = shadi_a2a::insert_retry_after(
+        let message = agentbridge_a2a::insert_retry_after(
             Message::new(Role::Agent, vec![Part::text("busy".to_string())]),
             secs,
         );

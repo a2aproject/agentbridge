@@ -11,13 +11,13 @@ use a2a_server::{
     AgentExecutor, DefaultRequestHandler, RequestHandler, ServiceParams as A2AServiceParams,
 };
 use agent_secrets::{AgentSecretAccess, AgentVerifier, SecretResult, SessionContext};
-use agent_transport_slim::client_access::ClientAccess;
+use agentbridge_transport_slim::client_access::ClientAccess;
 use agentbridge::bounded_task_store::{
     refuse_push_config, BoundedTaskStore, DEFAULT_PARKED_TTL, DEFAULT_TASK_CAPACITY,
 };
 use async_trait::async_trait;
 use futures::stream::BoxStream;
-use shadi_a2a::{A2AChannelBuilder, A2AGroupChannelBuilder, SLIM_SRC_METADATA_KEY, SlimRpcHandler};
+use agentbridge_a2a::{A2AChannelBuilder, A2AGroupChannelBuilder, SLIM_SRC_METADATA_KEY, SlimRpcHandler};
 use slim_bindings::{Name, Service};
 use slim_rpc::Server;
 use tokio::runtime::Builder as TokioRuntimeBuilder;
@@ -657,7 +657,7 @@ fn run_a2a_collaborate_once(args: &SlimA2ACollaborateArgs) -> Result<String, Str
             app.notification_receiver(),
             Some(runtime.handle().clone()),
         ));
-        shadi_a2a::register_collaborate(server.as_ref(), move |message| {
+        agentbridge_a2a::register_collaborate(server.as_ref(), move |message| {
             // `register_collaborate`'s listener path has no per-message sender
             // attribution today (see a2a-slimrpc's Collaborate limitations) — only
             // `collaborate()`'s own client-observer stream gets `slim-src` via

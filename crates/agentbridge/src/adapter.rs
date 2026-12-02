@@ -1,4 +1,4 @@
-use shadi_mas::{AgentId, Epoch, ToolAdapter, ToolCall, ToolProvider, ToolResult};
+use agentbridge_mas::{AgentId, Epoch, ToolAdapter, ToolCall, ToolProvider, ToolResult};
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -21,7 +21,7 @@ pub enum CliAdapterError {
 ///
 /// Implementations are responsible for spawning and communicating with the
 /// underlying CLI process. The blanket [`CliToolAdapter`] wrapper bridges
-/// any `CliAdapter` into the `shadi_mas::ToolAdapter` trait so it can
+/// any `CliAdapter` into the `agentbridge_mas::ToolAdapter` trait so it can
 /// participate in `MasRuntime<DevelopmentEngine>` coordination rounds.
 pub trait CliAdapter: Send + Sync {
     /// Stable identifier for this adapter, e.g. `"claude-code"`.
@@ -52,7 +52,7 @@ pub trait CliAdapter: Send + Sync {
 
     /// Same as [`CliAdapter::execute_prompt_in`], run as a child of the trace
     /// that `trace_env` names (`TRACEPARENT`, `TRACESTATE`; see
-    /// `shadi_a2a::trace_context_env`). The default implementation ignores
+    /// `agentbridge_a2a::trace_context_env`). The default implementation ignores
     /// `trace_env` and delegates to [`CliAdapter::execute_prompt_in`].
     fn execute_prompt_in_traced(
         &self,
@@ -72,7 +72,7 @@ pub trait CliAdapter: Send + Sync {
     fn kill_in_flight(&self) {}
 }
 
-/// Wraps any [`CliAdapter`] as a `shadi_mas::ToolAdapter` so it can be
+/// Wraps any [`CliAdapter`] as a `agentbridge_mas::ToolAdapter` so it can be
 /// plugged directly into `MasRuntime<DevelopmentEngine>`.
 ///
 /// Tool call semantics:

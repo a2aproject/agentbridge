@@ -14,7 +14,7 @@ pub mod owner_intake;
 mod presenter;
 pub mod subprocess;
 
-pub use shadi_mas;
+pub use agentbridge_mas;
 
 /// Serializes every test in this crate that mutates the process environment.
 ///
@@ -37,10 +37,10 @@ pub use context::{ArtifactPayload, CodeContext, ContextPacket, ConversationMessa
 pub use presenter::live_adapter;
 pub use subprocess::TrackedSubprocess;
 
-/// Re-export the shadi_mas coordination primitives most commonly used with
+/// Re-export the agentbridge_mas coordination primitives most commonly used with
 /// agentbridge so callers have a single dependency.
 pub mod mas {
-    pub use shadi_mas::{
+    pub use agentbridge_mas::{
         derive,
         engines::cascade::{CascadeEngine, CascadeEngineConfig},
         engines::development::{DevelopmentEngine, DevelopmentEngineConfig},

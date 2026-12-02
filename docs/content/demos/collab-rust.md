@@ -180,6 +180,6 @@ peer choices vary on every live run.
 - Autonomous propose/vote (no two-line cap): `agentbridge coordinate`.
 - Flags: [CLI Reference](../cli.md), [AgentBridge](../agentbridge.md).
 - Call the same CLI from inside a harness (no new Rust): the
-  [agentbridge skill](https://github.com/agntcy/shadi/tree/main/skills/agentbridge)
+  [agentbridge skill](https://github.com/agntcy/agentbridge/tree/main/skills/agentbridge)
   (`list --local` / `delegate` / `handoff`). See
   [Use from a harness](../agentbridge.md#use-from-a-harness).

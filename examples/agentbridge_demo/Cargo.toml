@@ -13,4 +13,4 @@ path = "src/main.rs"
 
 [dependencies]
 agentbridge = { package = "agntcy-agentbridge", version = "0.6.0", path = "../../crates/agentbridge" }
-shadi_mas = { package = "agntcy-shadi-mas", version = "0.7.0", path = "../../crates/shadi_mas" }
+agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.7.0", path = "../../crates/agentbridge_mas" }

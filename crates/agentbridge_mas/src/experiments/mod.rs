@@ -8,7 +8,7 @@ use a2a_client::A2AClient;
 use agent_secrets::{
     AgentVerifier, DidProofVerifier, RequestContext, SecretResult, SessionContext,
 };
-use agent_transport_slim::client_access::ClientAccess;
+use agentbridge_transport_slim::client_access::ClientAccess;
 
 pub mod auth_required;
 pub use auth_required::{
@@ -17,7 +17,7 @@ pub use auth_required::{
     AuthRequiredPolicy, MAX_CHALLENGE_BYTES, MAX_RETRY_AFTER_WAITS,
 };
 use crate::adapters::{MessagingAdapter, TaskAdapter, TaskEnvelope};
-use shadi_a2a::{
+use agentbridge_a2a::{
     insert_dest_did, message_content, A2ABinding, A2AChannel, A2AChannelBuilder, A2ALocator,
 };
 use slim_bindings::{BackoffConfig, ClientConfig, ExponentialBackoff, Name, Service};
@@ -206,7 +206,7 @@ impl LiveA2ATaskAdapter {
             span.record("peer.did", did);
         }
         if let Some(parent) = &self.caller_trace_parent {
-            shadi_a2a::set_fallback_parent(&span, parent);
+            agentbridge_a2a::set_fallback_parent(&span, parent);
         }
         if let Some(context_id) = self.context_id.as_deref() {
             span.record("a2a.context_id", context_id);
@@ -1117,12 +1117,12 @@ mod transport_tests {
         };
         let tagged = adapter(Some("did:key:zPeer")).task_message("signed", None);
         assert_eq!(
-            shadi_a2a::dest_did_from_message(&tagged),
+            agentbridge_a2a::dest_did_from_message(&tagged),
             Some("did:key:zPeer")
         );
         assert_eq!(readable_message_text(&tagged), "signed");
         let untagged = adapter(None).task_message("signed", None);
-        assert_eq!(shadi_a2a::dest_did_from_message(&untagged), None);
+        assert_eq!(agentbridge_a2a::dest_did_from_message(&untagged), None);
     }
 
     #[test]
