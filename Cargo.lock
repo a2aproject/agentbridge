@@ -197,6 +197,7 @@ dependencies = [
  "agntcy-shadi-identity",
  "async-trait",
  "futures",
+ "ioc-concord",
  "libc",
  "serde",
  "serde_json",
@@ -221,8 +222,10 @@ dependencies = [
  "a2a-server-lf",
  "a2a-slimrpc",
  "agntcy-shadi-agent-secrets",
+ "agntcy-shadi-identity",
  "agntcy-slim-bindings",
  "agntcy-slim-persistence",
+ "agntcy-slim-rpc",
  "async-stream",
  "async-trait",
  "axum",
@@ -3577,6 +3580,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ioc-concord"
+version = "0.1.0"
+source = "git+https://github.com/ioc-project/cognition-protocols?rev=25b09bfbbeda08e91ffad28e8b0480c82f88ded9#25b09bfbbeda08e91ffad28e8b0480c82f88ded9"
+dependencies = [
+ "indexmap",
+ "regex",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6008,6 +6025,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "roxmltree"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
+
+[[package]]
 name = "rsa"
 version = "0.9.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6470,6 +6493,8 @@ version = "1.0.154"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
 dependencies = [
+ "foldhash 0.2.0",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",

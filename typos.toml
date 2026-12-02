@@ -5,6 +5,8 @@
 extend-ignore-re = [
   # GNU/BSD nl: number every body line (`nl -ba`).
   "\\bnl -ba\\b",
+  # A did:key is base58 text, which can contain a word's letters by chance.
+  "did:key:z[A-Za-z0-9]+",
 ]
 
 [default.extend-identifiers]
