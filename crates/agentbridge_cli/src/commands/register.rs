@@ -1523,11 +1523,11 @@ fn require_sandbox_enforced(agent_id: &str, endpoint: &str) -> Result<(), String
 /// The admission mode this listener starts under, from `SHADI_SLIM_ADMISSION`.
 ///
 /// Read before any SLIM connection. A bad value, or `open` together with
-/// `SLIM_MEMBER_DIDS`, stops startup (see [`shadi_identity::slim_admission_from_env`]).
+/// `SLIM_MEMBER_DIDS`, stops startup (see [`agentbridge_transport_slim::auth::slim_admission_from_env`]).
 /// `open` is accepted: the transport then admits any `did:key`, so the
 /// message-level gate is the admission check (see [`open_admission_gate_check`]).
-fn listener_admission() -> Result<shadi_identity::SlimAdmission, String> {
-    shadi_identity::slim_admission_from_env().map_err(|e| format!("SLIM admission error: {e}"))
+fn listener_admission() -> Result<agentbridge_transport_slim::auth::SlimAdmission, String> {
+    agentbridge_transport_slim::auth::slim_admission_from_env().map_err(|e| format!("SLIM admission error: {e}"))
 }
 
 /// Whether the SLIM listener binds each admitted message to the verified peer of
@@ -1535,8 +1535,8 @@ fn listener_admission() -> Result<shadi_identity::SlimAdmission, String> {
 /// `SLIM_MEMBER_DIDS` allow-list already decides who may connect. The HTTP,
 /// JSON-RPC and gRPC listeners never call this: their peer comes from
 /// caller-supplied headers, so they are never session-bound.
-fn listener_session_bound(admission: shadi_identity::SlimAdmission) -> bool {
-    admission == shadi_identity::SlimAdmission::Open
+fn listener_session_bound(admission: agentbridge_transport_slim::auth::SlimAdmission) -> bool {
+    admission == agentbridge_transport_slim::auth::SlimAdmission::Open
 }
 
 /// The refusal for a listener with neither message gate: no `--admission-policy`
@@ -1554,11 +1554,11 @@ fn no_message_gate_refusal() -> String {
 /// listener announces itself, when neither gate is configured. Closed admission is
 /// not checked here: [`credential_gate`] still runs after the app exists, as before.
 fn open_admission_gate_check(
-    admission: shadi_identity::SlimAdmission,
+    admission: agentbridge_transport_slim::auth::SlimAdmission,
     has_policy: bool,
     human_dids: usize,
 ) -> Result<(), String> {
-    if admission == shadi_identity::SlimAdmission::Open && !has_policy && human_dids == 0 {
+    if admission == agentbridge_transport_slim::auth::SlimAdmission::Open && !has_policy && human_dids == 0 {
         return Err(no_message_gate_refusal());
     }
     Ok(())
@@ -1573,13 +1573,13 @@ fn member_did_count() -> usize {
 
 /// The startup line stating the effective admission mode. Only the count of
 /// allow-listed DIDs, never the DIDs.
-fn admission_banner(mode: shadi_identity::SlimAdmission, member_count: usize) -> String {
+fn admission_banner(mode: agentbridge_transport_slim::auth::SlimAdmission, member_count: usize) -> String {
     match mode {
-        shadi_identity::SlimAdmission::Closed => {
+        agentbridge_transport_slim::auth::SlimAdmission::Closed => {
             let noun = if member_count == 1 { "DID" } else { "DIDs" };
             format!("SLIM admission: closed (SLIM_MEMBER_DIDS allow-list, {member_count} {noun})")
         }
-        shadi_identity::SlimAdmission::Open => {
+        agentbridge_transport_slim::auth::SlimAdmission::Open => {
             "SLIM admission: open (any did:key may connect; the admission gate decides)".to_string()
         }
     }
@@ -1589,8 +1589,8 @@ fn admission_banner(mode: shadi_identity::SlimAdmission, member_count: usize) ->
 ///
 /// Listens indefinitely under `agntcy/shadi/<agent_id>-a2a` until Ctrl-C.
 /// Coding-agent adapters authenticate via DID/keys only: closed admission through
-/// [`shadi_identity::require_did_auth_from_env`], open admission through
-/// [`shadi_identity::SlimAuth::did_open`]. Startup checks run in this order: the
+/// [`agentbridge_transport_slim::auth::require_did_auth_from_env`], open admission through
+/// [`agentbridge_transport_slim::auth::SlimAuth::did_open`]. Startup checks run in this order: the
 /// sandbox; then [`listener_admission`] and, under open admission,
 /// [`open_admission_gate_check`], both before connecting to SLIM; then the SLIM
 /// connection and app ([`open_listener_app`]); then `credential_gate`.
@@ -1654,7 +1654,7 @@ fn run_slim_listener(
     // above). Sandboxing bounds what a task CAN do. Which DIDs may open a SLIM
     // session depends on the admission mode. Closed (the default): SLIM_MEMBER_DIDS
     // is the transport allow-list passed to SLIM's create_app (see
-    // shadi_identity::did_auth_from_env). Open: any did:key that proves its key may
+    // agentbridge_transport_slim::auth::did_auth_from_env). Open: any did:key that proves its key may
     // connect, so the transport admits anyone and the message-level check below is
     // the only gate. That check is the OID4VP gate when --admission-policy is given
     // (built by credential_gate), and SHADI_MEMBER_HUMAN_DIDS, which startup requires
@@ -1822,19 +1822,19 @@ fn open_listener_app(
     service: &Service,
     agent_id: &str,
     connection_id: u64,
-    admission: shadi_identity::SlimAdmission,
+    admission: agentbridge_transport_slim::auth::SlimAdmission,
 ) -> Result<ListenerApp, String> {
     let auth = match admission {
-        shadi_identity::SlimAdmission::Closed => {
-            shadi_identity::require_did_auth_from_env(agent_id)
+        agentbridge_transport_slim::auth::SlimAdmission::Closed => {
+            agentbridge_transport_slim::auth::require_did_auth_from_env(agent_id)
         }
-        shadi_identity::SlimAdmission::Open => shadi_identity::agent_identity_from_env(agent_id)
-            .and_then(|agent| shadi_identity::SlimAuth::did_open(&agent)),
+        agentbridge_transport_slim::auth::SlimAdmission::Open => shadi_identity::agent_identity_from_env(agent_id)
+            .and_then(|agent| agentbridge_transport_slim::auth::SlimAuth::did_open(&agent)),
     }
     .map_err(|e| format!("SLIM auth error: {e}"))?;
     let did = match &auth {
-        shadi_identity::SlimAuth::Did { did, .. } => did.clone(),
-        shadi_identity::SlimAuth::SharedSecret(_) => String::new(),
+        agentbridge_transport_slim::auth::SlimAuth::Did { did, .. } => did.clone(),
+        agentbridge_transport_slim::auth::SlimAuth::SharedSecret(_) => String::new(),
     };
     if !did.is_empty() {
         check_own_did(
@@ -1847,10 +1847,8 @@ fn open_listener_app(
     let name = agentbridge::member_source::peer_slim_name(agent_id, Some(&did));
     let name_ref = Arc::new(parse_name(&name)?);
     let app =
-        shadi_identity::create_app(service, name_ref.clone(), &auth).map_err(|e| match e {
-            shadi_identity::IdentityError::Slim(e) => format!("SLIM create_app failed: {e:?}"),
-            e => format!("SLIM create_app failed: {e}"),
-        })?;
+        agentbridge_transport_slim::auth::create_app(service, name_ref.clone(), &auth)
+            .map_err(|e| format!("SLIM create_app failed: {e}"))?;
     app.subscribe(name_ref.clone(), Some(connection_id))
         .map_err(|e| format!("SLIM subscribe failed: {e:?}"))?;
     let tool_name_ref = subscribe_tool_name(&app, agent_id, &name, connection_id)?;
@@ -3318,7 +3316,7 @@ test push ... FAILED
 
     #[test]
     fn listener_admission_is_closed_by_default_and_refuses_bad_values() {
-        use shadi_identity::SlimAdmission;
+        use agentbridge_transport_slim::auth::SlimAdmission;
         const DID: &str = "did:key:zMember";
 
         // Closed: the switch unset or blank, whatever SLIM_MEMBER_DIDS says
@@ -3350,7 +3348,7 @@ test push ... FAILED
 
     #[test]
     fn listener_admission_accepts_open_without_an_allow_list() {
-        use shadi_identity::SlimAdmission;
+        use agentbridge_transport_slim::auth::SlimAdmission;
         for admission in ["open", " OPEN ", "Open"] {
             let _env = crate::commands::AdmissionEnv::set(Some(admission), None);
             assert_eq!(
@@ -3363,7 +3361,7 @@ test push ... FAILED
 
     #[test]
     fn listener_session_bound_is_derived_from_open_admission_only() {
-        use shadi_identity::SlimAdmission;
+        use agentbridge_transport_slim::auth::SlimAdmission;
         // The SLIM listener binds its sessions only under open admission. The HTTP,
         // JSON-RPC and gRPC listeners pass `false` at their own construction site.
         assert!(!listener_session_bound(SlimAdmission::Closed));
@@ -3372,7 +3370,7 @@ test push ... FAILED
 
     #[test]
     fn open_admission_refuses_to_start_without_a_message_gate() {
-        use shadi_identity::SlimAdmission;
+        use agentbridge_transport_slim::auth::SlimAdmission;
         let _guard = HUMAN_DIDS_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -3416,7 +3414,7 @@ test push ... FAILED
 
     #[test]
     fn admission_banner_states_the_mode_and_only_a_count() {
-        use shadi_identity::SlimAdmission;
+        use agentbridge_transport_slim::auth::SlimAdmission;
         assert_eq!(
             admission_banner(SlimAdmission::Closed, 3),
             "SLIM admission: closed (SLIM_MEMBER_DIDS allow-list, 3 DIDs)"
@@ -5993,7 +5991,7 @@ test push ... FAILED
     fn serve_echo(
         agent_id: &str,
         endpoint: &str,
-        admission: shadi_identity::SlimAdmission,
+        admission: agentbridge_transport_slim::auth::SlimAdmission,
     ) -> (
         std::thread::JoinHandle<()>,
         tokio::sync::oneshot::Sender<()>,
@@ -6081,8 +6079,8 @@ test push ... FAILED
         let (node, endpoint) = run_mtls_node(&tls);
 
         let listeners = [
-            serve_echo("caller", &endpoint, shadi_identity::SlimAdmission::Closed),
-            serve_echo("callee", &endpoint, shadi_identity::SlimAdmission::Closed),
+            serve_echo("caller", &endpoint, agentbridge_transport_slim::auth::SlimAdmission::Closed),
+            serve_echo("callee", &endpoint, agentbridge_transport_slim::auth::SlimAdmission::Closed),
         ];
         std::thread::sleep(Duration::from_millis(500));
 
@@ -6252,7 +6250,7 @@ test push ... FAILED
         }
         let saved = set_env(&env);
         let (node, endpoint) = run_mtls_node(&tls);
-        let (listener, stop) = serve_echo("callee", &endpoint, shadi_identity::SlimAdmission::Open);
+        let (listener, stop) = serve_echo("callee", &endpoint, agentbridge_transport_slim::auth::SlimAdmission::Open);
         std::thread::sleep(Duration::from_millis(500));
 
         let mesh = OpenMesh {
@@ -6293,14 +6291,14 @@ test push ... FAILED
             let remote = agentbridge::member_source::did_slim_name(peer_did)
                 .ok_or_else(|| format!("{peer_did} has no SLIM name"))?;
             let remote = Arc::new(parse_name(&remote)?);
-            let auth = shadi_identity::require_did_auth_for_peer(agent_id, peer_did)
+            let auth = agentbridge_transport_slim::auth::require_did_auth_for_peer(agent_id, peer_did)
                 .map_err(|e| e.to_string())?;
-            let shadi_identity::SlimAuth::Did { did, .. } = &auth else {
+            let agentbridge_transport_slim::auth::SlimAuth::Did { did, .. } = &auth else {
                 return Err("an open-admission caller authenticates with its DID".to_string());
             };
             let session = agent_secrets::SessionContext::new(agent_id, "text-sender")
                 .with_proven_did(did.clone());
-            let app = shadi_identity::create_app(&service, local.clone(), &auth)
+            let app = agentbridge_transport_slim::auth::create_app(&service, local.clone(), &auth)
                 .map_err(|e| e.to_string())?;
             app.subscribe(local, Some(connection_id))
                 .map_err(|e| e.to_string())?;

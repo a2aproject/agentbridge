@@ -29,9 +29,9 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use serde_json::{json, Value};
 use shadi_identity::{
-    build_did_auth_for_peer, create_app, AgentIdentity, DidKeyVerifier, SlimAuth, DID_JWT_AUDIENCE,
+    AgentIdentity, DidKeyVerifier, DID_JWT_AUDIENCE,
 };
-use slim_auth::traits::Verifier;
+use agentbridge_transport_slim::auth::{build_did_auth_for_peer, create_app, SlimAuth};
 use slim_bindings::{
     generate_signature_keys, new_insecure_client_config, new_insecure_server_config, App,
     Direction, IdentityCallbackError, IdentityExport, IdentityProvider, IdentityVerifier,

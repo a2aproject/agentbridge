@@ -1101,8 +1101,8 @@ fn one_agent_on_several_nodes(leases: &[CandidateMember]) -> Option<CandidateMem
 /// finalizes without that agent. Open, or a mode that won't parse:
 /// `require_peer_did_when_open` refuses the spec and no run starts.
 fn no_did_consequence() -> &'static str {
-    match shadi_identity::slim_admission_from_env() {
-        Ok(shadi_identity::SlimAdmission::Closed) => {
+    match agentbridge_transport_slim::auth::slim_admission_from_env() {
+        Ok(agentbridge_transport_slim::auth::SlimAdmission::Closed) => {
             "It will be called without a credential, which a listener registered with an \
              admission policy refuses, and the run will finalize without it"
         }

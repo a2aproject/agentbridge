@@ -8,7 +8,9 @@
 
 use std::time::Duration;
 
-use shadi_identity::config::{did_provider_config_with_ttl, did_verifier_config};
+use agentbridge_transport_slim::config::{
+    did_provider_config, did_provider_config_with_ttl, did_verifier_config,
+};
 use shadi_identity::{jwks_from_dids, AgentIdentity};
 
 use slim_auth::traits::{TokenProvider, Verifier};
@@ -17,7 +19,8 @@ use slim_config::auth::identity::{
 };
 
 fn mint(agent: &AgentIdentity) -> String {
-    let core: CoreProvider = agent.provider_config(None).unwrap().into();
+    let core: CoreProvider =
+        did_provider_config(&agent.to_pkcs8_pem().unwrap(), &agent.did(), None).into();
     core.build_auth_provider()
         .unwrap()
         .get_token()
