@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 pub mod a2a;
 pub mod controller;
+pub mod group;
 pub mod node;
 
 #[derive(clap::Args, Clone, Debug)]
@@ -186,7 +187,7 @@ pub enum ControllerCmd {
 pub fn run(command: SlimCmd) -> anyhow::Result<()> {
     let result = match command {
         SlimCmd::StartNode => node::run_foreground_node(),
-        SlimCmd::Group(args) => node::run_slim_group(args),
+        SlimCmd::Group(args) => group::run_slim_group(args),
         SlimCmd::A2AEchoPeer(args) => a2a::run_a2a_echo_peer(args),
         SlimCmd::A2ASend(args) => a2a::run_a2a_send(args),
         SlimCmd::A2ACollaborate(args) => a2a::run_a2a_collaborate(args),

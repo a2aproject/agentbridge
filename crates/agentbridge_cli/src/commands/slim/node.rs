@@ -388,43 +388,13 @@ impl SlimShellState {
     }
 }
 
-/// `slim group`: create the channel, invite the resolved members, stay attached.
-///
-/// A group session is live state across create and invite, which a one-shot
-/// command cannot hold — that is why these were shell commands. So this one
-/// stays in the foreground as moderator until interrupted, the way
-/// `start-node` does.
-pub(crate) fn run_slim_group(args: crate::commands::slim::SlimGroupArgs) -> Result<(), String> {
-    require_did_auth_for_group()?;
-    let trusted = resolve_group_trust(&args)?;
-
-    let mut state = SlimShellState::new();
-    println!("{}", state.create_group_session(&args.channel)?);
-    println!("{}", state.whoami()?);
-
-    let (invitable, skipped) = partition_invitable(&trusted);
-    for name in &skipped {
-        eprintln!("  skipping {name}: it advertises no SLIM name, so there is nothing to invite");
-    }
-    for (_, slim_name) in &invitable {
-        println!("{}", state.invite_participant(slim_name)?);
-    }
-    println!(
-        "channel {} is open with {} invited member(s); interrupt to close it",
-        args.channel,
-        invitable.len()
-    );
-
-    wait_for_shutdown_signal()
-}
-
 /// Split resolved candidates into the ones there is something to invite and
 /// the ones that advertise no SLIM name.
 ///
 /// A candidate without a SLIM name is still in the trust set — it would be
 /// admitted if it joined — there is simply no address to send an invitation
 /// to, so it is reported rather than treated as a failure.
-fn partition_invitable(
+pub(crate) fn partition_invitable(
     candidates: &[agentbridge::member_source::CandidateMember],
 ) -> (Vec<(&str, &str)>, Vec<&str>) {
     let mut invitable = Vec::new();
@@ -440,7 +410,7 @@ fn partition_invitable(
 
 /// A group's trust set is meaningless under shared-secret auth: every peer
 /// presents the same secret, so the DID allow-list admits nobody in particular.
-fn require_did_auth_for_group() -> Result<(), String> {
+pub(crate) fn require_did_auth_for_group() -> Result<(), String> {
     if std::env::var("SHADI_SLIM_AUTH")
         .unwrap_or_default()
         .eq_ignore_ascii_case("did")
@@ -457,7 +427,7 @@ fn require_did_auth_for_group() -> Result<(), String> {
 ///
 /// No SLIM I/O of its own, so it is unit-testable against `explicit:` specs
 /// without a Directory or a node.
-fn resolve_group_trust(
+pub(crate) fn resolve_group_trust(
     args: &crate::commands::slim::SlimGroupArgs,
 ) -> Result<Vec<agentbridge::member_source::CandidateMember>, String> {
     let dir = agentbridge::member_source::DirLookupOptions {
@@ -531,7 +501,7 @@ fn client_service_name() -> String {
 }
 
 #[cfg(unix)]
-fn wait_for_shutdown_signal() -> Result<(), String> {
+pub(crate) fn wait_for_shutdown_signal() -> Result<(), String> {
     use signal_hook::consts::signal::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -549,7 +519,7 @@ fn wait_for_shutdown_signal() -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn wait_for_shutdown_signal() -> Result<(), String> {
+pub(crate) fn wait_for_shutdown_signal() -> Result<(), String> {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let interrupted = Arc::new(AtomicBool::new(false));
