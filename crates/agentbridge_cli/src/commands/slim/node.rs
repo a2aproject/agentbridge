@@ -402,25 +402,40 @@ pub(crate) fn run_slim_group(args: crate::commands::slim::SlimGroupArgs) -> Resu
     println!("{}", state.create_group_session(&args.channel)?);
     println!("{}", state.whoami()?);
 
-    let mut invited = 0usize;
-    for member in &trusted {
-        match &member.slim_name {
-            Some(name) => {
-                println!("{}", state.invite_participant(name)?);
-                invited += 1;
-            }
-            None => eprintln!(
-                "  skipping {}: it advertises no SLIM name, so there is nothing to invite",
-                member.name
-            ),
-        }
+    let (invitable, skipped) = partition_invitable(&trusted);
+    for name in &skipped {
+        eprintln!("  skipping {name}: it advertises no SLIM name, so there is nothing to invite");
+    }
+    for (_, slim_name) in &invitable {
+        println!("{}", state.invite_participant(slim_name)?);
     }
     println!(
         "channel {} is open with {} invited member(s); interrupt to close it",
-        args.channel, invited
+        args.channel,
+        invitable.len()
     );
 
     wait_for_shutdown_signal()
+}
+
+/// Split resolved candidates into the ones there is something to invite and
+/// the ones that advertise no SLIM name.
+///
+/// A candidate without a SLIM name is still in the trust set — it would be
+/// admitted if it joined — there is simply no address to send an invitation
+/// to, so it is reported rather than treated as a failure.
+fn partition_invitable(
+    candidates: &[agentbridge::member_source::CandidateMember],
+) -> (Vec<(&str, &str)>, Vec<&str>) {
+    let mut invitable = Vec::new();
+    let mut skipped = Vec::new();
+    for c in candidates {
+        match c.slim_name.as_deref() {
+            Some(slim_name) => invitable.push((c.name.as_str(), slim_name)),
+            None => skipped.push(c.name.as_str()),
+        }
+    }
+    (invitable, skipped)
 }
 
 /// A group's trust set is meaningless under shared-secret auth: every peer
@@ -755,6 +770,45 @@ mod tests {
 
     fn lock_env() -> MutexGuard<'static, ()> {
         crate::commands::slim::lock_test_env()
+    }
+
+    fn candidate(name: &str, slim_name: Option<&str>) -> agentbridge::member_source::CandidateMember {
+        agentbridge::member_source::CandidateMember {
+            name: name.to_string(),
+            did: format!("did:key:z{name}"),
+            slim_endpoint: None,
+            a2a_url: None,
+            a2a_binding: None,
+            slim_name: slim_name.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn only_members_advertising_a_slim_name_are_invitable() {
+        let candidates = [
+            candidate("has-name", Some("agntcy/agentbridge/has-name")),
+            candidate("no-name", None),
+            candidate("also-named", Some("agntcy/agentbridge/also-named")),
+        ];
+
+        let (invitable, skipped) = partition_invitable(&candidates);
+
+        assert_eq!(
+            invitable,
+            vec![
+                ("has-name", "agntcy/agentbridge/has-name"),
+                ("also-named", "agntcy/agentbridge/also-named"),
+            ]
+        );
+        // Still trusted, just unaddressable: reported, not an error.
+        assert_eq!(skipped, vec!["no-name"]);
+    }
+
+    #[test]
+    fn nothing_is_invitable_without_candidates() {
+        let (invitable, skipped) = partition_invitable(&[]);
+        assert!(invitable.is_empty());
+        assert!(skipped.is_empty());
     }
 
     fn group_args(members: &[&str]) -> crate::commands::slim::SlimGroupArgs {
