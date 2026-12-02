@@ -43,12 +43,12 @@ participate in the discussion around bugs and participate in reviewing PRs.
 ### Asking for General Help
 
 If you have reviewed existing documentation and still have questions or are
-having problems, you can [open a discussion] asking for help.
+having problems, you can [open an issue] asking for help.
 
 In exchange for receiving help, we ask that you contribute back a documentation
 PR that helps others avoid the problems that you encountered.
 
-[open a discussion]: https://github.com/agntcy/agentbridge/discussions/new
+[open an issue]: https://github.com/agntcy/agentbridge/issues
 
 ### Submitting a Bug Report
 
@@ -258,10 +258,8 @@ Refs: #453, #154
 ### Opening the Pull Request
 
 From within GitHub, opening a new Pull Request will present you with a
-[template] that should be filled out. Please try to do your best at filling out
-the details, but feel free to skip parts if you're not sure what to put.
-
-[template]: .github/PULL_REQUEST_TEMPLATE.md
+description to fill out. Please try to do your best at filling out the
+details, but feel free to skip parts if you're not sure what to put.
 
 ### Discuss and update
 
