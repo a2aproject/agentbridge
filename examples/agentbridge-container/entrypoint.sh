@@ -2,7 +2,8 @@
 # Copyright AGNTCY Contributors (https://github.com/agntcy)
 # SPDX-License-Identifier: Apache-2.0
 #
-# Run agentbridge register for the fake harness inside the SHADI sandbox.
+# Run agentbridge register for the fake harness behind a deny-by-default
+# egress firewall installed by this script.
 #
 # The A2A listener is HTTP+JSON on A2A_PORT. It binds 0.0.0.0, which
 # agentbridge only allows over TLS, so a self-signed certificate is created
@@ -31,6 +32,51 @@ case "$oasf_authority" in
   *) oasf_authority="$oasf_authority:$oasf_port" ;;
 esac
 
+# agentbridge refuses to serve a remote-reachable listener unless the kernel
+# confines its network (agentbridge::confinement). It asks by connecting to
+# documentation addresses on the discard port and reading the errno, so the
+# rules below must make that attempt fail with EACCES.
+#
+# REJECT, not DROP. A dropped packet makes connect() time out, and a timeout
+# is indistinguishable from a reachable-but-quiet peer, so the gate reads it
+# as an open network. `icmp-admin-prohibited` is ICMP code 13, which Linux
+# maps to EACCES — the one answer only a local policy can produce.
+#
+# Both families, because a probe that finds no IPv6 address to source from
+# answers EADDRNOTAVAIL, which is only weak evidence: the gate then wants the
+# routing table to show nothing but loopback, and this container has a default
+# route by design. So IPv6 must be present and rejecting too.
+install_egress_firewall() {
+  for ipt in iptables ip6tables; do
+    prohibited=icmp-admin-prohibited
+    [ "$ipt" = ip6tables ] && prohibited=icmp6-adm-prohibited
+
+    "$ipt" -P OUTPUT DROP
+    "$ipt" -F OUTPUT
+    "$ipt" -A OUTPUT -o lo -j ACCEPT
+    "$ipt" -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    # Resolving the OASF and Directory hosts.
+    "$ipt" -A OUTPUT -p udp --dport 53 -j ACCEPT
+    "$ipt" -A OUTPUT -p tcp --dport 53 -j ACCEPT
+    # The demo's own destinations: OASF schema validation and the Directory,
+    # both TLS. The probes are on the discard port, so this does not reach them.
+    "$ipt" -A OUTPUT -p tcp --dport "${oasf_authority##*:}" -j ACCEPT
+    [ -n "${EGRESS_ALLOW_PORTS:-}" ] && for port in $EGRESS_ALLOW_PORTS; do
+      "$ipt" -A OUTPUT -p tcp --dport "$port" -j ACCEPT
+    done
+    # Everything else is refused on policy, which is what the gate looks for.
+    "$ipt" -A OUTPUT -j REJECT --reject-with "$prohibited"
+  done
+}
+
+if [ "$(id -u)" = 0 ]; then
+  install_egress_firewall
+  # Drop to the unprivileged user, dropping NET_ADMIN with it so the harness
+  # cannot undo the rules it runs behind.
+  exec setpriv --reuid=10001 --regid=10001 --init-groups --inh-caps=-all \
+    "$0" "$@"
+fi
+
 if [ -z "${A2A_TLS_CERT:-}" ]; then
   mkdir -p "$TLS_DIR"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 7 -subj "/CN=${HOSTNAME:-agentbridge}" \
@@ -38,14 +84,6 @@ if [ -z "${A2A_TLS_CERT:-}" ]; then
   export A2A_TLS_CERT="$TLS_DIR/cert.pem" A2A_TLS_KEY="$TLS_DIR/key.pem"
 fi
 
-# The sandbox only reads what it is given: grant the profiles and the
-# certificate and key directories, whether generated above or mounted, and
-# let the listener write its local lease.
-exec shadictl --net-block \
-  --read "$AGENTBRIDGE_PROFILES_DIR" --allow "$SHADI_TMP_DIR" \
-  --read "$(dirname "$A2A_TLS_CERT")" --read "$(dirname "$A2A_TLS_KEY")" \
-  --net-allow "0.0.0.0:${A2A_PORT}" --net-allow "0.0.0.0:${CARD_PORT}" \
-  --net-allow "$oasf_authority" \
-  -- agentbridge register --tool fake-harness \
-     --a2a-listen "0.0.0.0:${A2A_PORT}" --a2a-binding http+json \
-     --card-listen "0.0.0.0:${CARD_PORT}" --oasf-schema-url "$OASF_SCHEMA_URL" "$@"
+exec agentbridge register --tool fake-harness \
+  --a2a-listen "0.0.0.0:${A2A_PORT}" --a2a-binding http+json \
+  --card-listen "0.0.0.0:${CARD_PORT}" --oasf-schema-url "$OASF_SCHEMA_URL" "$@"

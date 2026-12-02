@@ -15,33 +15,29 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends cmake clang protobuf-compiler \
  && rm -rf /var/lib/apt/lists/*
 COPY . .
-# shadictl ships from agntcy/shadi and is no longer in this workspace, so this
-# image does not build. The container needs *a* sandbox that blocks network by
-# default — see agentbridge::confinement — and Docker expresses that with a
-# deny rule rather than `--network=none`, which would also cut SLIM. Reworking
-# it is tracked in #12; the example is kept because the dir-runtime
-# discovery demo is written against its profiles and compose file.
+# The container confines its own network, so no sandbox binary is built in.
+# See entrypoint.sh for why the rule rejects rather than drops.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release -p agntcy-agentbridge-cli -p agntcy-shadi-cli \
- && cp target/release/agentbridge target/release/shadictl /usr/local/bin/
+    cargo build --release -p agntcy-agentbridge-cli \
+ && cp target/release/agentbridge /usr/local/bin/
 
 FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates openssl python3 \
+ && apt-get install -y --no-install-recommends ca-certificates openssl python3 iptables \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=build /usr/local/bin/agentbridge /usr/local/bin/shadictl /usr/local/bin/
+COPY --from=build /usr/local/bin/agentbridge /usr/local/bin/
 COPY examples/agentbridge-container/fake-harness examples/agentbridge-container/entrypoint.sh /usr/local/bin/
 COPY examples/agentbridge-container/profiles /opt/agentbridge/profiles
 ENV AGENTBRIDGE_PROFILES_DIR=/opt/agentbridge/profiles
-# Run as a non-root user from an empty working directory: shadictl's default
-# policy grants the working directory, which would otherwise be /.
+# The entrypoint starts as root to install the firewall, then drops to this
+# user with setpriv before exec'ing agentbridge — the harness never runs
+# privileged, and without NET_ADMIN it cannot undo the rules.
 # The local lease lives in SHADI_TMP_DIR, so `docker exec <container>
 # agentbridge list --local` shows the agent and its DID.
 RUN useradd --create-home --uid 10001 agent \
  && mkdir /home/agent/work /home/agent/tmp && chown agent: /home/agent/work /home/agent/tmp
-ENV SHADI_TMP_DIR=/home/agent/tmp
-USER agent
+ENV SHADI_TMP_DIR=/home/agent/tmp HOME=/home/agent
 WORKDIR /home/agent/work
 EXPOSE 8443 8081
 ENTRYPOINT ["entrypoint.sh"]

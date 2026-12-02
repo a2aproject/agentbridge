@@ -558,7 +558,8 @@ docker compose -f examples/agentbridge-container/compose.yaml up -d --build
 docker compose -f examples/agentbridge-container/compose.yaml down
 ```
 
-Each container runs `agentbridge register` inside `shadictl` with the
+Each container runs `agentbridge register` behind its own deny-by-default
+egress firewall, installed by the image's entrypoint, with the
 discovery labels `org.agntcy/discover=true` and `org.agntcy/agent-type=a2a`.
 The card is served on plain HTTP (`--card-listen`, port 8081) for discovery;
 `--advertise-url` puts the published A2A port in the card. Delegating to a
