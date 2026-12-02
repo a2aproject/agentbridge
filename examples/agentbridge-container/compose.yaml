@@ -7,6 +7,11 @@
 
 x-agent: &agent
   image: agentbridge-fake
+  # The entrypoint installs a deny-by-default egress firewall, which is how
+  # the container satisfies agentbridge's confinement gate without a sandbox
+  # binary. It drops to an unprivileged user immediately afterwards.
+  cap_add: ["NET_ADMIN"]
+  networks: ["agents"]
   build:
     context: ../..
     dockerfile: examples/agentbridge-container/Dockerfile
@@ -14,6 +19,8 @@ x-agent: &agent
     org.agntcy/discover: "true"
     org.agntcy/agent-type: "a2a"
   environment: &agent-env
+    # Ports the firewall lets out, beyond DNS and the OASF/Directory TLS port.
+    EGRESS_ALLOW_PORTS: "${EGRESS_ALLOW_PORTS:-}"
     SHADI_SLIM_AUTH: did
     # A demo-only seed, never your shell's SLIM_HUMAN_SEED: it would show in
     # `docker inspect` and reach the harness.
@@ -50,3 +57,13 @@ services:
       - --skill=language_processing/language_generation/summarization
       - --version=2.0.0
       - --advertise-url=https://127.0.0.1:28443
+
+# The gate probes both address families. A container with no IPv6 address
+# answers EADDRNOTAVAIL, which it only accepts when the routing table shows
+# nothing but loopback — and these containers need a default route. So IPv6
+# has to be present for ip6tables to refuse on policy.
+# Needs the daemon's own IPv6 support; see README.md if the agents refuse to
+# start with a confinement error.
+networks:
+  agents:
+    enable_ipv6: true

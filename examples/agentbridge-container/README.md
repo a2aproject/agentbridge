@@ -7,7 +7,7 @@ Run agentbridge agents as host processes and as Docker containers, and find them
 | `fake-harness` | The stand-in harness: prints the prompt, the agent's name and its skills |
 | `profiles/fake-harness.json` | The agentbridge profile that runs it (`--tool fake-harness`) |
 | `profiles/fake-harness-isolated.json` | The same, with a fresh configuration per run for `register --record` (`--tool fake-harness-isolated`) |
-| `Dockerfile`, `entrypoint.sh` | An image with `agentbridge`, `shadictl` and the fake harness |
+| `Dockerfile`, `entrypoint.sh` | An image with `agentbridge` and the fake harness, behind a deny-by-default egress firewall |
 | `compose.yaml` | Two containerised agents with Docker discovery labels |
 
 ## How an agent is found
@@ -28,7 +28,11 @@ Run agentbridge agents as host processes and as Docker containers, and find them
   export DIRECTORY_CLIENT_SERVER_ADDRESS=localhost:8888
   ```
 
-- `agentbridge` and `shadictl` built from this repository (`cargo build -p agntcy-agentbridge-cli -p agntcy-shadi-cli`). Listeners only start inside the SHADI sandbox.
+- `agentbridge` built from this repository (`cargo build -p agntcy-agentbridge-cli`).
+- For the host-side run below, a sandbox that blocks network by default — the
+  listeners refuse to start unconfined. `shadictl` is one, built from
+  [agntcy/shadi](https://github.com/agntcy/shadi); it is no longer in this
+  workspace. The container route needs none: it confines itself.
 - DID auth for the listener. Any seed works for trying this out; the member list must name at least one DID:
 
   ```sh
@@ -115,11 +119,36 @@ agentbridge delegate --to code-review-fake-harness-isolated "Review: return a / 
 ## Containers
 
 ```sh
+### How the container satisfies the confinement gate
+
+`agentbridge register` refuses to serve a remote-reachable listener unless the
+kernel confines its network, and it checks by connecting to documentation
+addresses on the discard port and reading the errno. The entrypoint therefore
+installs an `OUTPUT` policy that rejects everything except DNS, the OASF and
+Directory TLS port, and anything in `EGRESS_ALLOW_PORTS`, then drops to an
+unprivileged user before starting the agent.
+
+Two details matter if you adapt this:
+
+- The final rule **rejects** with `icmp-admin-prohibited` rather than dropping.
+  A dropped packet makes `connect()` time out, and the gate reads a timeout as
+  an open network. ICMP code 13 maps to `EACCES`, which only a local policy
+  produces.
+- Rules are installed for **both** address families. A container with no IPv6
+  address answers `EADDRNOTAVAIL`, which the gate accepts only when the routing
+  table shows nothing but loopback — and these containers need a default route.
+  `compose.yaml` therefore puts them on an `enable_ipv6` network; if your daemon
+  has no IPv6 support the agents will refuse to start with a confinement error.
+
+This needs `NET_ADMIN`, which `compose.yaml` grants. The capability is dropped
+with the privileges, so the harness cannot undo the rules it runs behind.
+
+```sh
 docker build -f examples/agentbridge-container/Dockerfile -t agentbridge-fake .
 docker compose -f examples/agentbridge-container/compose.yaml up -d
 ```
 
-Each container runs `agentbridge register` inside `shadictl`, with the A2A listener on HTTP+JSON over a self-signed certificate (port 8443) and the card on plain HTTP (port 8081), both published to the host. `--advertise-url` puts the published A2A port in the card (`https://127.0.0.1:18443`), since the listen address `0.0.0.0:8443` isn't reachable from the host. `dirctl daemon` discovers the containers by their labels and reads their cards from the published ports:
+Each container runs `agentbridge register` behind its own deny-by-default egress firewall, with the A2A listener on HTTP+JSON over a self-signed certificate (port 8443) and the card on plain HTTP (port 8081), both published to the host. `--advertise-url` puts the published A2A port in the card (`https://127.0.0.1:18443`), since the listen address `0.0.0.0:8443` isn't reachable from the host. `dirctl daemon` discovers the containers by their labels and reads their cards from the published ports:
 
 ```sh
 dirctl runtime list --runtime docker
@@ -163,7 +192,7 @@ DIRECTORY_DAEMON_RUNTIME_OASF_SCHEMA_URLS=https://schema.oasf.outshift.com,http:
 dirctl runtime list --oasf-schema-url https://schema.oasf.outshift.com --oasf-schema-url http://localhost:8080 --skill …
 ```
 
-The sandbox must reach the server, and a plain-http one is accepted only on loopback, so a container needs an https server: set `OASF_SCHEMA_URL`, which the entrypoint passes to `register` and allows in the sandbox.
+The firewall must let the server through, and a plain-http one is accepted only on loopback, so a container needs an https server: set `OASF_SCHEMA_URL`, which the entrypoint passes to `register` and opens in the firewall. For a server on a non-standard port, add it to `EGRESS_ALLOW_PORTS` (space-separated).
 
 ```sh
 docker run … -e OASF_SCHEMA_URL=https://oasf.example.internal agentbridge-fake …

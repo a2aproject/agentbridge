@@ -5,6 +5,8 @@
 extend-ignore-re = [
   # GNU/BSD nl: number every body line (`nl -ba`).
   "\\bnl -ba\\b",
+  # setpriv(1): drop the inheritable capability set.
+  "--inh-caps",
 ]
 
 [default.extend-identifiers]
