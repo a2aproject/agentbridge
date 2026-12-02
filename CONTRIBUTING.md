@@ -127,52 +127,23 @@ docs, Markdown, or the lint configs.
 ## Releasing crates
 
 Rust crate releases are driven by `.github/workflows/release-rust.yml` using
-`release-plz`.
+`release-plz`, on every push to `main`.
 
-- Public workspace crates are published to crates.io from the `main` branch
-   release job.
-- The release job requires the repository secret `CARGO_REGISTRY_TOKEN` and
-   fails early if the token is missing.
-- Non-publishable workspace members such as `shadi_demo_bot` are excluded from
-   release-plz so they do not generate release tags or publish attempts.
-- `.github/workflows/shadictl-binaries.yml` builds and packages `shadictl` for
-   the primary release targets on every PR and `main` push: Linux
-   `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`, macOS
-   `aarch64-apple-darwin` and `x86_64-apple-darwin`, and Windows
-   `x86_64-pc-windows-msvc`.
-- `.github/workflows/release-rust.yml` uploads `.tar.gz` or `.zip` archives
-   plus `.sha256` checksum files to each published `agntcy-shadi-cli-v*`
-   GitHub release in the same workflow run that `release-plz` uses to create
-   the release.
-- The hosted Linux installer at `https://agntcy.github.io/shadi/install.sh`
-   is sourced from `docs/install.sh` and consumes the released Linux archives
-   `shadictl-v<version>-x86_64-unknown-linux-gnu.tar.gz` or
-   `shadictl-v<version>-aarch64-unknown-linux-gnu.tar.gz` plus their `.sha256`
-   sidecars.
-- The Linux installer resolves the latest published `agntcy-shadi-cli-v*`
-   release automatically unless `SHADI_VERSION` is set, so normal CLI releases
-   do not require a per-release installer update. Only changes to asset names,
-   supported Linux targets, or the hosting location require updates to
-   `docs/content/install.sh` and `docs/content/install.md`.
-- WinGet publication uses the released Windows archive
-   `shadictl-v<version>-x86_64-pc-windows-msvc.zip` plus its `.sha256` sidecar
-   as the source of truth for the WinGet installer manifest.
-- `scripts/render_winget_manifests.py` renders the WinGet version,
-   default-locale, and installer manifests for `AGNTCY.shadictl` directly from
-   a released `agntcy-shadi-cli-v*` tag.
-- `.github/workflows/winget-manifests.yml` can be run manually with a release
-   tag, and `.github/workflows/release-rust.yml` calls it automatically after
-   the release assets are uploaded so WinGet publication tracks CLI releases.
-- When the repository secrets `PROJECT_APP_ID` and `PROJECT_APP_KEY` are
-   configured, `.github/workflows/winget-manifests.yml` authenticates as the
-   project GitHub App bot, expects an existing `agntcy/winget-pkgs` fork of
-   `microsoft/winget-pkgs`, branches from the latest `upstream/master`, commits
-   the generated manifests, and opens or updates the upstream PR. Without those
-   secrets, the workflow still uploads the generated manifest tree as an
-   artifact for manual submission.
-- `.github/workflows/homebrew-formula.yml` opens or updates a follow-up PR that
-   refreshes `Formula/shadictl.rb` when an `agntcy-shadi-cli-v*` release is
-   published.
+- `release-pr` opens a pull request that bumps versions and writes the
+   changelog. Merging that pull request is what starts a release.
+- `release` then publishes the bumped crates to crates.io and tags them.
+   Publication uses crates.io Trusted Publishing: the job exchanges its GitHub
+   OIDC token for a short-lived registry token, so no `CARGO_REGISTRY_TOKEN` is
+   stored in this repository. Each crate name needs a trusted-publisher entry
+   on crates.io naming this repository and workflow.
+- Five crates publish from here: `agntcy-agentbridge`, `agntcy-agentbridge-cli`,
+   `agntcy-agentbridge-mas`, `agntcy-agentbridge-a2a` and
+   `agntcy-agentbridge-transport-slim`.
+- `agentbridge_demo` and the four `agntcy-shadi-*` identity crates are excluded
+   in `release-plz.toml`. The latter belong to agntcy/polis and only live here
+   until it publishes them, so this workspace must not race it for a version.
+- No binaries are built or attached to a release. `agentbridge` is installed
+   with `cargo install agntcy-agentbridge-cli`.
 
 ## Developer's Certificate of Origin
 
