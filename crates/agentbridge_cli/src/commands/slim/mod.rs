@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 pub mod a2a;
 pub mod controller;
+pub mod group;
 pub mod node;
 
 #[derive(clap::Args, Clone, Debug)]
@@ -115,6 +116,38 @@ pub struct SlimA2ACollaborateArgs {
     pub timeout_seconds: u64,
 }
 
+#[derive(clap::Args, Clone, Debug)]
+pub struct SlimGroupArgs {
+    /// Channel to create and moderate, e.g. agntcy/agentbridge/my-room.
+    #[arg(long, value_name = "CHANNEL")]
+    pub channel: String,
+
+    /// Member source spec, repeatable: skill:<skill> (DIR records) |
+    /// running:<skill> (running agents, through the dir-runtime at --runtime)
+    /// | did:<did> | explicit:<name>=<did>[@<endpoint>]. Resolved DIDs form
+    /// this group's trust set, and every candidate that advertises a SLIM
+    /// name is invited. That is the difference from shadictl's create-group,
+    /// which only built the trust set and left inviting to the shell.
+    #[arg(long = "members", value_name = "SPEC")]
+    pub members: Vec<String>,
+
+    /// Agent Directory server address (used by skill:/did: member specs).
+    #[arg(long, default_value = "prod.gateway.ads.outshift.io:443")]
+    pub dir_server: String,
+
+    /// dir-runtime address for running: member specs (a local `dirctl daemon`).
+    #[arg(long, default_value = agentbridge::member_source::DEFAULT_RUNTIME_ADDR)]
+    pub runtime: String,
+
+    /// GitHub token for DIR authentication (or set DIRECTORY_CLIENT_GITHUB_TOKEN).
+    #[arg(long)]
+    pub gh_token: Option<String>,
+
+    /// Max results per resolved skill:/did:/running: member source.
+    #[arg(long, default_value_t = 20)]
+    pub limit: usize,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum SlimCmd {
     /// Run a native SLIM node in the foreground with SHADI's mTLS defaults.
@@ -129,6 +162,9 @@ pub enum SlimCmd {
     /// Collaborate with a group of A2A peers over SLIMRPC.
     #[command(name = "a2a-collaborate")]
     A2ACollaborate(SlimA2ACollaborateArgs),
+    /// Create a channel, invite its members, and stay attached as moderator.
+    #[command(name = "group")]
+    Group(SlimGroupArgs),
     /// Drive a SLIM node's controller API.
     #[command(subcommand, name = "controller")]
     Controller(ControllerCmd),
@@ -151,6 +187,7 @@ pub enum ControllerCmd {
 pub fn run(command: SlimCmd) -> anyhow::Result<()> {
     let result = match command {
         SlimCmd::StartNode => node::run_foreground_node(),
+        SlimCmd::Group(args) => group::run_slim_group(args),
         SlimCmd::A2AEchoPeer(args) => a2a::run_a2a_echo_peer(args),
         SlimCmd::A2ASend(args) => a2a::run_a2a_send(args),
         SlimCmd::A2ACollaborate(args) => a2a::run_a2a_collaborate(args),

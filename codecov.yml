@@ -37,3 +37,7 @@ ignore:
   - "crates/agentbridge_cli/src/commands/announce.rs"
   # Live A2A/SLIM transport task adapter — the send path needs a running node.
   - "crates/agentbridge_mas/src/experiments/mod.rs"
+  # `slim group` runner: creates the session, invites and stays attached, all
+  # against a live node. Its decisions — who may moderate, who is trusted, who
+  # is invitable — are unit-tested in commands/slim/node.rs, which is measured.
+  - "crates/agentbridge_cli/src/commands/slim/group.rs"
