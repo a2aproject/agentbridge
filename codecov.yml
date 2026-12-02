@@ -41,3 +41,7 @@ ignore:
   # against a live node. Its decisions — who may moderate, who is trusted, who
   # is invitable — are unit-tested in commands/slim/node.rs, which is measured.
   - "crates/agentbridge_cli/src/commands/slim/group.rs"
+  # The slim command surface: clap argument structs, the subcommand enums and
+  # a dispatch into the runners above. Same shape as main.rs — no logic of its
+  # own, and `run` can only be exercised by starting a live command.
+  - "crates/agentbridge_cli/src/commands/slim/mod.rs"
