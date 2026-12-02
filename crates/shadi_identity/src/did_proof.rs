@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn sign_from_env_round_trips_did_mode() {
-        let _guard = crate::auth::lock_slim_auth_env();
+        let _guard = crate::env::lock_identity_env();
         let identity = AgentIdentity::derive(b"human", "avatar").unwrap();
         std::env::set_var("SHADI_SLIM_AUTH", "did");
         std::env::set_var("SLIM_HUMAN_SEED", "human");

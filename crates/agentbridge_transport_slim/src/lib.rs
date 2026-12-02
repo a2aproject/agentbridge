@@ -1,7 +1,9 @@
 // Copyright AGNTCY Contributors (https://github.com/agntcy)
 // SPDX-License-Identifier: Apache-2.0
 
+pub mod auth;
 pub mod client_access;
+pub mod config;
 mod native;
 mod stdio_bridge;
 

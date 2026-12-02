@@ -9,8 +9,16 @@ context between them, and coordinates them autonomously toward a shared goal.
 ## Install
 
 ```bash
-cargo install --path crates/agentbridge_cli
+cargo install agntcy-agentbridge-cli
 ```
+
+From a checkout of this repository, `cargo install --path crates/agentbridge_cli`.
+
+The examples below wrap `agentbridge` in `shadictl`, the sandbox launcher from
+[agntcy/shadi](https://github.com/agntcy/shadi) — `register --slim-endpoint`
+and `register --a2a-listen` refuse to start unless network is blocked by
+default. Any sandbox that does that works; `shadictl` is the one these examples
+use.
 
 ## Commands
 

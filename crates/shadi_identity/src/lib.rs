@@ -17,11 +17,11 @@ use ed25519_dalek::pkcs8::{DecodePrivateKey, EncodePrivateKey};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use pkcs8::LineEnding;
 
-pub mod auth;
 pub mod binding;
 pub mod channel_request;
 pub mod config;
 pub mod did_document;
+pub mod env;
 pub mod did_proof;
 pub mod freshness;
 pub mod grant;
@@ -33,11 +33,7 @@ pub mod trust_anchor;
 pub mod verifier;
 pub mod vp_layer;
 
-pub use auth::{
-    agent_identity_from_env, build_did_auth, build_did_auth_for_peer, create_app,
-    did_auth_from_env, parse_slim_admission, require_did_auth_for_peer, require_did_auth_from_env,
-    slim_admission_from_env, DidTokens, SlimAdmission, SlimAuth, SlimMembers,
-};
+pub use env::agent_identity_from_env;
 pub use binding::{
     issue_binding, looks_like_binding, split_binding, verify_binding, VerifiedBinding,
 };
@@ -64,8 +60,6 @@ pub enum IdentityError {
     InvalidDid(String),
     Config(String),
     Proof(String),
-    /// SLIM refused an operation (e.g. [`create_app`]); displays as SLIM's own message.
-    Slim(slim_bindings::SlimError),
 }
 
 impl fmt::Display for IdentityError {
@@ -76,7 +70,6 @@ impl fmt::Display for IdentityError {
             IdentityError::InvalidDid(e) => write!(f, "invalid did:key: {e}"),
             IdentityError::Config(e) => write!(f, "auth configuration error: {e}"),
             IdentityError::Proof(e) => write!(f, "DID proof error: {e}"),
-            IdentityError::Slim(e) => write!(f, "{e}"),
         }
     }
 }
@@ -84,15 +77,8 @@ impl fmt::Display for IdentityError {
 impl std::error::Error for IdentityError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            IdentityError::Slim(e) => Some(e),
             _ => None,
         }
-    }
-}
-
-impl From<slim_bindings::SlimError> for IdentityError {
-    fn from(e: slim_bindings::SlimError) -> Self {
-        IdentityError::Slim(e)
     }
 }
 
@@ -197,31 +183,8 @@ impl AgentIdentity {
         verifying_key_to_jwk(&self.verifying_key(), &self.did())
     }
 
-    /// SLIM identity **provider** config that proves this agent's DID by signing a
-    /// DID-JWT with its Ed25519 key. `audience` scopes to a channel when `Some`.
-    pub fn provider_config(
-        &self,
-        audience: Option<&str>,
-    ) -> Result<slim_bindings::IdentityProviderConfig, IdentityError> {
-        Ok(config::did_provider_config(
-            &self.to_pkcs8_pem()?,
-            &self.did(),
-            audience,
-        ))
-    }
 }
 
-/// SLIM identity **verifier** config whose trusted-key set is the given member
-/// DIDs — the cryptographic allow-list. `audience` scopes to a channel when `Some`.
-pub fn verifier_config_from_dids<'a, I>(
-    dids: I,
-    audience: Option<&str>,
-) -> Result<slim_bindings::IdentityVerifierConfig, IdentityError>
-where
-    I: IntoIterator<Item = &'a str>,
-{
-    Ok(config::did_verifier_config(&jwks_from_dids(dids)?, audience))
-}
 
 /// Encode an Ed25519 public key as a `did:key` (`did:key:z<base58btc(0xed01 || pubkey)>`).
 pub fn encode_did_key(vk: &VerifyingKey) -> String {
@@ -359,29 +322,6 @@ mod tests {
         assert!(IdentityError::Proof("x".into())
             .to_string()
             .contains("DID proof"));
-    }
-
-    #[test]
-    fn verifier_config_from_dids_builds_jwt_verifier() {
-        let a = AgentIdentity::generate().unwrap();
-        let cfg = verifier_config_from_dids([a.did().as_str()], None).unwrap();
-        assert!(matches!(
-            cfg,
-            slim_bindings::IdentityVerifierConfig::Jwt { .. }
-        ));
-        assert!(verifier_config_from_dids(["did:web:nope"], None).is_err());
-    }
-
-    #[test]
-    fn provider_config_with_audience_scopes_channel() {
-        let a = AgentIdentity::generate().unwrap();
-        let cfg = a.provider_config(Some("org/ns/chan")).unwrap();
-        match cfg {
-            slim_bindings::IdentityProviderConfig::Jwt { config } => {
-                assert_eq!(config.audience, Some(vec!["org/ns/chan".to_string()]));
-            }
-            _ => unreachable!(),
-        }
     }
 
     #[test]

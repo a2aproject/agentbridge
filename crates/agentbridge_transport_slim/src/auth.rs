@@ -14,16 +14,17 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::Value;
-use slim_auth::errors::AuthError;
-use slim_auth::traits::{TokenProvider, Verifier};
 use slim_bindings::{
     App, Direction, IdentityCallbackError, IdentityExport, IdentityProvider,
     IdentityProviderConfig, IdentityVerifier, IdentityVerifierConfig, Name, Service, SignatureKeys,
 };
 
-use crate::provider::DidKeyProvider;
-use crate::verifier::DidKeyVerifier;
-use crate::{config, jwks_from_dids, parse_did_key, AgentIdentity, IdentityError};
+use shadi_identity::provider::DidKeyProvider;
+use shadi_identity::verifier::DidKeyVerifier;
+use crate::config;
+use shadi_identity::{
+    agent_identity_from_env, jwks_from_dids, parse_did_key, AgentIdentity, IdentityError,
+};
 
 /// How a SLIM app authenticates to the mesh.
 pub enum SlimAuth {
@@ -164,15 +165,14 @@ pub fn create_app(
     } = auth
     {
         let (provider, verifier) = did_key_identity(signing_pem, did, members)?;
-        return Ok(service.create_app_with_custom_identity(
-            name,
-            provider,
-            verifier,
-            Direction::Bidirectional,
-        )?);
+        return service
+            .create_app_with_custom_identity(name, provider, verifier, Direction::Bidirectional)
+            .map_err(slim_failed);
     }
     let (provider, verifier) = auth.configs(&name)?;
-    Ok(service.create_app(name, provider, verifier)?)
+    service
+        .create_app(name, provider, verifier)
+        .map_err(slim_failed)
 }
 
 /// A custom SLIM identity: the provider and verifier SLIM's custom-identity entry
@@ -193,7 +193,9 @@ fn did_key_identity(
             "the signing key is not the DID the app is configured with".to_string(),
         ));
     }
-    let provider = DidKeyProvider::new(agent)?;
+    let keys = slim_auth::utils::generate_mls_signature_keys()
+        .map_err(|e| IdentityError::KeyGen(e.to_string()))?;
+    let provider = DidKeyProvider::new(agent, keys);
     Ok((
         Arc::new(DidKeyIdentityProvider(Mutex::new(provider))),
         Arc::new(DidKeyIdentityVerifier(verifier)),
@@ -231,8 +233,18 @@ fn dids_in_jwks(jwks: &str) -> Result<Vec<String>, IdentityError> {
         .collect()
 }
 
+/// How the identity core words a key-binding rejection. SLIM's typed
+/// `PublicKeyMismatch` is restored from it in `verify_key_binding`.
+const KEY_MISMATCH: &str = "public key mismatch for";
+
+/// A SLIM failure, as an identity error. The `Slim` variant left with the
+/// identity core, so the adapter is where SLIM's error stops.
+fn slim_failed(err: slim_bindings::SlimError) -> IdentityError {
+    IdentityError::Config(err.to_string())
+}
+
 /// A SLIM provider failure, as the callback error the foreign-facing trait returns.
-fn callback_failed(err: AuthError) -> IdentityCallbackError {
+fn callback_failed(err: IdentityError) -> IdentityCallbackError {
     IdentityCallbackError::Failed {
         message: err.to_string(),
     }
@@ -269,12 +281,11 @@ impl IdentityProvider for DidKeyIdentityProvider {
     }
 
     fn get_id(&self) -> Result<String, IdentityCallbackError> {
-        self.inner().get_id().map_err(callback_failed)
+        Ok(self.inner().get_id())
     }
 
     fn get_signature_keys(&self) -> Result<SignatureKeys, IdentityCallbackError> {
-        let (secret_key, public_key) =
-            self.inner().get_signature_keys().map_err(callback_failed)?;
+        let (secret_key, public_key) = self.inner().get_signature_keys();
         Ok(SignatureKeys {
             secret_key,
             public_key,
@@ -282,9 +293,7 @@ impl IdentityProvider for DidKeyIdentityProvider {
     }
 
     fn mls_signature_keys_installed(&self) -> Result<bool, IdentityCallbackError> {
-        self.inner()
-            .mls_signature_keys_installed()
-            .map_err(callback_failed)
+        Ok(self.inner().mls_signature_keys_installed())
     }
 
     fn set_signature_keys(
@@ -355,7 +364,7 @@ impl IdentityVerifier for DidKeyIdentityVerifier {
     }
 
     fn get_public_key(&self, token: String) -> Result<Vec<u8>, IdentityCallbackError> {
-        self.0.public_key_of(&token).map_err(callback_failed)
+        self.0.get_public_key(&token).map_err(callback_failed)
     }
 
     fn verify_key_binding(
@@ -365,13 +374,22 @@ impl IdentityVerifier for DidKeyIdentityVerifier {
     ) -> Result<(), IdentityCallbackError> {
         self.0
             .verify_key_binding(&token, &public_key)
-            .map_err(|e| match e {
-                AuthError::PublicKeyMismatch { .. } => IdentityCallbackError::PublicKeyMismatch {
-                    message: e.to_string(),
-                },
-                other => callback_failed(other),
+            .map_err(|e| {
+                // The core reports the mismatch as a plain rejection; SLIM's typed
+                // error is restored here, which is the only place that knows it.
+                let message = e.to_string();
+                if message.contains(KEY_MISMATCH) {
+                    IdentityCallbackError::PublicKeyMismatch { message }
+                } else {
+                    callback_failed(e)
+                }
             })
     }
+}
+
+#[cfg(test)]
+fn test_mls_keys() -> (Vec<u8>, Vec<u8>) {
+    slim_auth::utils::generate_mls_signature_keys().expect("generate MLS signature keys")
 }
 
 #[cfg(test)]
@@ -601,52 +619,6 @@ fn did_auth_for_peer(agent: &AgentIdentity, peer_did: &str) -> Result<SlimAuth, 
     })
 }
 
-/// The agent's own key from the environment: `SHADI_SLIM_AUTH=did` plus either
-/// `SLIM_HUMAN_SEED` (the key is derived) or `SHADI_AGENT_KEY` (base64 of the
-/// 32-byte signing key, as `shadictl derive-agent-identity` stores it); setting
-/// both is an error. `agent_id` only names the derived key: it is ignored when
-/// `SHADI_AGENT_KEY` is set. Unlike [`did_auth_from_env`] it needs no peer allow-list,
-/// so callers that only sign or name themselves do not depend on one.
-pub fn agent_identity_from_env(agent_id: &str) -> Result<AgentIdentity, IdentityError> {
-    use base64::Engine as _;
-    let mode = std::env::var("SHADI_SLIM_AUTH").unwrap_or_default();
-    if !mode.eq_ignore_ascii_case("did") {
-        return Err(IdentityError::Config(
-            "an agent identity requires SHADI_SLIM_AUTH=did and SLIM_HUMAN_SEED or SHADI_AGENT_KEY"
-                .to_string(),
-        ));
-    }
-    // A blank value counts as unset, as for SHADI_AGENT_KEY, so a compose file
-    // passing `SLIM_HUMAN_SEED=${SLIM_HUMAN_SEED}` with the host variable unset
-    // is not "set both".
-    let seed = std::env::var("SLIM_HUMAN_SEED")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    if let Some(key) = std::env::var("SHADI_AGENT_KEY")
-        .ok()
-        .filter(|k| !k.trim().is_empty())
-    {
-        if seed.is_some() {
-            return Err(IdentityError::Config(
-                "set only one of SLIM_HUMAN_SEED and SHADI_AGENT_KEY".to_string(),
-            ));
-        }
-        let key = zeroize::Zeroizing::new(key);
-        let bytes = zeroize::Zeroizing::new(
-            base64::engine::general_purpose::STANDARD
-                .decode(key.trim())
-                .map_err(|_| IdentityError::Config("SHADI_AGENT_KEY is not base64".to_string()))?,
-        );
-        return AgentIdentity::from_signing_key_slice(&bytes)
-            .map_err(|_| IdentityError::Config("SHADI_AGENT_KEY is not a 32-byte key".to_string()));
-    }
-    let human_seed = seed.ok_or_else(|| {
-        IdentityError::Config(
-            "SHADI_SLIM_AUTH=did requires SLIM_HUMAN_SEED or SHADI_AGENT_KEY".to_string(),
-        )
-    })?;
-    AgentIdentity::derive(human_seed.as_bytes(), agent_id)
-}
 
 fn resolve_did_env(agent_id: &str) -> Result<SlimAuth, IdentityError> {
     // Fail closed: a bad or conflicting admission setting stops here, and open
@@ -666,7 +638,7 @@ fn resolve_did_env(agent_id: &str) -> Result<SlimAuth, IdentityError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::verifier::DID_JWT_AUDIENCE;
+    use shadi_identity::verifier::DID_JWT_AUDIENCE;
     use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
     use base64::Engine as _;
     use serde_json::json;
@@ -838,15 +810,16 @@ mod tests {
     }
 
     #[test]
-    fn slim_errors_display_as_slim_reported_them() {
+    fn slim_errors_keep_the_text_slim_reported() {
         let slim = slim_bindings::SlimError::ConfigError {
             message: "bad".to_string(),
         };
         let shown = slim.to_string();
-        let err = IdentityError::from(slim);
-        assert!(matches!(err, IdentityError::Slim(_)));
-        assert_eq!(err.to_string(), shown);
-        assert!(std::error::Error::source(&err).is_some());
+        let err = slim_failed(slim);
+        assert!(matches!(err, IdentityError::Config(_)));
+        // `IdentityError::Slim` left with the identity core, and no remaining
+        // variant carries a source, so the error chain flattens to this text.
+        assert!(err.to_string().contains(&shown));
     }
 
     #[test]
@@ -1318,7 +1291,7 @@ mod tests {
 
     /// A token minted by `id`'s DID-JWT provider, the way a SLIM app presents it.
     fn token_from(id: AgentIdentity) -> String {
-        DidKeyProvider::new(id).unwrap().get_token().unwrap()
+        DidKeyProvider::new(id, test_mls_keys()).get_token().unwrap()
     }
 
     /// `header.claims` signed by `signer` over the signing input, as a JWS.
@@ -1502,7 +1475,7 @@ mod tests {
     fn identity_provider_adapter_reports_the_keys_its_tokens_carry() {
         let id = AgentIdentity::generate().unwrap();
         let did = id.did();
-        let adapter = DidKeyIdentityProvider(Mutex::new(DidKeyProvider::new(id).unwrap()));
+        let adapter = DidKeyIdentityProvider(Mutex::new(DidKeyProvider::new(id, test_mls_keys())));
         assert_eq!(adapter.get_id().unwrap(), did);
         assert!(adapter.mls_signature_keys_installed().unwrap());
 
@@ -1541,8 +1514,8 @@ mod tests {
     async fn identity_verifier_adapter_maps_the_verifier_and_its_errors() {
         let id = AgentIdentity::generate().unwrap();
         let did = id.did();
-        let provider = DidKeyProvider::new(id).unwrap();
-        let mls_public = provider.get_signature_keys().unwrap().1;
+        let provider = DidKeyProvider::new(id, test_mls_keys());
+        let mls_public = provider.get_signature_keys().1;
         let token = provider.get_token().unwrap();
         let adapter = DidKeyIdentityVerifier(DidKeyVerifier::any_did_key().unwrap());
 

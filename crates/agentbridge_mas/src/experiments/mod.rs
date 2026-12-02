@@ -392,15 +392,15 @@ impl LiveA2ATaskAdapter {
 
                 let auth = slim_app_auth(&self.config.agent_id, self.config.peer_did.as_deref())?;
                 let proven_did = match &auth {
-                    shadi_identity::SlimAuth::Did { did, .. } => did.clone(),
-                    shadi_identity::SlimAuth::SharedSecret(_) => {
+                    agentbridge_transport_slim::auth::SlimAuth::Did { did, .. } => did.clone(),
+                    agentbridge_transport_slim::auth::SlimAuth::SharedSecret(_) => {
                         return Err(
                             "application auth requires an agent DID; shared-secret node auth is not enough"
                                 .to_string(),
                         );
                     }
                 };
-                let app = shadi_identity::create_app(&service, local_name_ref.clone(), &auth)
+                let app = agentbridge_transport_slim::auth::create_app(&service, local_name_ref.clone(), &auth)
                     .map_err(|e| e.to_string())?;
                 app.subscribe(local_name_ref.clone(), Some(connection_id))
                     .map_err(format_slim_error)?;
@@ -650,16 +650,16 @@ fn canonical_slim_name(agent_id: &str) -> String {
 /// open admission with no DID to pin.
 ///
 /// The mode is the explicit `SHADI_SLIM_ADMISSION` switch
-/// ([`shadi_identity::slim_admission_from_env`]); a bad value, or `open` together
+/// ([`agentbridge_transport_slim::auth::slim_admission_from_env`]); a bad value, or `open` together
 /// with `SLIM_MEMBER_DIDS`, is an error here too. Under closed admission
 /// `SLIM_MEMBER_DIDS` is the allow-list and decides, so this is `Ok` whatever
 /// `peer_did` is. Under open admission the only thing a caller can trust is the
 /// peer it dialled, so it needs that peer's DID: `Ok` only for a non-blank
 /// `peer_did`. `flow` names the operation in the error.
 pub fn require_peer_did_when_open(peer_did: Option<&str>, flow: &str) -> Result<(), String> {
-    match shadi_identity::slim_admission_from_env().map_err(|e| e.to_string())? {
-        shadi_identity::SlimAdmission::Closed => Ok(()),
-        shadi_identity::SlimAdmission::Open => match peer_did {
+    match agentbridge_transport_slim::auth::slim_admission_from_env().map_err(|e| e.to_string())? {
+        agentbridge_transport_slim::auth::SlimAdmission::Closed => Ok(()),
+        agentbridge_transport_slim::auth::SlimAdmission::Open => match peer_did {
             Some(did) if !did.trim().is_empty() => Ok(()),
             _ => Err(open_needs_peer_did(flow)),
         },
@@ -667,7 +667,7 @@ pub fn require_peer_did_when_open(peer_did: Option<&str>, flow: &str) -> Result<
 }
 
 /// DID auth for a send's SLIM app, by the explicit admission mode
-/// ([`shadi_identity::slim_admission_from_env`]).
+/// ([`agentbridge_transport_slim::auth::slim_admission_from_env`]).
 /// - Closed (`SHADI_SLIM_ADMISSION` unset or blank): the `SLIM_MEMBER_DIDS`
 ///   allow-list (required), whatever `peer_did` is. `peer_did` is unverified (a
 ///   Directory record can name any DID), so it must never widen or replace the
@@ -682,19 +682,19 @@ pub fn require_peer_did_when_open(peer_did: Option<&str>, flow: &str) -> Result<
 fn slim_app_auth(
     agent_id: &str,
     peer_did: Option<&str>,
-) -> Result<shadi_identity::SlimAuth, String> {
+) -> Result<agentbridge_transport_slim::auth::SlimAuth, String> {
     if peer_did == Some("") {
         return Err("peer DID is empty; refusing to dial without a pinned peer".to_string());
     }
-    let mode = shadi_identity::slim_admission_from_env().map_err(|e| e.to_string())?;
+    let mode = agentbridge_transport_slim::auth::slim_admission_from_env().map_err(|e| e.to_string())?;
     tracing::debug!(admission = mode.as_str(), "SLIM send admission mode");
     match (mode, peer_did) {
-        (shadi_identity::SlimAdmission::Open, Some(peer_did)) if !peer_did.trim().is_empty() => {
-            shadi_identity::require_did_auth_for_peer(agent_id, peer_did).map_err(|e| e.to_string())
+        (agentbridge_transport_slim::auth::SlimAdmission::Open, Some(peer_did)) if !peer_did.trim().is_empty() => {
+            agentbridge_transport_slim::auth::require_did_auth_for_peer(agent_id, peer_did).map_err(|e| e.to_string())
         }
-        (shadi_identity::SlimAdmission::Open, _) => Err(open_needs_peer_did("SLIM send")),
-        (shadi_identity::SlimAdmission::Closed, _) => {
-            shadi_identity::require_did_auth_from_env(agent_id).map_err(|e| e.to_string())
+        (agentbridge_transport_slim::auth::SlimAdmission::Open, _) => Err(open_needs_peer_did("SLIM send")),
+        (agentbridge_transport_slim::auth::SlimAdmission::Closed, _) => {
+            agentbridge_transport_slim::auth::require_did_auth_from_env(agent_id).map_err(|e| e.to_string())
         }
     }
 }
@@ -1164,9 +1164,9 @@ mod transport_tests {
         assert_eq!(adapter().task_message("signed", None).context_id, None);
     }
 
-    fn jwks_kids(auth: &shadi_identity::SlimAuth) -> Vec<String> {
-        let shadi_identity::SlimAuth::Did {
-            members: shadi_identity::SlimMembers::AllowList { jwks },
+    fn jwks_kids(auth: &agentbridge_transport_slim::auth::SlimAuth) -> Vec<String> {
+        let agentbridge_transport_slim::auth::SlimAuth::Did {
+            members: agentbridge_transport_slim::auth::SlimMembers::AllowList { jwks },
             ..
         } = auth
         else {

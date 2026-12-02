@@ -158,7 +158,7 @@ mod enabled {
         peers: &[String],
     ) -> anyhow::Result<CollaborateConfig> {
         let access = ClientAccess::from_env(Some(auth_id)).map_err(|e| anyhow!("{e}"))?;
-        let auth = shadi_identity::require_did_auth_from_env(auth_id)
+        let auth = agentbridge_transport_slim::auth::require_did_auth_from_env(auth_id)
             .map_err(|e| anyhow!("SLIM auth error: {e}"))?;
         let mut config =
             CollaborateConfig::new(access.client_config(endpoint), auth, name_id, peers);

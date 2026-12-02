@@ -21,10 +21,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use ed25519_dalek::{Signature, VerifyingKey};
-use serde::de::DeserializeOwned;
 use serde_json::Value;
-use slim_auth::errors::AuthError;
-use slim_auth::traits::Verifier;
 
 use crate::config::DEFAULT_TOKEN_TTL;
 use crate::{parse_did_key, IdentityError};
@@ -101,7 +98,52 @@ impl DidKeyVerifier {
     /// The public key carried by a token that passes every check. Synchronous for the
     /// custom-identity adapter in `auth.rs`, whose callbacks cannot await; the trait
     /// method [`Verifier::get_public_key`] delegates here.
-    pub(crate) fn public_key_of(&self, token: &str) -> Result<Vec<u8>, AuthError> {
+    /// Check a token and discard the claims.
+    pub fn verify(&self, token: impl AsRef<str>) -> Result<(), IdentityError> {
+        self.check(token.as_ref()).map(|_| ())
+    }
+
+    /// The verified token's subject, which is the signer's `did:key`.
+    pub fn get_subject(&self, token: impl AsRef<str>) -> Result<String, IdentityError> {
+        Ok(self.check(token.as_ref())?.sub)
+    }
+
+    /// The verified token's claims, deserialized.
+    pub fn get_claims<Claims>(&self, token: impl AsRef<str>) -> Result<Claims, IdentityError>
+    where
+        Claims: serde::de::DeserializeOwned,
+    {
+        let verified = self.check(token.as_ref())?;
+        serde_json::from_value(verified.claims)
+            .map_err(|e| reject(format!("claims do not match the expected shape: {e}")))
+    }
+
+    /// The public key the verified token binds itself to.
+    pub fn get_public_key(&self, token: impl AsRef<str>) -> Result<Vec<u8>, IdentityError> {
+        self.public_key_of(token.as_ref())
+    }
+
+    /// Whether the token's `pubkey` claim is the key the caller expects. The
+    /// mismatch is reported as a rejection rather than SLIM's typed error,
+    /// which the adapter above restores.
+    pub fn verify_key_binding(
+        &self,
+        token: impl AsRef<str>,
+        public_key: &[u8],
+    ) -> Result<(), IdentityError> {
+        let verified = self.check(token.as_ref())?;
+        if verified.pubkey == public_key {
+            return Ok(());
+        }
+        Err(reject(format!(
+            "public key mismatch for {}: expected {}, found {}",
+            verified.sub,
+            STANDARD.encode(public_key),
+            STANDARD.encode(&verified.pubkey),
+        )))
+    }
+
+    pub(crate) fn public_key_of(&self, token: &str) -> Result<Vec<u8>, IdentityError> {
         Ok(self.check(token)?.pubkey)
     }
 
@@ -120,7 +162,7 @@ impl DidKeyVerifier {
 
     /// Verify a DID-JWT and return its parts. Every rejection goes through here, so
     /// no trait method can return claims from a token that failed a check.
-    fn check(&self, token: &str) -> Result<Verified, AuthError> {
+    fn check(&self, token: &str) -> Result<Verified, IdentityError> {
         let parts: Vec<&str> = token.split('.').collect();
         let [header_b64, payload_b64, signature_b64] = parts[..] else {
             return Err(reject("token is not a three-part JWS"));
@@ -172,7 +214,10 @@ impl DidKeyVerifier {
             Some(_) => return Err(reject("aud must be a string")),
         }
 
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| reject(format!("system clock is before the epoch: {e}")))?
+            .as_secs();
         let exp = claims["exp"]
             .as_u64()
             .ok_or_else(|| reject("missing or invalid exp"))?;
@@ -226,58 +271,16 @@ impl DidKeyVerifier {
 }
 
 /// Decode one base64url segment of a JWT.
-fn decode_part(part: &str, what: &str) -> Result<Vec<u8>, AuthError> {
+fn decode_part(part: &str, what: &str) -> Result<Vec<u8>, IdentityError> {
     URL_SAFE_NO_PAD
         .decode(part)
         .map_err(|e| reject(format!("bad base64url in {what}: {e}")))
 }
 
-/// A rejected token, as SLIM's auth error carrying the reason.
-fn reject(reason: impl AsRef<str>) -> AuthError {
-    AuthError::Custom(format!("DID-JWT rejected: {}", reason.as_ref()))
-}
-
-impl Verifier for DidKeyVerifier {
-    async fn initialize(&mut self) -> Result<(), AuthError> {
-        // Keys come from the DIDs in each token, so there is nothing to fetch.
-        Ok(())
-    }
-
-    fn verify(&self, token: impl AsRef<str>) -> Result<(), AuthError> {
-        self.check(token.as_ref()).map(|_| ())
-    }
-
-    fn get_claims<Claims>(&self, token: impl AsRef<str>) -> Result<Claims, AuthError>
-    where
-        Claims: DeserializeOwned + Send,
-    {
-        let verified = self.check(token.as_ref())?;
-        Ok(serde_json::from_value(verified.claims)?)
-    }
-
-    fn get_subject(&self, token: impl AsRef<str>) -> Result<String, AuthError> {
-        Ok(self.check(token.as_ref())?.sub)
-    }
-
-    fn verify_key_binding(
-        &self,
-        token: impl AsRef<str>,
-        public_key: &[u8],
-    ) -> Result<(), AuthError> {
-        let verified = self.check(token.as_ref())?;
-        if verified.pubkey == public_key {
-            return Ok(());
-        }
-        Err(AuthError::PublicKeyMismatch {
-            subject: verified.sub,
-            expected: STANDARD.encode(public_key),
-            found: STANDARD.encode(&verified.pubkey),
-        })
-    }
-
-    async fn get_public_key(&self, token: impl AsRef<str> + Send) -> Result<Vec<u8>, AuthError> {
-        self.public_key_of(token.as_ref())
-    }
+/// A rejected token, carrying the reason. The adapter that implements SLIM's
+/// `Verifier` maps this onto `AuthError`; this crate does not link SLIM.
+fn reject(reason: impl AsRef<str>) -> IdentityError {
+    IdentityError::Proof(format!("DID-JWT rejected: {}", reason.as_ref()))
 }
 
 #[cfg(test)]
@@ -335,7 +338,7 @@ mod tests {
     }
 
     /// The rejection reason, panicking if the token was accepted.
-    fn reason<T>(result: Result<T, AuthError>) -> String {
+    fn reason<T>(result: Result<T, IdentityError>) -> String {
         match result {
             Ok(_) => panic!("token was accepted"),
             Err(e) => e.to_string(),
@@ -653,18 +656,16 @@ mod tests {
         let token = valid_token(&id);
         // `claims_for` embeds the 32-byte key [7; 32].
         assert!(v.verify_key_binding(&token, &[7u8; 32]).is_ok());
-        assert!(matches!(
-            v.verify_key_binding(&token, &[8u8; 32]),
-            Err(AuthError::PublicKeyMismatch { .. })
-        ));
+        let msg = reason(v.verify_key_binding(&token, &[8u8; 32]));
+        assert!(msg.contains("public key mismatch"), "{msg}");
     }
 
-    #[tokio::test]
-    async fn get_public_key_and_claims_come_from_the_verified_token() {
+    #[test]
+    fn get_public_key_and_claims_come_from_the_verified_token() {
         let id = AgentIdentity::generate().unwrap();
         let v = any_verifier();
         let token = valid_token(&id);
-        assert_eq!(v.get_public_key(&token).await.unwrap(), vec![7u8; 32]);
+        assert_eq!(v.get_public_key(&token).unwrap(), vec![7u8; 32]);
         let claims: Value = v.get_claims(&token).unwrap();
         assert_eq!(claims["sub"], id.did());
         assert_eq!(claims["iss"], id.did());

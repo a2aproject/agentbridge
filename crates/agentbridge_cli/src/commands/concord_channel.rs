@@ -22,7 +22,7 @@ use agentbridge::concord::channel::Channel;
 use futures::channel::mpsc as async_mpsc;
 use futures::StreamExt;
 use agentbridge_a2a::{CollaborateGroup, CollaborateGroupConfig};
-use shadi_identity::SlimAuth;
+use agentbridge_transport_slim::auth::SlimAuth;
 use slim_bindings::ClientConfig;
 use tokio::runtime::Builder as TokioRuntimeBuilder;
 

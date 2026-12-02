@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use a2a::Message;
 use agent_secrets::{AgentVerifier, SessionContext};
-use shadi_identity::SlimAuth;
+use agentbridge_transport_slim::auth::SlimAuth;
 use slim_bindings::{ClientConfig, Name, Service};
 use slim_rpc::Server;
 use tokio::runtime::Handle;
@@ -88,7 +88,7 @@ impl CollaborateGroup {
         // stops the service when a step below fails
         let service = Started::new(Service::new(service_name));
         let connection_id = service.connect(client).map_err(|e| e.to_string())?;
-        let app = shadi_identity::create_app(&service, local_name.clone(), &auth)
+        let app = agentbridge_transport_slim::auth::create_app(&service, local_name.clone(), &auth)
             .map_err(|e| e.to_string())?;
         app.subscribe(local_name.clone(), Some(connection_id))
             .map_err(|e| e.to_string())?;
