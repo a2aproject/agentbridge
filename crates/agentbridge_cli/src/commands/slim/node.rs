@@ -10,15 +10,11 @@ use slim_bindings::{
 };
 
 const DEFAULT_SLIM_ENDPOINT: &str = "127.0.0.1:47357";
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 const DEFAULT_LOCAL_ORG: &str = "agntcy";
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 const DEFAULT_LOCAL_NAMESPACE: &str = "shadi";
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 const DEFAULT_LOCAL_APP: &str = "agent";
 const DEFAULT_SHARED_SECRET_KEY: &str = "secops/slim_shared_secret";
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 /// Membership role in the active SLIM group session.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlimRole {
@@ -29,7 +25,6 @@ pub(crate) enum SlimRole {
 }
 
 impl SlimRole {
-    #[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
     fn as_str(self) -> &'static str {
         match self {
             SlimRole::Moderator => "moderator",
@@ -38,7 +33,6 @@ impl SlimRole {
     }
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 pub(crate) struct SlimShellState {
     node_service: Option<Service>,
     client_service: Option<Service>,
@@ -53,7 +47,7 @@ pub(crate) struct SlimShellState {
     role: Option<SlimRole>,
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
+#[allow(dead_code)] // moderator side only; join/status await a participant command
 pub(crate) struct SlimStatus {
     pub(crate) local_name: String,
     pub(crate) endpoint: String,
@@ -70,7 +64,6 @@ pub(crate) struct TlsMaterial {
     pub(crate) ca: PathBuf,
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 impl SlimShellState {
     pub(crate) fn new() -> Self {
         Self {
@@ -88,7 +81,6 @@ impl SlimShellState {
         }
     }
 
-    #[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
     #[cfg(test)]
     pub(crate) fn set_test_runtime_state(
         &mut self,
@@ -101,6 +93,7 @@ impl SlimShellState {
         self.node_started = node_started;
     }
 
+    #[allow(dead_code)] // moderator side only; join/status await a participant command
     pub(crate) fn status(&self) -> Result<SlimStatus, String> {
         let active_session_id = self
             .active_session
@@ -118,6 +111,7 @@ impl SlimShellState {
         })
     }
 
+    #[allow(dead_code)] // moderator side only; join/status await a participant command
     pub(crate) fn start_node(&mut self) -> Result<String, String> {
         if self.node_started {
             return Ok(format!(
@@ -180,6 +174,7 @@ impl SlimShellState {
         ))
     }
 
+    #[allow(dead_code)] // moderator side only; join/status await a participant command
     pub(crate) fn join_group_session(
         &mut self,
         channel: &str,
@@ -218,6 +213,7 @@ impl SlimShellState {
         ))
     }
 
+    #[allow(dead_code)] // moderator side only; join/status await a participant command
     pub(crate) fn shutdown(&mut self) {
         if let Some(app) = self.app.clone() {
             if let Some(session) = self.active_session.take() {
@@ -294,6 +290,7 @@ impl SlimShellState {
         Ok(app)
     }
 
+    #[allow(dead_code)] // moderator side only; join/status await a participant command
     fn ensure_channel_subscription(&mut self, channel: &str) -> Result<(), String> {
         if self.subscribed_channel.as_deref() == Some(channel) {
             return Ok(());
@@ -379,6 +376,7 @@ impl SlimShellState {
         Ok(shared_secret)
     }
 
+    #[allow(dead_code)] // moderator side only; join/status await a participant command
     fn node_service_mut(&mut self) -> &mut Service {
         self.node_service
             .get_or_insert_with(|| Service::new(node_service_name()))
@@ -388,6 +386,110 @@ impl SlimShellState {
         self.client_service
             .get_or_insert_with(|| Service::new(client_service_name()))
     }
+}
+
+/// `slim group`: create the channel, invite the resolved members, stay attached.
+///
+/// A group session is live state across create and invite, which a one-shot
+/// command cannot hold — that is why these were shell commands. So this one
+/// stays in the foreground as moderator until interrupted, the way
+/// `start-node` does.
+pub(crate) fn run_slim_group(args: crate::commands::slim::SlimGroupArgs) -> Result<(), String> {
+    require_did_auth_for_group()?;
+    let trusted = resolve_group_trust(&args)?;
+
+    let mut state = SlimShellState::new();
+    println!("{}", state.create_group_session(&args.channel)?);
+    println!("{}", state.whoami()?);
+
+    let mut invited = 0usize;
+    for member in &trusted {
+        match &member.slim_name {
+            Some(name) => {
+                println!("{}", state.invite_participant(name)?);
+                invited += 1;
+            }
+            None => eprintln!(
+                "  skipping {}: it advertises no SLIM name, so there is nothing to invite",
+                member.name
+            ),
+        }
+    }
+    println!(
+        "channel {} is open with {} invited member(s); interrupt to close it",
+        args.channel, invited
+    );
+
+    wait_for_shutdown_signal()
+}
+
+/// A group's trust set is meaningless under shared-secret auth: every peer
+/// presents the same secret, so the DID allow-list admits nobody in particular.
+fn require_did_auth_for_group() -> Result<(), String> {
+    if std::env::var("SHADI_SLIM_AUTH")
+        .unwrap_or_default()
+        .eq_ignore_ascii_case("did")
+    {
+        return Ok(());
+    }
+    Err("`slim group` requires DID auth (set SHADI_SLIM_AUTH=did, plus SLIM_HUMAN_SEED or \
+         SHADI_AGENT_KEY) — a group's trust set is meaningless under shared-secret auth"
+        .to_string())
+}
+
+/// Resolve `--members`, union their DIDs with any pre-existing
+/// `SLIM_MEMBER_DIDS`, and publish the result for `create_app`.
+///
+/// No SLIM I/O of its own, so it is unit-testable against `explicit:` specs
+/// without a Directory or a node.
+fn resolve_group_trust(
+    args: &crate::commands::slim::SlimGroupArgs,
+) -> Result<Vec<agentbridge::member_source::CandidateMember>, String> {
+    let dir = agentbridge::member_source::DirLookupOptions {
+        server_addr: args.dir_server.clone(),
+        gh_token: args.gh_token.clone(),
+        limit: args.limit,
+    };
+    // Remember what this group was resolved against, so later lookups in the
+    // same process default to it rather than the production gateway.
+    std::env::set_var("SHADI_DIR_SERVER", &args.dir_server);
+    std::env::set_var("SHADI_DIR_RUNTIME", &args.runtime);
+
+    let candidates =
+        agentbridge::member_source::resolve_members_at(&args.members, &dir, &args.runtime)
+            .map_err(|err| format!("resolving --members: {err}"))?;
+
+    println!("Resolved {} candidate member(s):", candidates.len());
+    for c in &candidates {
+        match &c.slim_endpoint {
+            Some(endpoint) => println!("  {}  did={}  slim://{}", c.name, c.did, endpoint),
+            None => println!("  {}  did={}  (no SLIM endpoint)", c.name, c.did),
+        }
+    }
+
+    // Only ever broaden an operator's trust set, never narrow one.
+    let mut dids: std::collections::BTreeSet<String> = std::env::var("SLIM_MEMBER_DIDS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    for c in &candidates {
+        dids.insert(c.did.clone());
+    }
+    if dids.is_empty() {
+        return Err(
+            "no trusted DIDs resolved and SLIM_MEMBER_DIDS is empty — nobody would be admittable"
+                .to_string(),
+        );
+    }
+    std::env::set_var(
+        "SLIM_MEMBER_DIDS",
+        dids.into_iter().collect::<Vec<_>>().join(","),
+    );
+
+    Ok(candidates)
 }
 
 pub(crate) fn run_foreground_node() -> Result<(), String> {
@@ -409,7 +511,6 @@ fn node_service_name() -> String {
     format!("shadictl-node-{}", std::process::id())
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 fn client_service_name() -> String {
     format!("shadictl-client-{}", std::process::id())
 }
@@ -450,7 +551,6 @@ fn wait_for_shutdown_signal() -> Result<(), String> {
     Ok(())
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 fn default_group_session_config() -> SessionConfig {
     SessionConfig {
         session_type: SessionType::Group,
@@ -461,7 +561,6 @@ fn default_group_session_config() -> SessionConfig {
     }
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 fn build_client_config() -> Result<ClientConfig, String> {
     Ok(ClientAccess::from_env(None)?.client_config(&resolve_endpoint()))
 }
@@ -542,7 +641,6 @@ pub(crate) fn resolve_slim_auth(agent_id: &str) -> Result<agentbridge_transport_
     }
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 /// The DID identity to display for `agent_id` when DID auth is active: its
 /// `did:key` (derived from `SLIM_HUMAN_SEED` or from `SHADI_AGENT_KEY`) plus the human DID it belongs to (`SLIM_HUMAN_DID`, optional). Returns
 /// `None` under shared-secret auth, so callers keep their legacy output.
@@ -554,7 +652,6 @@ fn did_identity_for_display(agent_id: &str) -> Option<(String, Option<String>)> 
     Some((agent.did(), human))
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 /// Format the `create-channel` result: moderator DID (+ human DID) under DID auth,
 /// legacy text under shared-secret. Pure so the role-visible output is unit-tested.
 fn format_create_channel_message(
@@ -571,7 +668,6 @@ fn format_create_channel_message(
     }
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 /// Format the `invite` result: annotate with the moderator DID under DID auth.
 fn format_invite_message(
     participant: &str,
@@ -590,14 +686,12 @@ fn resolve_endpoint() -> String {
     std::env::var("SLIM_ENDPOINT").unwrap_or_else(|_| DEFAULT_SLIM_ENDPOINT.to_string())
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 fn resolve_local_name() -> Result<String, String> {
     let custom = std::env::var("SHADI_SLIM_LOCAL_NAME").ok();
     let agent_id = std::env::var("SHADI_AGENT_ID").ok();
     resolve_local_name_value(custom.as_deref(), agent_id.as_deref())
 }
 
-#[allow(dead_code)] // interactive-shell surface; no caller until #9 gains a shell
 fn resolve_local_name_value(
     custom_local_name: Option<&str>,
     agent_id: Option<&str>,
@@ -661,6 +755,58 @@ mod tests {
 
     fn lock_env() -> MutexGuard<'static, ()> {
         crate::commands::slim::lock_test_env()
+    }
+
+    fn group_args(members: &[&str]) -> crate::commands::slim::SlimGroupArgs {
+        crate::commands::slim::SlimGroupArgs {
+            channel: "agntcy/agentbridge/room".to_string(),
+            members: members.iter().map(|s| s.to_string()).collect(),
+            dir_server: "dir.invalid:443".to_string(),
+            runtime: "127.0.0.1:1".to_string(),
+            gh_token: None,
+            limit: 20,
+        }
+    }
+
+    #[test]
+    fn group_requires_did_auth() {
+        let _guard = lock_env();
+        let _auth = ScopedEnvVar::set("SHADI_SLIM_AUTH", "shared-secret");
+        let err = require_did_auth_for_group().expect_err("shared secret must be refused");
+        assert!(err.contains("requires DID auth"), "{err}");
+
+        let _did = ScopedEnvVar::set("SHADI_SLIM_AUTH", "DID");
+        require_did_auth_for_group().expect("did auth is accepted, case-insensitively");
+    }
+
+    #[test]
+    fn group_trust_unions_explicit_members_with_the_existing_set() {
+        let _guard = lock_env();
+        let existing = "did:key:zAlready";
+        let _dids = ScopedEnvVar::set("SLIM_MEMBER_DIDS", existing);
+        let _server = ScopedEnvVar::unset("SHADI_DIR_SERVER");
+        let _runtime = ScopedEnvVar::unset("SHADI_DIR_RUNTIME");
+
+        // `explicit:` resolves without touching the Directory or the network.
+        let args = group_args(&["explicit:peer=did:key:zPeer@127.0.0.1:47357"]);
+        let candidates = resolve_group_trust(&args).expect("explicit specs resolve offline");
+
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].did, "did:key:zPeer");
+
+        let trust = std::env::var("SLIM_MEMBER_DIDS").unwrap();
+        assert!(trust.contains(existing), "must not narrow the operator's set: {trust}");
+        assert!(trust.contains("did:key:zPeer"), "resolved DID must join the set: {trust}");
+        assert_eq!(std::env::var("SHADI_DIR_SERVER").unwrap(), "dir.invalid:443");
+    }
+
+    #[test]
+    fn group_trust_refuses_an_empty_allow_list() {
+        let _guard = lock_env();
+        let _dids = ScopedEnvVar::unset("SLIM_MEMBER_DIDS");
+        let err = resolve_group_trust(&group_args(&[]))
+            .expect_err("no members and no pre-set DIDs admits nobody");
+        assert!(err.contains("nobody would be admittable"), "{err}");
     }
 
     struct ScopedEnvVar {
