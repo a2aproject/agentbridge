@@ -66,11 +66,11 @@ impl NativeSlimSession {
             let connected_id = service.connect(client_config).map_err(format_slim_error)?;
             connection_id = Some(connected_id);
 
-            let auth = match shadi_identity::did_auth_from_env(&agent_id) {
+            let auth = match crate::auth::did_auth_from_env(&agent_id) {
                 Some(result) => result.map_err(|e| e.to_string())?,
-                None => shadi_identity::SlimAuth::SharedSecret(resolve_shared_secret()?),
+                None => crate::auth::SlimAuth::SharedSecret(resolve_shared_secret()?),
             };
-            let created_app = shadi_identity::create_app(&service, local_name_ref.clone(), &auth)
+            let created_app = crate::auth::create_app(&service, local_name_ref.clone(), &auth)
                 .map_err(|e| e.to_string())?;
             created_app
                 .subscribe(local_name_ref.clone(), Some(connected_id))

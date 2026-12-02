@@ -323,8 +323,15 @@ version = "0.6.0"
 dependencies = [
  "agntcy-shadi-agent-secrets",
  "agntcy-shadi-identity",
+ "agntcy-slim-auth",
  "agntcy-slim-bindings",
+ "agntcy-slim-config",
  "agntcy-slim-persistence",
+ "base64 0.23.1",
+ "bs58",
+ "serde_json",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -364,10 +371,6 @@ dependencies = [
 name = "agntcy-shadi-identity"
 version = "0.5.0"
 dependencies = [
- "agntcy-slim-auth",
- "agntcy-slim-bindings",
- "agntcy-slim-config",
- "agntcy-slim-persistence",
  "base64 0.23.1",
  "bs58",
  "ed25519-dalek",
@@ -379,7 +382,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "ssh-key",
- "tokio",
  "uuid",
  "zeroize",
 ]

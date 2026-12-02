@@ -281,11 +281,11 @@ impl SlimShellState {
         let local_name = self.local_name()?;
         // DID derivation uses the app (last) component of the local name as the agent id.
         let agent_id = local_name.components().last().cloned().unwrap_or_default();
-        let auth = match shadi_identity::did_auth_from_env(&agent_id) {
+        let auth = match agentbridge_transport_slim::auth::did_auth_from_env(&agent_id) {
             Some(result) => result.map_err(|e| e.to_string())?,
-            None => shadi_identity::SlimAuth::SharedSecret(self.shared_secret()?),
+            None => agentbridge_transport_slim::auth::SlimAuth::SharedSecret(self.shared_secret()?),
         };
-        let app = shadi_identity::create_app(self.client_service_mut(), local_name.clone(), &auth)
+        let app = agentbridge_transport_slim::auth::create_app(self.client_service_mut(), local_name.clone(), &auth)
             .map_err(|e| e.to_string())?;
 
         app.subscribe(local_name, Some(connection_id))
@@ -532,11 +532,11 @@ pub(crate) fn resolve_default_shared_secret() -> Result<String, String> {
 /// `SLIM_HUMAN_SEED` or injected as `SHADI_AGENT_KEY`, allow-list
 /// `SLIM_MEMBER_DIDS`); anything else uses the
 /// shared-secret mesh key. The DID env contract lives in
-/// [`shadi_identity::did_auth_from_env`], shared by every SHADI create_app site.
-pub(crate) fn resolve_slim_auth(agent_id: &str) -> Result<shadi_identity::SlimAuth, String> {
-    match shadi_identity::did_auth_from_env(agent_id) {
+/// [`agentbridge_transport_slim::auth::did_auth_from_env`], shared by every SHADI create_app site.
+pub(crate) fn resolve_slim_auth(agent_id: &str) -> Result<agentbridge_transport_slim::auth::SlimAuth, String> {
+    match agentbridge_transport_slim::auth::did_auth_from_env(agent_id) {
         Some(result) => result.map_err(|e| e.to_string()),
-        None => Ok(shadi_identity::SlimAuth::SharedSecret(
+        None => Ok(agentbridge_transport_slim::auth::SlimAuth::SharedSecret(
             resolve_default_shared_secret()?,
         )),
     }
