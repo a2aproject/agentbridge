@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use super::node::{
-    partition_invitable, require_did_auth_for_group, resolve_group_trust, wait_for_shutdown_signal,
+    invite_targets, require_did_auth_for_group, resolve_group_trust, wait_for_shutdown_signal,
     SlimShellState,
 };
 
@@ -27,17 +27,21 @@ pub(crate) fn run_slim_group(args: crate::commands::slim::SlimGroupArgs) -> Resu
     println!("{}", state.create_group_session(&args.channel)?);
     println!("{}", state.whoami()?);
 
-    let (invitable, skipped) = partition_invitable(&trusted);
-    for name in &skipped {
-        eprintln!("  skipping {name}: it advertises no SLIM name, so there is nothing to invite");
+    // A resolved candidate is addressed at the listener its DID implies; a
+    // peer that joined with `slim join` registers under its own name, which
+    // only --invite can express.
+    let mut targets: Vec<String> = invite_targets(&trusted);
+    targets.extend(args.invite.iter().cloned());
+    if targets.is_empty() {
+        eprintln!("  no members to invite: pass --members, --invite, or both");
     }
-    for (_, slim_name) in &invitable {
-        println!("{}", state.invite_participant(slim_name)?);
+    for target in &targets {
+        println!("{}", state.invite_participant(target)?);
     }
     println!(
         "channel {} is open with {} invited member(s); interrupt to close it",
         args.channel,
-        invitable.len()
+        targets.len()
     );
 
     wait_for_shutdown_signal()

@@ -384,24 +384,18 @@ impl SlimShellState {
     }
 }
 
-/// Split resolved candidates into the ones there is something to invite and
-/// the ones that advertise no SLIM name.
+/// Where to send each resolved candidate's invitation.
 ///
-/// A candidate without a SLIM name is still in the trust set — it would be
-/// admitted if it joined — there is simply no address to send an invitation
-/// to, so it is reported rather than treated as a failure.
-pub(crate) fn partition_invitable(
+/// Every candidate has a destination: the SLIM name it advertises, or the one
+/// its DID implies. A peer that joined with `slim join` is not here — it
+/// registers under its own local name, which `--invite` names literally.
+pub(crate) fn invite_targets(
     candidates: &[agentbridge::member_source::CandidateMember],
-) -> (Vec<(&str, &str)>, Vec<&str>) {
-    let mut invitable = Vec::new();
-    let mut skipped = Vec::new();
-    for c in candidates {
-        match c.slim_name.as_deref() {
-            Some(slim_name) => invitable.push((c.name.as_str(), slim_name)),
-            None => skipped.push(c.name.as_str()),
-        }
-    }
-    (invitable, skipped)
+) -> Vec<String> {
+    candidates
+        .iter()
+        .map(agentbridge::member_source::slim_destination)
+        .collect()
 }
 
 /// A group's trust set is meaningless under shared-secret auth: every peer
@@ -750,31 +744,27 @@ mod tests {
     }
 
     #[test]
-    fn only_members_advertising_a_slim_name_are_invitable() {
+    fn a_candidate_without_an_advertised_name_is_still_addressed() {
         let candidates = [
-            candidate("has-name", Some("agntcy/agentbridge/has-name")),
-            candidate("no-name", None),
-            candidate("also-named", Some("agntcy/agentbridge/also-named")),
+            candidate("advertised", Some("agntcy/agentbridge/advertised")),
+            // No advertised name: the DID implies the listener's.
+            candidate("derived", None),
         ];
 
-        let (invitable, skipped) = partition_invitable(&candidates);
+        let targets = invite_targets(&candidates);
 
-        assert_eq!(
-            invitable,
-            vec![
-                ("has-name", "agntcy/agentbridge/has-name"),
-                ("also-named", "agntcy/agentbridge/also-named"),
-            ]
+        assert_eq!(targets[0], "agntcy/agentbridge/advertised");
+        assert!(
+            targets[1].contains("did") || targets[1].starts_with("agntcy/"),
+            "a derived destination, not a skip: {}",
+            targets[1]
         );
-        // Still trusted, just unaddressable: reported, not an error.
-        assert_eq!(skipped, vec!["no-name"]);
+        assert_eq!(targets.len(), 2, "nothing is dropped");
     }
 
     #[test]
-    fn nothing_is_invitable_without_candidates() {
-        let (invitable, skipped) = partition_invitable(&[]);
-        assert!(invitable.is_empty());
-        assert!(skipped.is_empty());
+    fn no_candidates_means_no_targets() {
+        assert!(invite_targets(&[]).is_empty());
     }
 
     fn group_args(members: &[&str]) -> crate::commands::slim::SlimGroupArgs {
@@ -785,6 +775,7 @@ mod tests {
             runtime: "127.0.0.1:1".to_string(),
             gh_token: None,
             limit: 20,
+            invite: Vec::new(),
         }
     }
 

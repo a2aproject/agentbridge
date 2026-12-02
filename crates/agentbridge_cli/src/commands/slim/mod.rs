@@ -125,9 +125,10 @@ pub struct SlimGroupArgs {
     /// Member source spec, repeatable: skill:<skill> (DIR records) |
     /// running:<skill> (running agents, through the dir-runtime at --runtime)
     /// | did:<did> | explicit:<name>=<did>[@<endpoint>]. Resolved DIDs form
-    /// this group's trust set, and every candidate that advertises a SLIM
-    /// name is invited. That is the difference from shadictl's create-group,
-    /// which only built the trust set and left inviting to the shell.
+    /// this group's trust set, and every candidate is invited at the listener
+    /// its DID implies — not at its own name, which is what --invite is for.
+    /// shadictl's create-group only built the trust set and left inviting to
+    /// the shell; without a shell there is nothing to leave it to.
     #[arg(long = "members", value_name = "SPEC")]
     pub members: Vec<String>,
 
@@ -146,6 +147,13 @@ pub struct SlimGroupArgs {
     /// Max results per resolved skill:/did:/running: member source.
     #[arg(long, default_value_t = 20)]
     pub limit: usize,
+
+    /// SLIM name to invite literally, repeatable, e.g.
+    /// agntcy/agentbridge/claude-code. Use this for a peer that joined with
+    /// `slim join`: it registers under its own name, while a --members
+    /// candidate is addressed at the listener its DID implies.
+    #[arg(long = "invite", value_name = "SLIM_NAME")]
+    pub invite: Vec<String>,
 }
 
 #[derive(clap::Args, Clone, Debug)]
