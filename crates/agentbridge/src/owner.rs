@@ -15,7 +15,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use shadi_identity::{issue_grant, parse_did_key, AgentIdentity, GrantAction, GrantRole};
+use polis_identity::{issue_grant, parse_did_key, AgentIdentity, GrantAction, GrantRole};
 
 const DEFAULT_ASK_TIMEOUT_SECONDS: u64 = 300;
 const DEFAULT_GRANT_SECONDS: u64 = 3600;
@@ -473,7 +473,7 @@ impl Owner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shadi_identity::verify_grant;
+    use polis_identity::verify_grant;
 
     const NOW: u64 = 1_700_000_000;
     const ROOM: &str = "agntcy/shadi/review-room";

@@ -13,9 +13,9 @@ name = "agentbridge"
 [dependencies]
 agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.7.0", path = "../agentbridge_mas" }
 agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.5.0", path = "../agentbridge_a2a" }
-shadi_identity = { package = "agntcy-shadi-identity", version = "0.5.0", path = "../shadi_identity" }
+polis_identity = { package = "agntcy-polis-identity", version = "0.5.0" }
 url = "2"
-shadi_credential = { package = "agntcy-shadi-credential", version = "0.1.0", path = "../shadi_credential" }
+polis_credential = { package = "agntcy-polis-credential", version = "0.1.0" }
 a2a = { package = "a2a-lf", version = "0.4.3" }
 a2a-server = { package = "a2a-server-lf", version = "0.6.0" }
 async-trait = "0.1"
@@ -40,4 +40,4 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 tempfile = "3.27"
-shadi_credential = { package = "agntcy-shadi-credential", version = "0.1.0", path = "../shadi_credential", features = ["testkit"] }
+polis_credential = { package = "agntcy-polis-credential", version = "0.1.0", features = ["testkit"] }

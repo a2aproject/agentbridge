@@ -705,7 +705,7 @@ pub fn slim_destination(peer: &CandidateMember) -> String {
 pub fn did_from_slim_name(name: &str) -> Option<String> {
     let key = name.strip_prefix("agntcy/shadi/")?.strip_suffix("-a2a")?;
     let did = format!("did:key:{key}");
-    shadi_identity::parse_did_key(&did).is_ok().then_some(did)
+    polis_identity::parse_did_key(&did).is_ok().then_some(did)
 }
 
 /// [`slim_destination`] for an agent given by its id or DID: the name its
@@ -1380,7 +1380,7 @@ mod tests {
         );
 
         // A DID with no lease here: its listener's name comes from the DID.
-        let did = shadi_identity::AgentIdentity::generate().unwrap().did();
+        let did = polis_identity::AgentIdentity::generate().unwrap().did();
         let key = did.strip_prefix("did:key:").unwrap();
         assert_eq!(
             local_slim_name(&did, &registry),
@@ -1402,7 +1402,7 @@ mod tests {
 
     #[test]
     fn a_listeners_slim_name_is_a_name_for_its_did() {
-        let did = shadi_identity::AgentIdentity::generate().unwrap().did();
+        let did = polis_identity::AgentIdentity::generate().unwrap().did();
         let name = did_slim_name(&did).unwrap();
         assert_eq!(did_from_slim_name(&name).as_deref(), Some(did.as_str()));
         assert_eq!(parse_peer_did(&name).as_deref(), Some(did.as_str()));

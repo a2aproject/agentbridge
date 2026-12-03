@@ -19,10 +19,10 @@ use slim_bindings::{
     IdentityProviderConfig, IdentityVerifier, IdentityVerifierConfig, Name, Service, SignatureKeys,
 };
 
-use shadi_identity::provider::DidKeyProvider;
-use shadi_identity::verifier::DidKeyVerifier;
+use polis_identity::provider::DidKeyProvider;
+use polis_identity::verifier::DidKeyVerifier;
 use crate::config;
-use shadi_identity::{
+use polis_identity::{
     agent_identity_from_env, jwks_from_dids, parse_did_key, AgentIdentity, IdentityError,
 };
 
@@ -638,7 +638,7 @@ fn resolve_did_env(agent_id: &str) -> Result<SlimAuth, IdentityError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shadi_identity::verifier::DID_JWT_AUDIENCE;
+    use polis_identity::verifier::DID_JWT_AUDIENCE;
     use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
     use base64::Engine as _;
     use serde_json::json;

@@ -10,7 +10,7 @@ use a2a_client::A2AClient;
 use a2a_server::{
     AgentExecutor, DefaultRequestHandler, RequestHandler, ServiceParams as A2AServiceParams,
 };
-use agent_secrets::{AgentSecretAccess, AgentVerifier, SecretResult, SessionContext};
+use polis_secrets::{AgentSecretAccess, AgentVerifier, SecretResult, SessionContext};
 use agentbridge_transport_slim::client_access::ClientAccess;
 use agentbridge::bounded_task_store::{
     refuse_push_config, BoundedTaskStore, DEFAULT_PARKED_TTL, DEFAULT_TASK_CAPACITY,
@@ -901,7 +901,7 @@ fn a2a_agent_card(agent_name: &str, target: &str) -> AgentCard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_secrets::SecretError;
+    use polis_secrets::SecretError;
     use futures::StreamExt;
     use std::collections::HashMap;
 

@@ -7,8 +7,8 @@ pub mod config;
 mod native;
 mod stdio_bridge;
 
-use agent_secrets::{AgentVerifier, SecretError, SecretResult, SecretStore, SessionContext};
-use shadi_identity::{looks_like_did_proof, seal_and_sign, verify_and_open, AgentIdentity, ReplayCache};
+use polis_secrets::{AgentVerifier, SecretError, SecretResult, SecretStore, SessionContext};
+use polis_identity::{looks_like_did_proof, seal_and_sign, verify_and_open, AgentIdentity, ReplayCache};
 
 pub use native::{NativeSlimBootstrap, NativeSlimSession};
 pub use stdio_bridge::{
@@ -112,8 +112,8 @@ impl<'a> SecureAgentChannel<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_secrets::{SecretError, SecretStore};
-    use agent_secrets::memory::SecretBytes;
+    use polis_secrets::{SecretError, SecretStore};
+    use polis_secrets::memory::SecretBytes;
     use std::sync::Mutex;
 
     struct AllowVerifier;
@@ -286,8 +286,8 @@ mod tests {
         let session = TestSession::new();
         let store = MemoryStore;
         let allow = AllowVerifier;
-        let identity = shadi_identity::AgentIdentity::generate().unwrap();
-        let dest = shadi_identity::AgentIdentity::generate().unwrap();
+        let identity = polis_identity::AgentIdentity::generate().unwrap();
+        let dest = polis_identity::AgentIdentity::generate().unwrap();
         let replay = replay_cache();
         let channel =
             SecureAgentChannel::new(&session, &allow, &store, &replay).with_signer(&identity);
@@ -297,26 +297,26 @@ mod tests {
 
         channel.send(&ctx, b"hello").unwrap();
         let sent = session.sent.lock().unwrap().clone();
-        assert!(shadi_identity::looks_like_did_proof(&sent));
+        assert!(polis_identity::looks_like_did_proof(&sent));
         let opened = replay_cache();
         let (did, body, _hint) =
-            shadi_identity::verify_and_open(&sent, Some(dest.did().as_str()), &opened).unwrap();
+            polis_identity::verify_and_open(&sent, Some(dest.did().as_str()), &opened).unwrap();
         assert_eq!(did, identity.did());
         assert_eq!(body, b"hello");
     }
 
     #[test]
     fn recv_rejects_forged_peer_did() {
-        let honest = shadi_identity::AgentIdentity::generate().unwrap();
-        let impostor = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
+        let honest = polis_identity::AgentIdentity::generate().unwrap();
+        let impostor = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
 
         let session = TestSession {
             sent: Mutex::new(Vec::new()),
             recv_data: envelope,
         };
         let store = MemoryStore;
-        let proof = agent_secrets::DidProofVerifier;
+        let proof = polis_secrets::DidProofVerifier;
         let replay = replay_cache();
         let channel =
             SecureAgentChannel::new(&session, &proof, &store, &replay).with_signer(&impostor);
@@ -329,14 +329,14 @@ mod tests {
 
     #[test]
     fn recv_accepts_matching_proven_did() {
-        let honest = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
+        let honest = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
         let session = TestSession {
             sent: Mutex::new(Vec::new()),
             recv_data: envelope,
         };
         let store = MemoryStore;
-        let proof = agent_secrets::DidProofVerifier;
+        let proof = polis_secrets::DidProofVerifier;
         let replay = replay_cache();
         let channel =
             SecureAgentChannel::new(&session, &proof, &store, &replay).with_signer(&honest);
@@ -348,14 +348,14 @@ mod tests {
 
     #[test]
     fn recv_rejects_a_replayed_envelope() {
-        let honest = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
+        let honest = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
         let session = TestSession {
             sent: Mutex::new(Vec::new()),
             recv_data: envelope,
         };
         let store = MemoryStore;
-        let proof = agent_secrets::DidProofVerifier;
+        let proof = polis_secrets::DidProofVerifier;
         let replay = replay_cache();
         let channel =
             SecureAgentChannel::new(&session, &proof, &store, &replay).with_signer(&honest);
@@ -368,10 +368,10 @@ mod tests {
 
     #[test]
     fn proven_channel_rejects_unsigned_recv() {
-        let identity = shadi_identity::AgentIdentity::generate().unwrap();
+        let identity = polis_identity::AgentIdentity::generate().unwrap();
         let session = TestSession::new();
         let store = MemoryStore;
-        let proof = agent_secrets::DidProofVerifier;
+        let proof = polis_secrets::DidProofVerifier;
         let replay = replay_cache();
         let channel =
             SecureAgentChannel::new(&session, &proof, &store, &replay).with_signer(&identity);
@@ -382,8 +382,8 @@ mod tests {
 
     #[test]
     fn recv_accepts_envelope_when_session_did_is_unset() {
-        let identity = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&identity, None, b"task", None).unwrap();
+        let identity = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&identity, None, b"task", None).unwrap();
         let session = TestSession {
             sent: Mutex::new(Vec::new()),
             recv_data: envelope,

@@ -1297,7 +1297,7 @@ mod tests {
     /// instead, and no lookup is needed to know whose it is.
     #[test]
     fn a_spec_that_names_a_listeners_slim_channel_resolves_to_its_did() {
-        let did = shadi_identity::AgentIdentity::generate().expect("identity").did();
+        let did = polis_identity::AgentIdentity::generate().expect("identity").did();
         let channel = agentbridge::member_source::did_slim_name(&did).expect("slim name");
         let peer = resolve_peer_from(&channel, no_leases, nothing_running, None, "localhost:8888")
             .expect("the channel names the DID");
