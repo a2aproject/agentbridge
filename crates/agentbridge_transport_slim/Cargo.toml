@@ -12,6 +12,8 @@ name = "agentbridge_transport_slim"
 [features]
 default = []
 slim = []
+# The keychain stubs the coverage run needs now live in polis_secrets.
+coverage = ["polis_secrets/coverage"]
 
 [dependencies]
 serde_json = "1.0"
