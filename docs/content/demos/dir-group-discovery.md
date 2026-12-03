@@ -8,8 +8,8 @@ later, without ever losing the option to add someone by hand.
 
 This is a separate, additive demo from
 [Secure Agent Group Demo](did-agent-group.md) — that one still works exactly
-as written; nothing here changes it. `/slim create`, `/slim invite <name>`,
-and `/slim join` are untouched by any of this.
+as written; nothing here changes it. `slim group`'s channel creation and
+inviting, and `slim join`, are untouched by any of this.
 
 ## What this shows
 
@@ -17,8 +17,8 @@ and `/slim join` are untouched by any of this.
   publishes a real A2A `AgentCard` (real skills, real SLIM endpoint) wrapped in
   DIR's `integration/a2a` OASF module, with the agent's `did:key` as the
   record's `authors` entry — not a disconnected placeholder record.
-- **Discovery by skill** — `agentbridge list --published` and `shadictl slim
-  create-group --members skill:<skill>` resolve real `{name, did,
+- **Discovery by skill** — `agentbridge list --published` and `agentbridge slim
+  group --members skill:<skill>` resolve real `{name, did,
   slim_endpoint}` triples from a Directory search, not raw CLI output.
 - **Discovery by already-known DID** — `--members did:<did>` resolves an
   agent's current name/endpoint from Directory when the moderator already
@@ -26,15 +26,16 @@ and `/slim join` are untouched by any of this.
 - **The fully-manual technique, formalized** — `--members
   explicit:<name>=<did>[@<endpoint>]` names an agent directly, no Directory
   round-trip at all, as a peer to the two discovery techniques above.
-- **Dynamic growth** — `/slim invite-from <spec>` re-resolves a member source
-  *live*, inside an already-running group session, and invites whichever
-  matches are already in the group's trust set.
+- **Trust set resolved up front** — `--members` resolves every spec before the
+  channel opens, and each resolved DID both joins the group's trust set and gets
+  invited. Admission is fixed for the life of the moderator's node, so a member
+  discovered later needs the group restarted with a broader `--members` set.
 
 ## Prerequisites
 
 ```bash
-# 1. Build the CLIs
-cargo build -p agntcy-shadi-cli -p agntcy-agentbridge-cli
+# 1. Build the CLI
+cargo build -p agntcy-agentbridge-cli
 
 # 2. Generate mTLS material for the SLIM transport (one CA + client/server certs)
 export DEMO=/tmp/shadi-dir-demo
@@ -91,7 +92,7 @@ hand-written list.
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-target/debug/shadictl slim start-node
+target/debug/agentbridge slim start-node
 ```
 
 ```text
@@ -103,24 +104,27 @@ Leave this running for the rest of the demo.
 ## 3. Register two agents, publishing real AgentCards to DIR
 
 Each agent terminal needs the moderator's DID in its own `SLIM_MEMBER_DIDS`
-(to admit the moderator's future invite) — get it once with `/slim whoami`:
+(to admit the moderator's future invite) — get it once with `slim whoami`:
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-printf '/slim whoami\n/exit\n' | SHADI_AGENT_ID=avatar target/debug/shadictl shell | grep did:
+SHADI_AGENT_ID=avatar target/debug/agentbridge slim whoami | grep did:
 #   did:   did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76
 ```
 
 **Terminal copilot** and **Terminal codex** — register a real listener and
 publish its AgentCard to the local DIR node. `agentbridge register
---slim-endpoint` refuses to start unless it's running under a SHADI sandbox with
-network blocked by default — wrapping it in `shadictl` is enough to constrain
-whatever CLI tool the adapter spawns to run a task, with no extra code:
+--slim-endpoint` refuses to start unless it is already running under a sandbox
+that blocks network by default. agentbridge implements none of its own — it
+probes for one, so any confinement satisfies it, `docker run --network=none`
+included. These blocks use [SHADI](https://github.com/agntcy/shadi)'s `shadictl`,
+whose policies are inherited by whatever CLI the adapter spawns; build it from
+that repository, it is not part of agentbridge.
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
 export SLIM_MEMBER_DIDS="did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76"
-SHADI_AGENT_ID=copilot target/debug/shadictl --net-block \
+SHADI_AGENT_ID=copilot shadictl --net-block \
   --net-allow "$SLIM_ENDPOINT" --net-allow "$SHADI_DIR_SERVER" \
   --net-allow schema.oasf.outshift.com:443 \
   --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
@@ -193,59 +197,75 @@ target/debug/agentbridge list --local
 
 ## 5. Moderator: create a group by discovering its members
 
-**Terminal M:**
+**Terminal M.** `slim group` resolves every `--members` spec first, folds the
+resolved DIDs into this process's trust set, creates the channel, invites each
+candidate, and then stays attached as moderator until interrupted:
 
 ```bash
-target/debug/shadictl slim create-group \
+SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+  --channel agntcy/shadi/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
-  --dir-server "$SHADI_DIR_SERVER" \
-  agntcy/shadi/dir-room
+  --dir-server "$SHADI_DIR_SERVER"
 ```
 
 ```text
 Resolved 2 candidate member(s):
   codex     did=did:key:z6MkjFJX8CHfgsZKWpS2FfQz38KyzHkf2mDo1vKJ9rMfSUvg  slim://127.0.0.1:47660
   copilot   did=did:key:z6MkfGB4nkEoDvT6KgdPbobdXqnWh5K8jQSy3Ho5Ga6CdJFb  slim://127.0.0.1:47660
-
-shadi> /slim create agntcy/shadi/dir-room
 created channel agntcy/shadi/dir-room as moderator agntcy/shadi/avatar (did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76)
+agent agntcy/shadi/avatar
+  auth:  did
+  role:  moderator
+  did:   did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76
+  human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
+invited agntcy/shadi/copilot-a2a to agntcy/shadi/dir-room (moderator did:key:z6MkwE1Y…)
+invited agntcy/shadi/codex-a2a to agntcy/shadi/dir-room (moderator did:key:z6MkwE1Y…)
+channel agntcy/shadi/dir-room is open with 2 invited member(s); interrupt to close it
 ```
 
-`create-group` resolved both adapters' DIDs from the skill search, folded
-them into `SLIM_MEMBER_DIDS` for this process, created the channel, and
-handed off into the same interactive shell `shadictl shell` gives you —
-`/slim invite <name>`, `/slim status`, `/slim whoami`, etc. all work here
-exactly as in [the other demo](did-agent-group.md), because they're the same
-commands, unmodified.
+In `shadictl` this was `slim create-group`, which only built the trust set and
+then handed off into the interactive shell to do the inviting. There is no shell
+here, so `slim group` does both and stays in the foreground instead.
 
-## 6. Members join, moderator invites
+## 6. Two ways to be invited
 
-Same choreography as [the other demo](did-agent-group.md) steps 4–5 — each
-discovered agent runs `/slim join agntcy/shadi/dir-room --timeout 120` in its
-own terminal (**Terminal copilot**, **Terminal codex**), then **Terminal M**
-invites each by name:
+A resolved `--members` candidate is invited **at the listener its DID implies** —
+the `agntcy/shadi/<tool>-a2a` adapter step 4 registered, which is already running
+and needs no further action. That is why the invites above name `copilot-a2a`
+rather than `copilot`.
 
-```text
-/slim invite agntcy/shadi/copilot
-/slim invite agntcy/shadi/codex
+A peer that instead joins by hand registers under **its own** name:
+
+```bash
+SHADI_AGENT_ID=copilot target/debug/agentbridge slim join \
+  --channel agntcy/shadi/dir-room --timeout-seconds 120
 ```
 
-This is the *exact* `invite_participant` call manual `/slim invite` always
-used — `create-group` only changed how the trust set that makes these DIDs
-admittable in the first place got built.
+That name is not derivable from a DID, so the moderator has to be told it
+literally — which is what `--invite` is for, and it combines freely with
+`--members`:
 
-## 7. Dynamic growth: discover and invite a new agent mid-session
+```bash
+SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+  --channel agntcy/shadi/dir-room \
+  --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
+  --invite agntcy/shadi/copilot \
+  --dir-server "$SHADI_DIR_SERVER"
+```
 
-This is the part that isn't possible with a static allow-list: register one
-*more* matching adapter **after** the group already exists, and pull it in
-without recreating anything.
+Since `slim group` invites as soon as the channel opens, start any `slim join`
+peers **before** it, or they will not be listening when their invitation arrives.
+
+## 7. Growing the group: a member discovered later
+
+Register one *more* matching adapter after the group already exists:
 
 **Terminal claude-code** (opened now, after step 5):
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
 export SLIM_MEMBER_DIDS="did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76"
-SHADI_AGENT_ID=claude-code target/debug/shadictl --net-block \
+SHADI_AGENT_ID=claude-code shadictl --net-block \
   --net-allow "$SLIM_ENDPOINT" --net-allow "$SHADI_DIR_SERVER" \
   --net-allow schema.oasf.outshift.com:443 \
   --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
@@ -255,62 +275,33 @@ SHADI_AGENT_ID=claude-code target/debug/shadictl --net-block \
   --dir-publish --dir-server "$SHADI_DIR_SERVER"
 ```
 
-Then join the already-running channel, same as step 6:
+`claude-code` now matches the same skill search — but its DID was never in the
+running group's trust set, and **admission cannot be widened live**: SLIM builds
+the moderator's JWKS once when its node starts, with no mutation API. So the
+group has to be restarted to admit it. Interrupt `slim group` and run it again;
+the same `--members skill:` spec now resolves all three.
 
-```text
-/slim join agntcy/shadi/dir-room --timeout 120
-```
-
-**Back in Terminal M** (still the same session from step 5 — this is the
-important part, `/slim invite-from` operates on the live in-process trust
-set `create-group` built):
-
-```text
-/slim invite-from skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination
-```
-
-`invite-from` re-runs the skill search live. It finds `claude-code` — but
-`claude-code`'s DID was never in this session's trust set (it wasn't a
-candidate when `create-group` first resolved members), so it's reported and
-skipped rather than silently failing:
-
-```text
-skipping claude-code (did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9): not in this group's trust set — recreate the group with a broader --members set to include it
-```
-
-To actually admit a DID discovered after the group's `App` was created, that
-`App`'s JWKS would need to change live — SLIM has no mutation API for that
-today (see [Notes and limitations](#notes-and-limitations)). The fix isn't to
-retroactively trust it; it's to have included it in the trust superset up
-front. `did:<did>` can't do that before the agent has published anything —
-there's nothing yet for a Directory search to find — but `explicit:` can,
-since it names a DID directly with no Directory round trip at all. If the
-moderator already knows `claude-code`'s DID is coming (e.g. from a prior run,
-or communicated out of band), creating the group with one extra spec:
+The fix is to include the DID in the trust superset up front. `did:<did>` cannot
+do that before the agent has published anything — there is nothing for a
+Directory search to find — but `explicit:` can, since it names a DID directly
+with no Directory round trip:
 
 ```bash
-target/debug/shadictl slim create-group \
+SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+  --channel agntcy/shadi/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --members "explicit:claude-code=did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \
-  --dir-server "$SHADI_DIR_SERVER" \
-  agntcy/shadi/dir-room
+  --dir-server "$SHADI_DIR_SERVER"
 ```
 
-puts that DID in the trust superset immediately, before `claude-code` even
-exists in the Directory. Once it later registers, publishes, and joins, the
-*exact same* live command from this section:
-
-```text
-/slim invite-from did:did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9
-```
-
-now resolves it from Directory (this time the record exists) and invites it
-successfully — no skip, no restart — because the DID was already trusted.
+That puts the DID in the trust superset immediately, before `claude-code` exists
+in the Directory at all — so when it later registers and its listener comes up,
+a restart admits it without the moderator having to learn anything new.
 
 ## 8. The other member-source techniques
 
-`--members`/`invite-from` accept three interchangeable spec forms, freely
-combinable in one `--members` list:
+`--members` accepts three interchangeable spec forms, freely combinable in one
+invocation:
 
 | Spec | Technique |
 |---|---|
@@ -319,40 +310,44 @@ combinable in one `--members` list:
 | `explicit:<name>=<did>[@<endpoint>]` | Fully manual, no Directory round-trip |
 
 ```bash
-target/debug/shadictl slim create-group \
+SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+  --channel agntcy/shadi/multi-source-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --members "did:did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \
   --members "explicit:trusted-bot=did:key:z6Mk...@10.0.0.5:47560" \
-  --dir-server "$SHADI_DIR_SERVER" \
-  agntcy/shadi/multi-source-room
+  --dir-server "$SHADI_DIR_SERVER"
 ```
 
 ## Notes and limitations
 
-- **`/slim create`, `/slim invite <name>`, `/slim join` are unchanged.** Every
-  command in this demo that isn't `create-group`/`invite-from` is the exact,
-  unmodified code path [the other demo](did-agent-group.md) exercises.
+- **The channel mechanics are unchanged.** Creating, inviting and joining run
+  the exact code paths [the other demo](did-agent-group.md) exercises; only how
+  the member list is arrived at differs.
+- **There is no live `invite-from`.** `shadictl`'s shell could re-resolve a
+  member source inside a running session, but it could only invite DIDs the
+  trust set already held — a newly-discovered agent was reported and skipped.
+  `slim group` resolves once, at startup, so the remedy is the one that shell
+  printed anyway: restart with a broader `--members` set.
 - **Membership vs. admission.** Inviting a discovered agent into a *running*
   session (`Session::invite_and_wait`) is fully dynamic — no restart needed.
   *Admission* — whose DID is cryptographically allowed to even connect — is
   fixed for the life of the moderator's `App`; SLIM builds that JWKS once,
-  with no live mutation API. `create-group` resolves a deliberately broad
-  trust superset up front for exactly this reason; `invite-from` operates
-  within it, not around it.
+  with no live mutation API. `--members` resolves a deliberately broad trust
+  superset up front for exactly this reason.
 - **Real OASF skill names are required.** `dirctl push` validates records
   against a live OASF schema server — invented skill strings are rejected.
   Browse valid classes at
   [github.com/agntcy/oasf](https://github.com/agntcy/oasf/tree/main/schema/skills)
   if you adapt this demo to different capabilities.
-- **`/slim join` blocks** (listening for the moderator's invite) until
-  invited or its `--timeout` elapses — give it a generous window, same as the
-  other demo.
+- **`slim join` blocks** (listening for the moderator's invite) until invited
+  or its `--timeout-seconds` elapses — give it a generous window, same as the
+  other demo. `slim group` likewise stays in the foreground as moderator.
 - **This demo hasn't been captured as a single scripted run** (unlike
-  [`run-demo.sh`](run-demo.sh) for the other one) — the discovery/resolution
-  steps (2–5, 7's registration+`invite-from` skip path) were verified live
-  against a real local `dirctl daemon`; the final join/invite handshake in
-  step 6/7 follows the same manual, multi-terminal choreography the other
-  demo documents and recommends generous timeouts for.
+  [`run-demo.sh`](run-demo.sh) for the other one) — the discovery and
+  resolution steps were verified live against a real local `dirctl daemon`
+  under the previous `shadictl` commands; the invite and join handshakes
+  follow the same manual, multi-terminal choreography the other demo
+  documents and recommends generous timeouts for.
 
 ## Next steps
 
@@ -360,4 +355,4 @@ target/debug/shadictl slim create-group \
   [AgentBridge](../agentbridge.md) for the full CLI coding-agent interconnect.
 - See [Secure Agent Group Demo](did-agent-group.md) for the DID-identity and
   A2A-messaging half of this picture — unaffected by anything here.
-- Look up exact `shadictl`/`agentbridge` flags in the [CLI Reference](../cli.md).
+- Look up exact `agentbridge` flags in the [CLI Reference](../cli.md).
