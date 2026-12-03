@@ -11,7 +11,7 @@ use a2a_client::rest::RestTransport;
 use a2a_client::transport::{ServiceParams, Transport};
 use a2a_grpc::GrpcTransport;
 use a2a_slimrpc::SlimRpcTransport;
-use agent_secrets::{AgentVerifier, RequestContext, SecretError, SessionContext};
+use polis_secrets::{AgentVerifier, RequestContext, SecretError, SessionContext};
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use slim_bindings::{App, Name};
@@ -401,7 +401,7 @@ impl A2AGroupChannel {
 struct AllowAllForFanout;
 
 impl AgentVerifier for AllowAllForFanout {
-    fn verify(&self, _session: &SessionContext) -> agent_secrets::SecretResult<()> {
+    fn verify(&self, _session: &SessionContext) -> polis_secrets::SecretResult<()> {
         Ok(())
     }
 }
@@ -598,7 +598,7 @@ impl Transport for A2AChannel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_secrets::{SecretError, SecretResult};
+    use polis_secrets::{SecretError, SecretResult};
     use futures::{stream, StreamExt};
 
     struct AllowVerifier;

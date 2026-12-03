@@ -407,7 +407,7 @@ fn subscriber() -> impl tracing::Subscriber + Send + Sync {
                     .add_directive(tracing::Level::WARN.into()),
             ),
         )
-        .with(shadi_telemetry::layers("agentbridge").with_filter(LevelFilter::INFO))
+        .with(polis_telemetry::layers("agentbridge").with_filter(LevelFilter::INFO))
 }
 
 /// `--version`: a semantic version, as the card and DIR record expect.
@@ -785,7 +785,7 @@ fn main() {
     };
 
     // Export is batched, so queued spans need flushing before we exit.
-    shadi_telemetry::shutdown();
+    polis_telemetry::shutdown();
     if let Err(e) = result {
         eprintln!("error: {e}");
         std::process::exit(1);

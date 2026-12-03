@@ -43,27 +43,3 @@ semver_check = false
 [[package]]
 name = "agntcy-agentbridge-mas"
 semver_check = false
-
-# The identity, credential, secrets and telemetry crates belong to agntcy/polis
-# and only live here until it publishes them. agntcy/polis and agntcy/shadi both
-# hold the right to publish those names; a release from here would race them for
-# a version number, so this workspace never publishes them. They leave with #5.
-[[package]]
-name = "agntcy-shadi-agent-secrets"
-publish = false
-release = false
-
-[[package]]
-name = "agntcy-shadi-credential"
-publish = false
-release = false
-
-[[package]]
-name = "agntcy-shadi-identity"
-publish = false
-release = false
-
-[[package]]
-name = "agntcy-shadi-telemetry"
-publish = false
-release = false

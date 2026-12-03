@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use a2a::*;
 use a2a_client::A2AClient;
-use agent_secrets::{
+use polis_secrets::{
     AgentVerifier, DidProofVerifier, RequestContext, SecretResult, SessionContext,
 };
 use agentbridge_transport_slim::client_access::ClientAccess;
@@ -227,7 +227,7 @@ impl LiveA2ATaskAdapter {
                     parked.and_then(|p| p.challenge.as_deref()),
                 ) {
                     let token = presenter(challenge)?;
-                    payload = shadi_identity::wrap_vp(&token, &payload)
+                    payload = polis_identity::wrap_vp(&token, &payload)
                         .map_err(|err| err.to_string())?;
                 }
                 let signed = seal_and_sign_from_env(
@@ -314,7 +314,7 @@ impl LiveA2ATaskAdapter {
         message: &Message,
         locator: &A2ALocator,
     ) -> Result<SendMessageResponse, String> {
-        let proven_did = shadi_identity::agent_identity_from_env(&self.config.agent_id)
+        let proven_did = polis_identity::agent_identity_from_env(&self.config.agent_id)
             .map_err(|e| e.to_string())?
             .did();
         let session = SessionContext::new(
@@ -465,12 +465,12 @@ impl LiveA2ATaskAdapter {
     }
 }
 
-/// Sign `body` for `agent_id` the way [`shadi_identity::sign_message_from_env`]
+/// Sign `body` for `agent_id` the way [`polis_identity::sign_message_from_env`]
 /// does, but sealed (nonce, timestamp, and `aud` when the peer DID is known) —
 /// the receiver now requires a sealed payload, not a bare signed one.
 fn seal_and_sign_from_env(agent_id: &str, aud: Option<&str>, body: &[u8]) -> Result<Vec<u8>, String> {
-    let identity = shadi_identity::agent_identity_from_env(agent_id).map_err(|e| e.to_string())?;
-    shadi_identity::seal_and_sign(&identity, aud, body, None).map_err(|e| e.to_string())
+    let identity = polis_identity::agent_identity_from_env(agent_id).map_err(|e| e.to_string())?;
+    polis_identity::seal_and_sign(&identity, aud, body, None).map_err(|e| e.to_string())
 }
 
 fn escalate_auth_required(config: &AuthRequiredConfig) -> Result<String, String> {
@@ -713,7 +713,7 @@ fn format_slim_error(err: slim_bindings::SlimError) -> String {
 #[cfg(test)]
 mod transport_tests {
     use super::*;
-    use agent_secrets::AgentVerifier;
+    use polis_secrets::AgentVerifier;
     use crate::types::{Epoch, PatternKind};
 
     fn sample_task() -> TaskEnvelope {
@@ -1225,7 +1225,7 @@ mod transport_tests {
     #[test]
     fn require_peer_did_when_open_is_keyed_on_the_explicit_mode() {
         let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let peer = shadi_identity::AgentIdentity::derive(b"human", "peer")
+        let peer = polis_identity::AgentIdentity::derive(b"human", "peer")
             .unwrap()
             .did();
 
@@ -1265,7 +1265,7 @@ mod transport_tests {
     #[test]
     fn require_peer_did_when_open_propagates_bad_and_conflicting_settings() {
         let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let peer = shadi_identity::AgentIdentity::derive(b"human", "peer")
+        let peer = polis_identity::AgentIdentity::derive(b"human", "peer")
             .unwrap()
             .did();
 
@@ -1283,7 +1283,7 @@ mod transport_tests {
 
     #[test]
     fn slim_app_auth_closed_keeps_the_member_allow_list() {
-        use shadi_identity::AgentIdentity;
+        use polis_identity::AgentIdentity;
         let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
 
         let did = |name: &str| AgentIdentity::derive(b"human", name).unwrap().did();
@@ -1335,7 +1335,7 @@ mod transport_tests {
 
     #[test]
     fn slim_app_auth_open_pins_the_dialled_peer() {
-        use shadi_identity::AgentIdentity;
+        use polis_identity::AgentIdentity;
         let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
 
         let did = |name: &str| AgentIdentity::derive(b"human", name).unwrap().did();
@@ -1366,7 +1366,7 @@ mod transport_tests {
 
     #[test]
     fn slim_app_auth_rejects_a_bad_switch_and_the_open_allow_list_conflict() {
-        use shadi_identity::AgentIdentity;
+        use polis_identity::AgentIdentity;
         let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
 
         let did = |name: &str| AgentIdentity::derive(b"human", name).unwrap().did();
@@ -1418,7 +1418,7 @@ mod transport_tests {
 
     impl AgentVerifier for Refuse {
         fn verify(&self, _session: &SessionContext) -> SecretResult<()> {
-            Err(agent_secrets::SecretError::NotAuthorized)
+            Err(polis_secrets::SecretError::NotAuthorized)
         }
     }
 

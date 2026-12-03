@@ -15,7 +15,7 @@ use a2a::event::StreamResponse;
 use a2a::*;
 use a2a_server::{AgentExecutor, ExecutorContext};
 use futures::stream::BoxStream;
-use shadi_identity::{GrantAction, ReplayCache};
+use polis_identity::{GrantAction, ReplayCache};
 
 use crate::owner::{InviteRequest, Outcome, Owner};
 
@@ -38,8 +38,8 @@ pub fn render_request(channel: &str, invitee_name: &str, invitee_did: &str) -> S
 /// `self_did` is the owner's own DID, so a request sealed for a different
 /// owner (or replayed) is refused the same way a forged one is.
 ///
-/// The returned [`shadi_identity::Opened`] has not yet spent its replay
-/// slot — call [`shadi_identity::Opened::confirm`] once the owner's policy
+/// The returned [`polis_identity::Opened`] has not yet spent its replay
+/// slot — call [`polis_identity::Opened::confirm`] once the owner's policy
 /// has actually acted on the request. A `did:key` is free to mint and this
 /// endpoint is deliberately open to strangers, so charging the shared,
 /// bounded replay cache for every syntactically valid envelope (whatever
@@ -50,16 +50,16 @@ pub fn admit(
     now: u64,
     self_did: Option<&str>,
     replay: &ReplayCache,
-) -> Result<(InviteRequest, shadi_identity::Opened), String> {
-    if !shadi_identity::looks_like_did_proof(signed) {
+) -> Result<(InviteRequest, polis_identity::Opened), String> {
+    if !polis_identity::looks_like_did_proof(signed) {
         return Err("a channel request must carry the requester's DID proof".to_string());
     }
     let (requester_did, opened) =
-        shadi_identity::verify_and_open_deferred(signed, self_did, replay)?;
-    let (requester_human_did, payload) = if shadi_identity::looks_like_binding(opened.body()) {
+        polis_identity::verify_and_open_deferred(signed, self_did, replay)?;
+    let (requester_human_did, payload) = if polis_identity::looks_like_binding(opened.body()) {
         let (certificate, rest) =
-            shadi_identity::split_binding(opened.body()).map_err(|e| e.to_string())?;
-        let binding = shadi_identity::verify_binding(certificate, now)
+            polis_identity::split_binding(opened.body()).map_err(|e| e.to_string())?;
+        let binding = polis_identity::verify_binding(certificate, now)
             .map_err(|e| format!("agent binding rejected: {e}"))?;
         if binding.agent_did != requester_did {
             return Err(format!(
@@ -73,7 +73,7 @@ pub fn admit(
     };
     // Only the framing matters here; presentations are checked by the
     // credential-gated listener, not by owner intake.
-    let (_, payload) = shadi_identity::split_vp(&payload).map_err(|e| e.to_string())?;
+    let (_, payload) = polis_identity::split_vp(&payload).map_err(|e| e.to_string())?;
     let text = std::str::from_utf8(payload).map_err(|_| "request is not UTF-8".to_string())?;
     // A request sent as a task has the task header before its body.
     let body = text.split_once("\nbody:\n").map_or(text, |(_, body)| body);
@@ -107,7 +107,7 @@ fn parse_request(body: &str) -> Result<(String, String, String), String> {
     let channel = field("channel")?;
     let invitee_name = field("invitee")?;
     let invitee_did = field("invitee_did")?;
-    shadi_identity::parse_did_key(&invitee_did).map_err(|e| format!("invitee_did: {e}"))?;
+    polis_identity::parse_did_key(&invitee_did).map_err(|e| format!("invitee_did: {e}"))?;
     Ok((channel, invitee_name, invitee_did))
 }
 
@@ -298,7 +298,7 @@ fn now_unix() -> u64 {
 mod tests {
     use super::*;
     use crate::owner::OwnerPolicy;
-    use shadi_identity::{issue_binding, seal_and_sign, verify_grant, AgentIdentity};
+    use polis_identity::{issue_binding, seal_and_sign, verify_grant, AgentIdentity};
 
     const NOW: u64 = 1_700_000_000;
     const ROOM: &str = "agntcy/shadi/review-room";
@@ -409,7 +409,7 @@ mod tests {
         let setup = setup("{}");
         let body = render_request(ROOM, PEER, &setup.peer_did);
         let task = format!("task_id: t-1\npattern: Development\nepoch: 0\nbody:\n{body}");
-        let framed = shadi_identity::wrap_vp(
+        let framed = polis_identity::wrap_vp(
             "eyJhbGciOiJFZERTQSJ9.eyJpc3MiOiJkaWQ6d2ViOngifQ.c2ln~ZGlzYw~",
             task.as_bytes(),
         )

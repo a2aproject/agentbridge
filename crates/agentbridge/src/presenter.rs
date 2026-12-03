@@ -31,29 +31,29 @@ fn release_claims() -> Vec<String> {
 /// `SHADI_CREDENTIAL_DB` or `SHADI_CREDENTIAL_KEY` selects sqlcipher, as in
 /// `shadictl credential issue`: a vault opened differently would look like
 /// "no credential found".
-fn open_vault() -> Result<Box<dyn shadi_credential::CredentialVault>, String> {
+fn open_vault() -> Result<Box<dyn polis_credential::CredentialVault>, String> {
     let db = std::env::var_os("SHADI_CREDENTIAL_DB").map(std::path::PathBuf::from);
     let key = std::env::var("SHADI_CREDENTIAL_KEY").ok();
     let explicit = std::env::var("SHADI_CREDENTIAL_BACKEND").ok();
     let backend = choose_backend(
         explicit.as_deref(),
         db.is_some() || key.is_some(),
-        shadi_credential::default_backend,
+        polis_credential::default_backend,
     )?;
-    shadi_credential::default_vault(backend, db.as_deref(), key.as_deref())
+    polis_credential::default_vault(backend, db.as_deref(), key.as_deref())
         .map_err(|e| e.to_string())
 }
 
 fn choose_backend(
     explicit: Option<&str>,
     db_or_key_given: bool,
-    default: impl FnOnce() -> shadi_credential::VaultBackend,
-) -> Result<shadi_credential::VaultBackend, String> {
+    default: impl FnOnce() -> polis_credential::VaultBackend,
+) -> Result<polis_credential::VaultBackend, String> {
     match explicit {
         Some(name) => name
             .parse()
             .map_err(|e| format!("SHADI_CREDENTIAL_BACKEND: {e}")),
-        None if db_or_key_given => Ok(shadi_credential::VaultBackend::SqlCipher),
+        None if db_or_key_given => Ok(polis_credential::VaultBackend::SqlCipher),
         None => Ok(default()),
     }
 }
@@ -72,19 +72,19 @@ fn present(challenge: &str, agent_id: &str, peer_did: Option<&str>) -> Result<St
     // The audience check cannot run without knowing who we dialled.
     let peer_did =
         peer_did.ok_or("the peer's DID is unknown, so the challenge audience cannot be checked")?;
-    let challenge: shadi_credential::Challenge =
+    let challenge: polis_credential::Challenge =
         serde_json::from_str(challenge).map_err(|e| format!("malformed challenge: {e}"))?;
     let query =
-        shadi_credential::DcqlQuery::parse(&challenge.dcql_query).map_err(|e| e.to_string())?;
+        polis_credential::DcqlQuery::parse(&challenge.dcql_query).map_err(|e| e.to_string())?;
     let paths: Vec<[&str; 1]> = claims.iter().map(|c| [c.as_str()]).collect();
     let paths: Vec<&[&str]> = paths.iter().map(|p| p.as_slice()).collect();
-    let policy = shadi_credential::ReleasePolicy::new(&paths);
+    let policy = polis_credential::ReleasePolicy::new(&paths);
     let vault = open_vault()?;
-    let identity = shadi_identity::agent_identity_from_env(agent_id).map_err(|e| e.to_string())?;
+    let identity = polis_identity::agent_identity_from_env(agent_id).map_err(|e| e.to_string())?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    shadi_credential::answer_challenge(
+    polis_credential::answer_challenge(
         vault.as_ref(),
         &identity,
         &policy,
@@ -100,7 +100,7 @@ fn present(challenge: &str, agent_id: &str, peer_did: Option<&str>) -> Result<St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shadi_credential::VaultBackend;
+    use polis_credential::VaultBackend;
 
     fn with_claims<T>(value: Option<&str>, f: impl FnOnce() -> T) -> T {
         let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -203,13 +203,13 @@ mod tests {
 
     #[test]
     fn present_builds_a_real_presentation_the_listener_can_verify() {
-        use shadi_credential::testkit;
+        use polis_credential::testkit;
 
         let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
 
         let agent_id = "presenter-test-agent";
         let seed = "presenter-test-seed";
-        let identity = shadi_identity::AgentIdentity::derive(seed.as_bytes(), agent_id).unwrap();
+        let identity = polis_identity::AgentIdentity::derive(seed.as_bytes(), agent_id).unwrap();
 
         // The kit's own `exp` is in the past; `present` reads the real clock.
         let now = std::time::SystemTime::now()
@@ -223,19 +223,19 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("vault.db");
-        let vault = shadi_credential::default_vault(
-            shadi_credential::VaultBackend::SqlCipher,
+        let vault = polis_credential::default_vault(
+            polis_credential::VaultBackend::SqlCipher,
             Some(&db),
             Some("test-key"),
         )
         .unwrap();
-        shadi_credential::import(vault.as_ref(), &cred, now).unwrap();
+        polis_credential::import(vault.as_ref(), &cred, now).unwrap();
 
         let peer_did = "did:key:zPeer";
         let dcql_query = serde_json::json!({
             "credentials": [{
                 "id": "admission",
-                "format": shadi_credential::SD_JWT_FORMAT,
+                "format": polis_credential::SD_JWT_FORMAT,
                 "meta": {"vct_values": [claims["vct"].clone()]},
                 "claims": [{"path": ["groups"]}],
             }]
@@ -243,7 +243,7 @@ mod tests {
         .to_string();
         // `Challenge` is `#[non_exhaustive]`; a real listener mints one the
         // same way, through the store it stamps `aud` and the query from.
-        let nonces = shadi_credential::NonceStore::new(peer_did, dcql_query);
+        let nonces = polis_credential::NonceStore::new(peer_did, dcql_query);
         let challenge = nonces.issue("t1", "did:key:unused", now).unwrap();
         let challenge_json = serde_json::to_string(&challenge).unwrap();
 

@@ -4,14 +4,14 @@
 //! End-to-end crypto proof of DID admission: a DID-JWT minted by a member of the
 //! allow-list verifies; one minted by a non-member is rejected. Exercises SLIM's
 //! real auth runtime (`build_auth_provider` / `build_auth_verifier` → `get_token`
-//! / `verify`) from the configs `shadi_identity` produces.
+//! / `verify`) from the configs `polis_identity` produces.
 
 use std::time::Duration;
 
 use agentbridge_transport_slim::config::{
     did_provider_config, did_provider_config_with_ttl, did_verifier_config,
 };
-use shadi_identity::{jwks_from_dids, AgentIdentity};
+use polis_identity::{jwks_from_dids, AgentIdentity};
 
 use slim_auth::traits::{TokenProvider, Verifier};
 use slim_config::auth::identity::{

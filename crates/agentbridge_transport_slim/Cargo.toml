@@ -12,13 +12,15 @@ name = "agentbridge_transport_slim"
 [features]
 default = []
 slim = []
+# The keychain stubs the coverage run needs now live in polis_secrets.
+coverage = ["polis_secrets/coverage"]
 
 [dependencies]
 serde_json = "1.0"
 base64 = "0.23"
 zeroize = "1.8"
-agent_secrets = { package = "agntcy-shadi-agent-secrets", version = "0.5.0", path = "../agent_secrets" }
-shadi_identity = { package = "agntcy-shadi-identity", version = "0.5.0", path = "../shadi_identity" }
+polis_secrets = { package = "agntcy-polis-secrets", version = "0.5.0" }
+polis_identity = { package = "agntcy-polis-identity", version = "0.5.0" }
 slim_bindings = { package = "agntcy-slim-bindings", version = "3.5.1" }
 # SLIM's token/verifier traits, implemented here for the DID identity.
 slim_auth = { package = "agntcy-slim-auth", version = "0.19.0" }

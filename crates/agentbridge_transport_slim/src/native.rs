@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent_secrets::{SecretError, SecretResult};
+use polis_secrets::{SecretError, SecretResult};
 use slim_bindings::{
     App, MlsSettings, Name, Service, Session, SessionConfig, SessionType, SlimError,
 };
@@ -268,7 +268,7 @@ fn resolve_shared_secret() -> Result<String, String> {
 
     let key_name = std::env::var("SHADI_SLIM_SHARED_SECRET_KEY")
         .unwrap_or_else(|_| DEFAULT_SHARED_SECRET_KEY.to_string());
-    let store = agent_secrets::default_store();
+    let store = polis_secrets::default_store();
     let secret = store.get(&key_name).map_err(|err| {
         format!(
             "failed to read SLIM shared secret from {}: {}",

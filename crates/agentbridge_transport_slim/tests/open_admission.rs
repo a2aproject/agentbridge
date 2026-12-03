@@ -28,7 +28,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use serde_json::{json, Value};
-use shadi_identity::{
+use polis_identity::{
     AgentIdentity, DidKeyVerifier, DID_JWT_AUDIENCE,
 };
 use agentbridge_transport_slim::auth::{build_did_auth_for_peer, create_app, SlimAuth};

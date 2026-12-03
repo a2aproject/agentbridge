@@ -620,7 +620,7 @@ pub(crate) fn resolve_slim_auth(agent_id: &str) -> Result<agentbridge_transport_
 /// `did:key` (derived from `SLIM_HUMAN_SEED` or from `SHADI_AGENT_KEY`) plus the human DID it belongs to (`SLIM_HUMAN_DID`, optional). Returns
 /// `None` under shared-secret auth, so callers keep their legacy output.
 fn did_identity_for_display(agent_id: &str) -> Option<(String, Option<String>)> {
-    let agent = shadi_identity::agent_identity_from_env(agent_id).ok()?;
+    let agent = polis_identity::agent_identity_from_env(agent_id).ok()?;
     let human = std::env::var("SLIM_HUMAN_DID")
         .ok()
         .filter(|value| !value.trim().is_empty());
@@ -876,7 +876,7 @@ mod tests {
         );
 
         let (did, _) = did_identity_for_display("avatar").expect("did identity");
-        let expected = shadi_identity::AgentIdentity::from_signing_key_slice(&key).unwrap();
+        let expected = polis_identity::AgentIdentity::from_signing_key_slice(&key).unwrap();
         assert_eq!(did, expected.did());
     }
 
@@ -1240,7 +1240,7 @@ mod tests {
     fn given_missing_keyring_when_loading_shared_secret_then_error_names_the_store() {
         let _guard = lock_env();
         let key_name = format!("secops/test-shared-secret-no-keyring-{}", std::process::id());
-        crate::commands::slim::test_store_fail_get(&key_name, || agent_secrets::SecretError::StoreNotFound);
+        crate::commands::slim::test_store_fail_get(&key_name, || polis_secrets::SecretError::StoreNotFound);
 
         let _secret = ScopedEnvVar::unset("SLIM_SHARED_SECRET");
         let _key_name = ScopedEnvVar::set("SHADI_SLIM_SHARED_SECRET_KEY", &key_name);

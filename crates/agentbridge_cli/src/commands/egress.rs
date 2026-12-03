@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use a2a::Message;
-use agent_secrets::{AgentVerifier, SecretResult, SessionContext};
+use polis_secrets::{AgentVerifier, SecretResult, SessionContext};
 use agentbridge_mas::experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
 
 /// Allows every message: the policy until #367 and #368 add rules.

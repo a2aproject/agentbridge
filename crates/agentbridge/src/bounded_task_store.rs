@@ -54,7 +54,7 @@ use a2a_server::pagination::resolve_page_size;
 use a2a_server::task_store::{StoredTask, TaskVersion};
 use a2a_server::TaskStore;
 use async_trait::async_trait;
-use shadi_credential::nonce::{MAX_NONCES_PER_DID, MAX_RETRY_AFTER_SECS, NONCE_TTL_SECS};
+use polis_credential::nonce::{MAX_NONCES_PER_DID, MAX_RETRY_AFTER_SECS, NONCE_TTL_SECS};
 
 /// The capacity a listener uses, so that its memory stays bounded when any
 /// caller can create tasks. Finished tasks are evicted first, then parked

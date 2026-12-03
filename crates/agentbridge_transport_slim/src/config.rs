@@ -14,7 +14,7 @@ use slim_bindings::{
     JwtKeyConfig, JwtKeyData, JwtKeyFormat, JwtKeyType,
 };
 
-pub use shadi_identity::config::DEFAULT_TOKEN_TTL;
+pub use polis_identity::config::DEFAULT_TOKEN_TTL;
 
 /// Identity provider config: prove this agent's DID by signing a DID-JWT
 /// (`sub = did`) with its Ed25519 private key (PKCS#8 PEM). `audience` scopes the
@@ -85,7 +85,7 @@ pub fn did_verifier_config(member_jwks: &str, audience: Option<&str>) -> Identit
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shadi_identity::{jwks_from_dids, AgentIdentity};
+    use polis_identity::{jwks_from_dids, AgentIdentity};
 
     #[test]
     fn provider_config_sets_did_subject_and_channel_audience() {

@@ -11,7 +11,7 @@ use a2a_pb::proto::a2a_service_server::A2aServiceServer;
 use a2a_server::{
     AgentExecutor, DefaultRequestHandler, RequestHandler, ServiceParams as A2AServiceParams,
 };
-use agent_secrets::{AgentVerifier, RequestContext, SessionContext};
+use polis_secrets::{AgentVerifier, RequestContext, SessionContext};
 use agentbridge_transport_slim::client_access::ClientAccess;
 use agentbridge::{
     adapters::{
@@ -521,7 +521,7 @@ fn start_listeners(
 /// one: `Some(did)` iff DID auth is actually configured in the environment,
 /// `None` otherwise (the card is then published without an `authors` entry).
 fn best_effort_did(agent_id: &str) -> Option<String> {
-    shadi_identity::agent_identity_from_env(agent_id)
+    polis_identity::agent_identity_from_env(agent_id)
         .ok()
         .map(|i| i.did())
 }
@@ -573,13 +573,13 @@ struct AgentBridgeExecutor {
     gate: Option<Arc<CredentialGate>>,
     /// Bind each admitted message to the verified peer of its SLIM session.
     session_bound: bool,
-    replay: Arc<shadi_identity::ReplayCache>,
+    replay: Arc<polis_identity::ReplayCache>,
 }
 
 /// What a credential-gated listener needs, built once at startup.
 struct CredentialGate {
-    policy: shadi_credential::AdmissionPolicy,
-    nonces: shadi_credential::NonceStore,
+    policy: polis_credential::AdmissionPolicy,
+    nonces: polis_credential::NonceStore,
 }
 
 impl CredentialGate {
@@ -589,12 +589,12 @@ impl CredentialGate {
         if listener_did.is_empty() {
             return Err("--admission-policy needs this listener to have an agent DID".to_string());
         }
-        let policy = shadi_credential::AdmissionPolicy::from_file(path)
+        let policy = polis_credential::AdmissionPolicy::from_file(path)
             .map_err(|e| format!("admission policy: {e}"))?;
         let query = policy
             .challenge_query()
             .map_err(|e| format!("admission policy: {e}"))?;
-        let nonces = shadi_credential::NonceStore::new(listener_did, query);
+        let nonces = polis_credential::NonceStore::new(listener_did, query);
         Ok(Self { policy, nonces })
     }
 }
@@ -1255,7 +1255,7 @@ impl AgentBridgeRequestHandler {
         egress: Arc<dyn AgentVerifier>,
         gate: Option<Arc<CredentialGate>>,
         session_bound: bool,
-        replay: Arc<shadi_identity::ReplayCache>,
+        replay: Arc<polis_identity::ReplayCache>,
     ) -> Self {
         let agent_did = agent_did.filter(|did| !did.is_empty()).map(str::to_string);
         Self {
@@ -1828,7 +1828,7 @@ fn open_listener_app(
         agentbridge_transport_slim::auth::SlimAdmission::Closed => {
             agentbridge_transport_slim::auth::require_did_auth_from_env(agent_id)
         }
-        agentbridge_transport_slim::auth::SlimAdmission::Open => shadi_identity::agent_identity_from_env(agent_id)
+        agentbridge_transport_slim::auth::SlimAdmission::Open => polis_identity::agent_identity_from_env(agent_id)
             .and_then(|agent| agentbridge_transport_slim::auth::SlimAuth::did_open(&agent)),
     }
     .map_err(|e| format!("SLIM auth error: {e}"))?;
@@ -2006,7 +2006,7 @@ fn conversation_key(sender_did: Option<&str>, context_id: &str) -> String {
 fn admit_message(
     message: &Message,
     self_did: Option<&str>,
-    replay: &shadi_identity::ReplayCache,
+    replay: &polis_identity::ReplayCache,
     gate: Option<&CredentialGate>,
     task_id: &str,
     session_peer: &SessionPeer,
@@ -2027,14 +2027,14 @@ fn admit_message(
 fn admit_message_for(
     message: &Message,
     self_did: Option<&str>,
-    replay: &shadi_identity::ReplayCache,
+    replay: &polis_identity::ReplayCache,
     gate: Option<&CredentialGate>,
     task_id: &str,
     session_peer: &SessionPeer,
     allowed_humans: &[String],
 ) -> MessageAdmission {
     let text = extract_text(message);
-    if text == "(no text parts)" || !shadi_identity::looks_like_did_proof(text.as_bytes()) {
+    if text == "(no text parts)" || !polis_identity::looks_like_did_proof(text.as_bytes()) {
         return MessageAdmission::AuthRequired {
             reason: "DID proof required on the message".to_string(),
             challenge: None,
@@ -2042,9 +2042,9 @@ fn admit_message_for(
             owner: None,
         };
     }
-    let verified = match shadi_identity::unwrap_signed_message(text.as_bytes()) {
+    let verified = match polis_identity::unwrap_signed_message(text.as_bytes()) {
         Ok(verified) => verified,
-        Err(shadi_identity::IdentityError::Proof(msg)) if msg.contains("forged DID") => {
+        Err(polis_identity::IdentityError::Proof(msg)) if msg.contains("forged DID") => {
             return MessageAdmission::Forged { reason: msg };
         }
         Err(_) => {
@@ -2063,7 +2063,7 @@ fn admit_message_for(
     }
     // Checks freshness, audience, and an already-spent jti, but spends no slot
     // yet: that waits until the message is admitted below.
-    let opened = match shadi_identity::Sealed::open_deferred(
+    let opened = match polis_identity::Sealed::open_deferred(
         &verified.payload,
         self_did,
         &verified.did,
@@ -2106,7 +2106,7 @@ fn admit_credential(
     task_id: &str,
 ) -> MessageAdmission {
     let forged = |reason: String| MessageAdmission::Forged { reason };
-    let (token, rest) = match shadi_identity::split_vp(payload.as_bytes()) {
+    let (token, rest) = match polis_identity::split_vp(payload.as_bytes()) {
         Ok(split) => split,
         Err(err) => return forged(format!("credential layer is malformed: {err}")),
     };
@@ -2124,17 +2124,17 @@ fn admit_credential(
         return challenge_for(gate, task_id, &did, now);
     };
     let verified =
-        match shadi_credential::verify(token, &did, task_id, &gate.nonces, gate.policy.jwks(), now)
+        match polis_credential::verify(token, &did, task_id, &gate.nonces, gate.policy.jwks(), now)
         {
             Ok(verified) => verified,
             // A stale or spent nonce is the holder's to retry, not a forgery.
-            Err(shadi_credential::CredentialError::NonceNotConsumable(_)) => {
+            Err(polis_credential::CredentialError::NonceNotConsumable(_)) => {
                 return challenge_for(gate, task_id, &did, now);
             }
             Err(err) => return forged(err.to_string()),
         };
     match gate.policy.evaluate(&verified) {
-        shadi_credential::Decision::Admit => {
+        polis_credential::Decision::Admit => {
             tracing::info!(
                 agent_did = %did,
                 issuer = %verified.issuer,
@@ -2146,7 +2146,7 @@ fn admit_credential(
                 payload,
             }
         }
-        shadi_credential::Decision::Deny(why) => forged(why),
+        polis_credential::Decision::Deny(why) => forged(why),
         _ => forged("credential not admitted".to_string()),
     }
 }
@@ -2158,7 +2158,7 @@ fn challenge_for(gate: &CredentialGate, task_id: &str, did: &str, now: i64) -> M
     let forged = |reason: String| MessageAdmission::Forged { reason };
     let challenge = match gate.nonces.issue(task_id, did, now) {
         Ok(challenge) => challenge,
-        Err(err @ shadi_credential::CredentialError::ChallengeCapacity { retry_after_secs }) => {
+        Err(err @ polis_credential::CredentialError::ChallengeCapacity { retry_after_secs }) => {
             return MessageAdmission::AuthRequired {
                 reason: format!("listener busy: {err}"),
                 challenge: None,
@@ -2190,7 +2190,7 @@ fn admit_binding(
     allowed_humans: &[String],
     now: u64,
 ) -> MessageAdmission {
-    if !shadi_identity::looks_like_binding(payload) {
+    if !polis_identity::looks_like_binding(payload) {
         if allowed_humans.is_empty() {
             return MessageAdmission::Proven {
                 did,
@@ -2206,7 +2206,7 @@ fn admit_binding(
         };
     }
 
-    let (certificate, rest) = match shadi_identity::split_binding(payload) {
+    let (certificate, rest) = match polis_identity::split_binding(payload) {
         Ok(split) => split,
         Err(err) => {
             return MessageAdmission::AuthRequired {
@@ -2217,7 +2217,7 @@ fn admit_binding(
             };
         }
     };
-    let binding = match shadi_identity::verify_binding(certificate, now) {
+    let binding = match polis_identity::verify_binding(certificate, now) {
         Ok(binding) => binding,
         Err(err) => {
             return MessageAdmission::Forged {
@@ -2258,8 +2258,8 @@ fn now_unix() -> u64 {
 }
 
 /// A fresh replay cache for one listener's lifetime.
-fn default_replay_cache() -> Arc<shadi_identity::ReplayCache> {
-    Arc::new(shadi_identity::ReplayCache::new(1024, 256))
+fn default_replay_cache() -> Arc<polis_identity::ReplayCache> {
+    Arc::new(polis_identity::ReplayCache::new(1024, 256))
 }
 
 fn extract_text(message: &Message) -> String {
@@ -2455,7 +2455,7 @@ fn run_unicast_listener(
         format!("invalid --a2a-listen '{listen}' (expected host:port): {e}")
     })?;
 
-    let did = shadi_identity::agent_identity_from_env(agent_id)
+    let did = polis_identity::agent_identity_from_env(agent_id)
         .map_err(|e| format!("A2A {} auth error: {e}", a2a_binding.as_protocol_binding()))?
         .did();
     check_own_did(
@@ -3075,10 +3075,10 @@ test push ... FAILED
     /// observed the envelope. It's now `aud` inside the sealed, signed body.
     #[test]
     fn a_sealed_message_for_a_different_agent_is_refused() {
-        let sender = shadi_identity::AgentIdentity::generate().unwrap();
+        let sender = polis_identity::AgentIdentity::generate().unwrap();
         let replay = default_replay_cache();
         let envelope =
-            shadi_identity::seal_and_sign(&sender, Some("did:key:zOther"), b"task", None).unwrap();
+            polis_identity::seal_and_sign(&sender, Some("did:key:zOther"), b"task", None).unwrap();
         let text = String::from_utf8(envelope).unwrap();
 
         match admit_message(
@@ -3170,7 +3170,7 @@ test push ... FAILED
         assert_eq!(target.slim_name, "agntcy/shadi/copilot-a2a");
 
         // With no lease, a NEXT to a DID goes to that DID's name.
-        let did = shadi_identity::AgentIdentity::generate().unwrap().did();
+        let did = polis_identity::AgentIdentity::generate().unwrap().did();
         let unleased =
             resolve_handoff_target(&did, Some("127.0.0.1:9"), &registry).expect("fallback");
         assert_eq!(
@@ -3434,27 +3434,27 @@ test push ... FAILED
     }
 
     fn bound_envelope(
-        human: &shadi_identity::AgentIdentity,
-        agent: &shadi_identity::AgentIdentity,
+        human: &polis_identity::AgentIdentity,
+        agent: &polis_identity::AgentIdentity,
         name: &str,
         not_after: u64,
         payload: &[u8],
     ) -> Vec<u8> {
-        let mut inner = shadi_identity::issue_binding(human, &agent.did(), name, not_after)
+        let mut inner = polis_identity::issue_binding(human, &agent.did(), name, not_after)
             .expect("issue binding");
         inner.push(b'\n');
         inner.extend_from_slice(payload);
-        shadi_identity::wrap_signed_message(agent, &inner).expect("wrap")
+        polis_identity::wrap_signed_message(agent, &inner).expect("wrap")
     }
 
     const BIND_NOW: u64 = 1_700_000_000;
 
     #[test]
     fn a_bound_agent_is_admitted_and_reports_its_human() {
-        let human = shadi_identity::AgentIdentity::generate().unwrap();
-        let agent = shadi_identity::AgentIdentity::generate().unwrap();
+        let human = polis_identity::AgentIdentity::generate().unwrap();
+        let agent = polis_identity::AgentIdentity::generate().unwrap();
         let envelope = bound_envelope(&human, &agent, "claude-code", BIND_NOW + 60, b"real prompt");
-        let verified = shadi_identity::unwrap_signed_message(&envelope).unwrap();
+        let verified = polis_identity::unwrap_signed_message(&envelope).unwrap();
 
         match admit_binding(verified.did, &verified.payload, &[human.did()], BIND_NOW) {
             MessageAdmission::Proven {
@@ -3472,18 +3472,18 @@ test push ... FAILED
 
     #[test]
     fn a_binding_for_a_different_agent_is_rejected() {
-        let human = shadi_identity::AgentIdentity::generate().unwrap();
-        let agent = shadi_identity::AgentIdentity::generate().unwrap();
-        let other = shadi_identity::AgentIdentity::generate().unwrap();
+        let human = polis_identity::AgentIdentity::generate().unwrap();
+        let agent = polis_identity::AgentIdentity::generate().unwrap();
+        let other = polis_identity::AgentIdentity::generate().unwrap();
 
         // A real certificate for `other`, replayed by `agent` inside its own
         // signed payload.
         let mut inner =
-            shadi_identity::issue_binding(&human, &other.did(), "copilot", BIND_NOW + 60).unwrap();
+            polis_identity::issue_binding(&human, &other.did(), "copilot", BIND_NOW + 60).unwrap();
         inner.push(b'\n');
         inner.extend_from_slice(b"prompt");
-        let envelope = shadi_identity::wrap_signed_message(&agent, &inner).unwrap();
-        let verified = shadi_identity::unwrap_signed_message(&envelope).unwrap();
+        let envelope = polis_identity::wrap_signed_message(&agent, &inner).unwrap();
+        let verified = polis_identity::unwrap_signed_message(&envelope).unwrap();
 
         match admit_binding(verified.did, &verified.payload, &[human.did()], BIND_NOW) {
             MessageAdmission::Forged { reason } => {
@@ -3498,11 +3498,11 @@ test push ... FAILED
 
     #[test]
     fn a_binding_from_an_unlisted_human_is_rejected() {
-        let stranger = shadi_identity::AgentIdentity::generate().unwrap();
-        let admitted = shadi_identity::AgentIdentity::generate().unwrap();
-        let agent = shadi_identity::AgentIdentity::generate().unwrap();
+        let stranger = polis_identity::AgentIdentity::generate().unwrap();
+        let admitted = polis_identity::AgentIdentity::generate().unwrap();
+        let agent = polis_identity::AgentIdentity::generate().unwrap();
         let envelope = bound_envelope(&stranger, &agent, "claude-code", BIND_NOW + 60, b"p");
-        let verified = shadi_identity::unwrap_signed_message(&envelope).unwrap();
+        let verified = polis_identity::unwrap_signed_message(&envelope).unwrap();
 
         match admit_binding(verified.did, &verified.payload, &[admitted.did()], BIND_NOW) {
             MessageAdmission::Forged { reason } => {
@@ -3517,10 +3517,10 @@ test push ... FAILED
 
     #[test]
     fn an_expired_binding_is_rejected() {
-        let human = shadi_identity::AgentIdentity::generate().unwrap();
-        let agent = shadi_identity::AgentIdentity::generate().unwrap();
+        let human = polis_identity::AgentIdentity::generate().unwrap();
+        let agent = polis_identity::AgentIdentity::generate().unwrap();
         let envelope = bound_envelope(&human, &agent, "claude-code", BIND_NOW - 1, b"p");
-        let verified = shadi_identity::unwrap_signed_message(&envelope).unwrap();
+        let verified = polis_identity::unwrap_signed_message(&envelope).unwrap();
 
         match admit_binding(verified.did, &verified.payload, &[human.did()], BIND_NOW) {
             MessageAdmission::Forged { reason } => {
@@ -3535,10 +3535,10 @@ test push ... FAILED
 
     #[test]
     fn an_unbound_agent_is_admitted_only_while_no_human_is_listed() {
-        let agent = shadi_identity::AgentIdentity::generate().unwrap();
-        let human = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::wrap_signed_message(&agent, b"bare prompt").unwrap();
-        let verified = shadi_identity::unwrap_signed_message(&envelope).unwrap();
+        let agent = polis_identity::AgentIdentity::generate().unwrap();
+        let human = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::wrap_signed_message(&agent, b"bare prompt").unwrap();
+        let verified = polis_identity::unwrap_signed_message(&envelope).unwrap();
 
         // No allow-list: today's behaviour, so this stays additive.
         match admit_binding(verified.did.clone(), &verified.payload, &[], BIND_NOW) {
@@ -3910,9 +3910,9 @@ test push ... FAILED
 
     #[tokio::test]
     async fn a_forged_did_is_rejected_as_a_stored_task() {
-        let honest = shadi_identity::AgentIdentity::generate().unwrap();
-        let impostor = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
+        let honest = polis_identity::AgentIdentity::generate().unwrap();
+        let impostor = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
         let sig_line = {
             let text = String::from_utf8(envelope).unwrap();
             text.lines().nth(2).unwrap().to_string()
@@ -4047,11 +4047,11 @@ test push ... FAILED
         let adapter = Arc::new(ConversationAdapter::new());
         let handler = adapter.handler();
         let (alice, mallory) = (
-            shadi_identity::AgentIdentity::generate().unwrap(),
-            shadi_identity::AgentIdentity::generate().unwrap(),
+            polis_identity::AgentIdentity::generate().unwrap(),
+            polis_identity::AgentIdentity::generate().unwrap(),
         );
         for sender in [&alice, &mallory, &alice] {
-            let envelope = shadi_identity::seal_and_sign(sender, None, b"task", None).unwrap();
+            let envelope = polis_identity::seal_and_sign(sender, None, b"task", None).unwrap();
             let mut request = sample_request(String::from_utf8(envelope).unwrap());
             request.message.context_id = Some("shared-context".to_string());
             handler
@@ -4069,24 +4069,24 @@ test push ... FAILED
     /// Reads the reply text and keeps the last request it was shown.
     struct EgressPolicy {
         allow: bool,
-        seen: std::sync::Mutex<Option<agent_secrets::RequestContext>>,
+        seen: std::sync::Mutex<Option<polis_secrets::RequestContext>>,
     }
 
     impl AgentVerifier for EgressPolicy {
-        fn verify(&self, _session: &SessionContext) -> agent_secrets::SecretResult<()> {
+        fn verify(&self, _session: &SessionContext) -> polis_secrets::SecretResult<()> {
             Ok(())
         }
 
         fn verify_request(
             &self,
             _session: &SessionContext,
-            request: &agent_secrets::RequestContext,
-        ) -> agent_secrets::SecretResult<()> {
+            request: &polis_secrets::RequestContext,
+        ) -> polis_secrets::SecretResult<()> {
             *self.seen.lock().unwrap() = Some(request.clone());
             if self.allow {
                 Ok(())
             } else {
-                Err(agent_secrets::SecretError::NotAuthorized)
+                Err(polis_secrets::SecretError::NotAuthorized)
             }
         }
 
@@ -4104,8 +4104,8 @@ test push ... FAILED
 
     /// Run one signed task through a listener whose replies pass `policy`.
     async fn reply_through(policy: Arc<dyn AgentVerifier>) -> (Task, String) {
-        let sender = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&sender, None, b"hello", None).unwrap();
+        let sender = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&sender, None, b"hello", None).unwrap();
         let handler = AgentBridgeRequestHandler::new(
             Arc::new(ReplyAdapter(agentbridge_mas::AgentId("claude-code".to_string()))),
             "claude-code",
@@ -4369,18 +4369,18 @@ test push ... FAILED
             "shadi.a2a.receive a2a.outcome=auth_required",
         ]);
 
-        let honest = shadi_identity::AgentIdentity::generate().unwrap();
-        let impostor = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
+        let honest = polis_identity::AgentIdentity::generate().unwrap();
+        let impostor = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
         let envelope = String::from_utf8(envelope).unwrap();
         let signature = envelope.lines().nth(2).unwrap();
         let forged = format!("SHADI-DID-PROOF/1\n{}\n{signature}\ntask", impostor.did());
         let _ = handler.send_message(&params, sample_request(forged)).await;
         trace.assert_has(&["shadi.a2a.receive: refused a task that failed admission"]);
 
-        let sender = shadi_identity::AgentIdentity::generate().unwrap();
+        let sender = polis_identity::AgentIdentity::generate().unwrap();
         let misaddressed =
-            shadi_identity::seal_and_sign(&sender, Some("did:key:zSomeoneElse"), b"task", None)
+            polis_identity::seal_and_sign(&sender, Some("did:key:zSomeoneElse"), b"task", None)
                 .unwrap();
         let _ = handler
             .send_message(
@@ -4403,15 +4403,15 @@ test push ... FAILED
         let handler = silent_handler_with_did(Some("did:key:zMine"));
         let params = A2AServiceParams::default();
 
-        let honest = shadi_identity::AgentIdentity::generate().unwrap();
-        let impostor = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
+        let honest = polis_identity::AgentIdentity::generate().unwrap();
+        let impostor = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
         let envelope = String::from_utf8(envelope).unwrap();
         let signature = envelope.lines().nth(2).unwrap();
         let forged = format!("SHADI-DID-PROOF/1\n{}\n{signature}\ntask", impostor.did());
-        let sender = shadi_identity::AgentIdentity::generate().unwrap();
+        let sender = polis_identity::AgentIdentity::generate().unwrap();
         let misaddressed_envelope =
-            shadi_identity::seal_and_sign(&sender, Some("did:key:zSomeoneElse"), b"task", None)
+            polis_identity::seal_and_sign(&sender, Some("did:key:zSomeoneElse"), b"task", None)
                 .unwrap();
         let misaddressed = sample_request(String::from_utf8(misaddressed_envelope).unwrap());
 
@@ -4502,8 +4502,8 @@ test push ... FAILED
         let sender = tracing::info_span!("sender").context();
         let sender = sender.span().span_context().clone();
         let adapter = Arc::new(ConversationAdapter::new());
-        let alice = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&alice, None, b"task", None).unwrap();
+        let alice = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&alice, None, b"task", None).unwrap();
         let mut request = sample_request(String::from_utf8(envelope).unwrap());
         request.message.metadata = Some(std::collections::HashMap::from([(
             "traceparent".to_string(),
@@ -4621,9 +4621,9 @@ test push ... FAILED
 
     #[test]
     fn admit_forged_did_is_rejected() {
-        let honest = shadi_identity::AgentIdentity::generate().unwrap();
-        let impostor = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
+        let honest = polis_identity::AgentIdentity::generate().unwrap();
+        let impostor = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
         // Claim the impostor's DID while keeping the honest signature.
         let sig_line = {
             let text = String::from_utf8(envelope.clone()).unwrap();
@@ -4656,8 +4656,8 @@ test push ... FAILED
 
     #[test]
     fn admit_honest_proof_unwraps_payload() {
-        let id = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&id, None, b"real prompt", None).unwrap();
+        let id = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&id, None, b"real prompt", None).unwrap();
         let text = String::from_utf8(envelope).unwrap();
         let replay = default_replay_cache();
         match admit_message(
@@ -4697,14 +4697,14 @@ test push ... FAILED
     }
 
     fn signed(payload: &[u8]) -> (String, String) {
-        let id = shadi_identity::AgentIdentity::generate().unwrap();
-        let envelope = shadi_identity::seal_and_sign(&id, None, payload, None).unwrap();
+        let id = polis_identity::AgentIdentity::generate().unwrap();
+        let envelope = polis_identity::seal_and_sign(&id, None, payload, None).unwrap();
         (id.did().to_string(), String::from_utf8(envelope).unwrap())
     }
 
     #[test]
     fn without_a_gate_the_vp_layer_is_stripped_not_prompted() {
-        let layered = shadi_identity::wrap_vp("tok~en", b"real prompt").unwrap();
+        let layered = polis_identity::wrap_vp("tok~en", b"real prompt").unwrap();
         let (did, text) = signed(&layered);
         let replay = default_replay_cache();
         match admit_message(
@@ -4765,7 +4765,7 @@ test push ... FAILED
                 ..
             } => {
                 assert!(reason.contains("credential required"), "{reason}");
-                let challenge: shadi_credential::Challenge = serde_json::from_str(&json).unwrap();
+                let challenge: polis_credential::Challenge = serde_json::from_str(&json).unwrap();
                 assert_eq!(challenge.aud, LISTENER_DID);
                 assert_eq!(challenge.task_id, "task-7");
             }
@@ -4783,9 +4783,9 @@ test push ... FAILED
     fn answered_challenge_with(
         edit: impl FnOnce(String) -> String,
     ) -> (tempfile::TempDir, CredentialGate, String, String) {
-        use shadi_credential::testkit;
+        use polis_credential::testkit;
 
-        let agent = shadi_identity::AgentIdentity::generate().unwrap();
+        let agent = polis_identity::AgentIdentity::generate().unwrap();
         // The kit's own `exp` is in the past; the listener reads the real clock.
         let now = i64::try_from(now_unix()).unwrap();
         let discs = [testkit::disclosure("groups", "platform-admins")];
@@ -4821,10 +4821,10 @@ test push ... FAILED
         let gate = CredentialGate::load(&policy, LISTENER_DID).unwrap();
 
         let vault =
-            shadi_credential::SqlCipherVault::open(&dir.path().join("vault.db"), "k").unwrap();
-        shadi_credential::import(&vault, &cred, now).unwrap();
+            polis_credential::SqlCipherVault::open(&dir.path().join("vault.db"), "k").unwrap();
+        polis_credential::import(&vault, &cred, now).unwrap();
 
-        let task = shadi_identity::seal_and_sign(&agent, None, b"real prompt", None).unwrap();
+        let task = polis_identity::seal_and_sign(&agent, None, b"real prompt", None).unwrap();
         let msg = sample_request(String::from_utf8(task).unwrap()).message;
         let MessageAdmission::AuthRequired {
             challenge: Some(json),
@@ -4840,11 +4840,11 @@ test push ... FAILED
         else {
             panic!("an unpresented message must be challenged");
         };
-        let challenge: shadi_credential::Challenge = serde_json::from_str(&json).unwrap();
+        let challenge: polis_credential::Challenge = serde_json::from_str(&json).unwrap();
 
-        let policy = shadi_credential::ReleasePolicy::new(&[&["groups"]]);
-        let query = shadi_credential::DcqlQuery::parse(&challenge.dcql_query).unwrap();
-        let token = shadi_credential::answer_challenge(
+        let policy = polis_credential::ReleasePolicy::new(&[&["groups"]]);
+        let query = polis_credential::DcqlQuery::parse(&challenge.dcql_query).unwrap();
+        let token = polis_credential::answer_challenge(
             &vault,
             &agent,
             &policy,
@@ -4856,8 +4856,8 @@ test push ... FAILED
         )
         .unwrap();
 
-        let framed = shadi_identity::wrap_vp(&edit(token), b"real prompt").unwrap();
-        let envelope = shadi_identity::seal_and_sign(&agent, None, &framed, None).unwrap();
+        let framed = polis_identity::wrap_vp(&edit(token), b"real prompt").unwrap();
+        let envelope = polis_identity::seal_and_sign(&agent, None, &framed, None).unwrap();
         (
             dir,
             gate,
@@ -4893,7 +4893,7 @@ test push ... FAILED
     }
 
     /// The challenge an `AuthRequired` carries, parsed.
-    fn challenge_of(admission: MessageAdmission) -> shadi_credential::Challenge {
+    fn challenge_of(admission: MessageAdmission) -> polis_credential::Challenge {
         match admission {
             MessageAdmission::AuthRequired {
                 challenge: Some(json),
@@ -5097,8 +5097,8 @@ test push ... FAILED
     }
 
     /// Fills `gate`'s nonce store at `now`, one challenge each for other peers.
-    fn fill_nonces(gate: &CredentialGate, now: i64) -> Vec<shadi_credential::Challenge> {
-        (0..shadi_credential::nonce::MAX_NONCES)
+    fn fill_nonces(gate: &CredentialGate, now: i64) -> Vec<polis_credential::Challenge> {
+        (0..polis_credential::nonce::MAX_NONCES)
             .map(|i| {
                 let did = format!("did:key:zPeer{i}");
                 gate.nonces.issue("other", &did, now).unwrap()
@@ -5122,7 +5122,7 @@ test push ... FAILED
             }
             _ => panic!("expected a retry-after park"),
         }
-        let expired = shadi_credential::nonce::NONCE_TTL_SECS + 1;
+        let expired = polis_credential::nonce::NONCE_TTL_SECS + 1;
         let fresh = challenge_of(challenge_for(&gate, "task-9", "did:key:zNew", expired));
         assert_eq!(fresh.task_id, "task-9");
     }
@@ -5159,7 +5159,7 @@ test push ... FAILED
     /// `admit_message` for `text` against `replay`, with `humans` as the allow-list.
     fn admit_text(
         text: &str,
-        replay: &shadi_identity::ReplayCache,
+        replay: &polis_identity::ReplayCache,
         gate: Option<&CredentialGate>,
         peer: &SessionPeer,
         humans: &[String],
@@ -5177,23 +5177,23 @@ test push ... FAILED
 
     /// A sealed envelope `agent` signed carrying a binding from `human`.
     fn sealed_bound_envelope(
-        human: &shadi_identity::AgentIdentity,
-        agent: &shadi_identity::AgentIdentity,
+        human: &polis_identity::AgentIdentity,
+        agent: &polis_identity::AgentIdentity,
         payload: &[u8],
     ) -> String {
         let mut inner =
-            shadi_identity::issue_binding(human, &agent.did(), "agent", now_unix() + 300)
+            polis_identity::issue_binding(human, &agent.did(), "agent", now_unix() + 300)
                 .expect("issue binding");
         inner.push(b'\n');
         inner.extend_from_slice(payload);
-        let envelope = shadi_identity::seal_and_sign(agent, None, &inner, None).unwrap();
+        let envelope = polis_identity::seal_and_sign(agent, None, &inner, None).unwrap();
         String::from_utf8(envelope).unwrap()
     }
 
     #[test]
     fn a_flood_of_untrusted_senders_does_not_fill_the_replay_cache() {
-        let replay = shadi_identity::ReplayCache::new(4, 4);
-        let human = shadi_identity::AgentIdentity::generate().unwrap();
+        let replay = polis_identity::ReplayCache::new(4, 4);
+        let human = polis_identity::AgentIdentity::generate().unwrap();
         let humans = [human.did()];
         // Far more fresh did:key senders than the cache can hold, none bound to
         // a listed human: each is asked for a binding and spends nothing.
@@ -5207,15 +5207,15 @@ test push ... FAILED
             }
         }
         // Nor does a sender bound to a human the listener does not admit.
-        let stranger = shadi_identity::AgentIdentity::generate().unwrap();
-        let agent = shadi_identity::AgentIdentity::generate().unwrap();
+        let stranger = polis_identity::AgentIdentity::generate().unwrap();
+        let agent = polis_identity::AgentIdentity::generate().unwrap();
         let text = sealed_bound_envelope(&stranger, &agent, b"flood");
         assert!(matches!(
             admit_text(&text, &replay, None, &SessionPeer::NotBound, &humans),
             MessageAdmission::Forged { .. }
         ));
 
-        let trusted = shadi_identity::AgentIdentity::generate().unwrap();
+        let trusted = polis_identity::AgentIdentity::generate().unwrap();
         let text = sealed_bound_envelope(&human, &trusted, b"real prompt");
         match admit_text(&text, &replay, None, &SessionPeer::NotBound, &humans) {
             MessageAdmission::Proven {
@@ -5235,7 +5235,7 @@ test push ... FAILED
     fn a_challenged_message_spends_no_replay_slot() {
         let (_dir, gate, _, answered) = answered_challenge();
         // One sender, one entry: a single spent slot would lock the cache.
-        let replay = shadi_identity::ReplayCache::new(1, 1);
+        let replay = polis_identity::ReplayCache::new(1, 1);
         let (_, unpresented) = signed(b"real prompt");
         for _ in 0..3 {
             // The very same envelope is challenged every time, never a replay.
@@ -5274,7 +5274,7 @@ test push ... FAILED
 
     #[test]
     fn a_relayed_message_spends_no_replay_slot() {
-        let replay = shadi_identity::ReplayCache::new(1, 1);
+        let replay = polis_identity::ReplayCache::new(1, 1);
         let (did, text) = signed(b"real prompt");
         for relayed in [
             SessionPeer::PeerUnknown,
@@ -5294,12 +5294,12 @@ test push ... FAILED
 
     #[test]
     fn a_full_replay_cache_refuses_with_a_distinct_reason() {
-        let id = shadi_identity::AgentIdentity::generate().unwrap();
+        let id = polis_identity::AgentIdentity::generate().unwrap();
         let seal = || {
-            let envelope = shadi_identity::seal_and_sign(&id, None, b"prompt", None).unwrap();
+            let envelope = polis_identity::seal_and_sign(&id, None, b"prompt", None).unwrap();
             String::from_utf8(envelope).unwrap()
         };
-        let refused = |replay: &shadi_identity::ReplayCache, text: &str| match admit_text(
+        let refused = |replay: &polis_identity::ReplayCache, text: &str| match admit_text(
             text,
             replay,
             None,
@@ -5311,7 +5311,7 @@ test push ... FAILED
         };
 
         // One entry per sender: the sender's second envelope has no room.
-        let replay = shadi_identity::ReplayCache::new(4, 1);
+        let replay = polis_identity::ReplayCache::new(4, 1);
         assert!(matches!(
             admit_text(&seal(), &replay, None, &SessionPeer::NotBound, &[]),
             MessageAdmission::Proven { .. }
@@ -5324,7 +5324,7 @@ test push ... FAILED
         assert!(!reason.contains("already delivered"), "{reason}");
 
         // One sender at all: a second sender has no room either.
-        let replay = shadi_identity::ReplayCache::new(1, 4);
+        let replay = polis_identity::ReplayCache::new(1, 4);
         assert!(matches!(
             admit_text(&seal(), &replay, None, &SessionPeer::NotBound, &[]),
             MessageAdmission::Proven { .. }
@@ -5409,7 +5409,7 @@ test push ... FAILED
         let status = resumed.status.message.as_ref().expect("a status message");
         assert_eq!(agentbridge_a2a::retry_after_from_message(status), None);
         let json = agentbridge_a2a::challenge_from_message(status).expect("a challenge");
-        let challenge: shadi_credential::Challenge = serde_json::from_str(json).unwrap();
+        let challenge: polis_credential::Challenge = serde_json::from_str(json).unwrap();
         assert_eq!(challenge.task_id, task.id);
     }
 
@@ -6065,7 +6065,7 @@ test push ... FAILED
 
         let seed = "shadi-570-test-seed";
         let did = |id: &str| {
-            shadi_identity::AgentIdentity::derive(seed.as_bytes(), id)
+            polis_identity::AgentIdentity::derive(seed.as_bytes(), id)
                 .unwrap()
                 .did()
         };
@@ -6196,14 +6196,14 @@ test push ... FAILED
     struct OpenMesh {
         seed: &'static str,
         endpoint: String,
-        human: shadi_identity::AgentIdentity,
+        human: polis_identity::AgentIdentity,
     }
 
     #[cfg(not(windows))]
     impl OpenMesh {
         /// The agent `id` derives to under this mesh's seed, as the env derives it.
-        fn agent(&self, id: &str) -> shadi_identity::AgentIdentity {
-            shadi_identity::AgentIdentity::derive(self.seed.as_bytes(), id).unwrap()
+        fn agent(&self, id: &str) -> polis_identity::AgentIdentity {
+            polis_identity::AgentIdentity::derive(self.seed.as_bytes(), id).unwrap()
         }
 
         /// Sends, over a session `sender` opens to `callee`, a message `signer`
@@ -6211,12 +6211,12 @@ test push ... FAILED
         fn send_bound(
             &self,
             sender: &str,
-            signer: &shadi_identity::AgentIdentity,
+            signer: &polis_identity::AgentIdentity,
             payload: &[u8],
         ) -> Result<a2a::SendMessageResponse, String> {
             let callee = self.agent("callee").did();
             // The listener only admits a sealed body: bind, then seal to its DID.
-            let mut inner = shadi_identity::issue_binding(
+            let mut inner = polis_identity::issue_binding(
                 &self.human,
                 &signer.did(),
                 "agent",
@@ -6225,7 +6225,7 @@ test push ... FAILED
             .expect("issue binding");
             inner.push(b'\n');
             inner.extend_from_slice(payload);
-            let envelope = shadi_identity::seal_and_sign(signer, Some(&callee), &inner, None)
+            let envelope = polis_identity::seal_and_sign(signer, Some(&callee), &inner, None)
                 .expect("seal and sign");
             send_text_over_slim(
                 &self.endpoint,
@@ -6241,7 +6241,7 @@ test push ... FAILED
     fn with_open_listener<T>(seed: &'static str, body: impl FnOnce(&OpenMesh) -> T) -> T {
         let dir = tempfile::tempdir().unwrap();
         let tls = generate_slim_mtls(dir.path());
-        let human = shadi_identity::AgentIdentity::generate().unwrap();
+        let human = polis_identity::AgentIdentity::generate().unwrap();
         let mut env = mtls_mesh_env(&tls, dir.path(), seed, Some("open"), None);
         for (key, value) in &mut env {
             if *key == "SHADI_MEMBER_HUMAN_DIDS" {
@@ -6296,7 +6296,7 @@ test push ... FAILED
             let agentbridge_transport_slim::auth::SlimAuth::Did { did, .. } = &auth else {
                 return Err("an open-admission caller authenticates with its DID".to_string());
             };
-            let session = agent_secrets::SessionContext::new(agent_id, "text-sender")
+            let session = polis_secrets::SessionContext::new(agent_id, "text-sender")
                 .with_proven_did(did.clone());
             let app = agentbridge_transport_slim::auth::create_app(&service, local.clone(), &auth)
                 .map_err(|e| e.to_string())?;
@@ -6312,7 +6312,7 @@ test push ... FAILED
                 agentbridge_a2a::A2AChannelBuilder::new(
                     app,
                     remote,
-                    Arc::new(agent_secrets::DidProofVerifier),
+                    Arc::new(polis_secrets::DidProofVerifier),
                     session,
                 )
                 .connection_id(connection_id)
