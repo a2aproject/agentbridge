@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.6.0...agntcy-agentbridge-v0.7.0) - 2026-12-03
+
+### Fixed
+
+- *(deps)* depend on the published agntcy-polis-* crates ([#48](https://github.com/agntcy/agentbridge/pull/48))
+
+### Other
+
+- *(fuzz)* re-resolve the fuzz lockfile ([#36](https://github.com/agntcy/agentbridge/pull/36))
+- *(agentbridge)* [**breaking**] rename the crates this repository publishes ([#20](https://github.com/agntcy/agentbridge/pull/20))
+- *(agentbridge)* ask the kernel for confinement, not the environment ([#10](https://github.com/agntcy/agentbridge/pull/10))
+
 ## [0.6.0](https://github.com/agntcy/shadi/compare/agntcy-agentbridge-v0.5.0...agntcy-agentbridge-v0.6.0) - 2026-11-30
 
 ### Added

@@ -7,6 +7,28 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.5.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.4.0...agntcy-agentbridge-cli-v0.5.0) - 2026-12-03
+
+### Added
+
+- *(agentbridge_cli)* join a channel and report who this agent is ([#38](https://github.com/agntcy/agentbridge/pull/38))
+- *(agentbridge_cli)* create and moderate a SLIM channel without a shell ([#34](https://github.com/agntcy/agentbridge/pull/34))
+- *(transport_slim)* take the SLIM identity adapter ([#31](https://github.com/agntcy/agentbridge/pull/31))
+- *(agentbridge_cli)* take shadictl's slim command tree ([#18](https://github.com/agntcy/agentbridge/pull/18))
+
+### Fixed
+
+- *(deps)* depend on the published agntcy-polis-* crates ([#48](https://github.com/agntcy/agentbridge/pull/48))
+- *(agentbridge_cli)* invite every resolved member, and names literally ([#40](https://github.com/agntcy/agentbridge/pull/40))
+
+### Other
+
+- make the documentation site agentbridge's own ([#44](https://github.com/agntcy/agentbridge/pull/44))
+- *(agentbridge_cli)* name the published crate, and where shadictl comes from ([#30](https://github.com/agntcy/agentbridge/pull/30))
+- *(agentbridge)* [**breaking**] rename the crates this repository publishes ([#20](https://github.com/agntcy/agentbridge/pull/20))
+- *(agentbridge)* ask the kernel for confinement, not the environment ([#10](https://github.com/agntcy/agentbridge/pull/10))
+- *(fuzz)* re-resolve the fuzz lockfile ([#36](https://github.com/agntcy/agentbridge/pull/36))
+
 ## [0.3.0](https://github.com/agntcy/shadi/compare/agntcy-shadi-cli-v0.2.0...agntcy-shadi-cli-v0.3.0) - 2026-10-16
 
 ### Added
