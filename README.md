@@ -59,6 +59,36 @@ Identity, secrets, credentials and telemetry live in `crates/shadi_*` and
 `crates/agent_secrets` for now; they move to their own repository once it
 publishes them.
 
+## Install the CLI
+
+The released `agentbridge` archives, Homebrew formula and WinGet manifest are
+still produced by [shadi](https://github.com/agntcy/shadi), which published this
+CLI before the split — they install the same binary this repository builds.
+Moving that pipeline here is tracked in
+[#42](https://github.com/agntcy/agentbridge/issues/42).
+
+On macOS:
+
+```bash
+brew tap agntcy/shadi https://github.com/agntcy/shadi
+brew install agntcy/shadi/agentbridge
+```
+
+On Windows, once the matching WinGet manifest has landed in the default source:
+
+```powershell
+winget install --id AGNTCY.agentbridge -e
+winget upgrade --id AGNTCY.agentbridge -e
+```
+
+The formula builds from the published `agntcy-agentbridge-cli` release tag,
+which also carries prebuilt archives for Linux (`x86_64` and `aarch64`), macOS
+(`arm64` and `x86_64`) and Windows (`x86_64`), each with a SHA-256 checksum and
+a Sigstore bundle. shadi's `install.sh` installs `shadictl` only, so on Linux
+take the archive from that release or build from source.
+
+For unreleased changes or any other host, use the source build below.
+
 ## Quick start
 
 ```bash
