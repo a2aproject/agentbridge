@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "agntcy-agentbridge"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "a2a-lf",
  "a2a-server-lf",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "agntcy-agentbridge-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "a2a-client-lf",
  "a2a-grpc",
