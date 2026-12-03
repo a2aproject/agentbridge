@@ -1,77 +1,53 @@
-# SHADI Overview
+# Overview
 
-## Runtime Safety Infrastructure for Agentic Systems
+Every agent runs somewhere. AgentBridge is how one reaches another that runs
+somewhere else.
 
-Secure Host for Agentic AI Dynamic Instantiation (SHADI) is a hardened runtime
-for agents operating near real credentials, local data, and developer tooling.
-It enforces launch-time policy through verified identity, gated secret access,
-OS-level sandboxing, encrypted local memory, and secure transport.
+## The problem
 
-## Start Here
+Agents operate in isolation. Switch from one coding assistant to another and
+the conversation history, the open files and the accumulated context are gone.
+There is no standard way to hand an in-progress session to a different tool,
+to ask one agent to produce an artifact another one needs, or to have several
+agents propose solutions and settle on one without a human carrying messages
+back and forth.
 
-- New to SHADI? Start with [Getting Started](getting_started.md).
-- Running or debugging live agent workflows? Use [Operations](operations.md).
-- Need the system model? Read [Architecture](architecture.md) and [Security Notes](security.md).
-- Integrating into an agent or app? Start with the [API Guide](api_integration.md).
-- Looking for flags and commands? See the [CLI Reference](cli.md).
-- Connecting CLI coding tools autonomously? Start with [AgentBridge](agentbridge.md).
-- Coordinating a team of agents? Start with [SHADI MAS](shadi-mas.md), then [ASSEMBLY and CONVERGE](assembly-converge.md).
+That is a transport and coordination problem, not a model problem.
 
-## Why SHADI
+## The approach
 
-SHADI is built for environments where trust boundaries matter:
+A2A for task delegation, a pluggable transport underneath it (SLIMRPC or
+standard gRPC), DID identity for naming peers, DIR for discovery, and a
+coordination runtime for multi-round work.
 
-- Secrets are only released to verified sessions.
-- Sandbox policy is enforced by the OS, not prompt intent.
-- Memory stays encrypted at rest.
-- Transport between agents is authenticated and protected.
+Nothing in that stack is specific to a kind of agent. The built-in adapters
+wrap CLI coding tools because that was the motivating case, but the
+`CliAdapter` trait does not know what it is wrapping, and the simpler
+subprocess protocol lets anything that can read and write JSON participate.
 
-## Five Layers of Runtime Safety
+## Three interaction models
 
-Each layer builds on the previous one to reduce blast radius and make behavior auditable.
+| Model | Shape | Use it when |
+| --- | --- | --- |
+| **Handoff** | One agent's context moves to another | Switching tools mid-task |
+| **Delegate** | One task out, one result back | Another agent is better at this step |
+| **Coordinate** | Several agents, several rounds | Proposals need to converge on an answer |
 
-1. **Verified Identity**: deterministic human-to-agent derivation with provenance checks.
-2. **Secrets Gate**: keychain-backed secrets with optional 1Password integration.
-3. **Kernel Sandbox**: OS-enforced policies with portable profiles and JSON policy support.
-4. **Encrypted Memory**: SQLCipher-backed local state for agent memory.
-5. **Secure Transport**: DID-authenticated, MLS-encrypted messaging via SLIM and A2A.
+Handoff and delegate are point-to-point. Coordinate runs on the MAS runtime —
+see [MAS Runtime](mas.md) and
+[ASSEMBLY and CONVERGE](assembly-converge.md).
 
-## Architecture Snapshot
+## What AgentBridge does not do
 
-SHADI presents the runtime as four product layers:
+- **It does not confine anything.** Exposing a local tool to remote peers is a
+  remote-code-execution surface, so `register` refuses to start unless the
+  process is already confined — but the confinement is someone else's:
+  [shadi](https://github.com/agntcy/shadi), Docker, systemd, gVisor, Firejail.
+- **It does not mint identities.** Agent DIDs come from
+  [polis](https://github.com/agntcy/polis).
 
-1. **Experience and control**: operators define profiles, policies, and workload launch intent.
-2. **Secure runtime**: identity, secret control, trusted delivery, sandboxing, transport, and encrypted memory enforce the launch contract.
-3. **Protected workloads**: agents and tools run inside that approved boundary.
-4. **External systems**: GitHub, model providers, and SLIM/A2A peers are reached only after policy and trust checks succeed.
+## Next steps
 
-## Core Capabilities
-
-- Git-backed sandbox snapshots for before/after capture and audit trails.
-- Process-scoped secret injection and trusted delivery with exact executable matching.
-- CLI workflows for policy, identity, key management, and sandbox execution.
-- Example agents and demos, including a SecOps workflow against real GitHub signals.
-- **SHADI MAS**: epoch-disciplined coordination runtime (`agentbridge_mas`) that
-  drives ASSEMBLY / CONVERGE and the class engines AgentBridge consumes.
-- **agentbridge**: interconnect Claude Code, Copilot, Codex, Cursor Agent, and
-  other CLI coding tools via A2A, SLIM, and DIR with autonomous coordination
-  toward a shared goal.
-- **Secure agent groups**: moderator-invited SLIM channels admitted against a
-  per-agent DID allow-list, with many-to-many A2A Collaborate broadcast
-  messaging between every member.
-
-## Runtime Model (At a Glance)
-
-1. Identity verification determines whether a session is trusted.
-2. Secrets are released only to verified sessions and only through the policy-approved disclosure or trusted-delivery path.
-3. Sandbox policy and secret-delivery policy are resolved before process start and enforced by the OS plus SHADI launch mediation.
-4. Local memory stays encrypted at rest.
-5. Inter-agent transport is DID-authenticated and MLS-encrypted.
-
-The current policy framework distinguishes three secret-delivery modes:
-
-- explicit disclosure to the launched process (`--inject-keychain`, `process_inject_keychain`)
-- process-scoped trusted secret delivery to the launched process (`process_trusted_secret`)
-- action-based delegated delivery to a verified child process on Unix/macOS (`process_secret_policy` with `delegate-to-child`)
-
-For a deeper walkthrough, continue to [Architecture](architecture.md).
+- [Architecture](architecture.md) — the crates and how they stack.
+- [Install the CLI](install.md) — getting the `agentbridge` binary.
+- [Getting Started](getting_started.md) — a first bridge between two agents.

@@ -1,167 +1,106 @@
 # Getting Started
 
-This guide is the fastest path from a fresh checkout to a working SHADI run.
-It focuses on one outcome: confirm that the workspace builds, the sandbox
-launcher works, and the runtime is ready for a real agent workflow.
+Build the CLI first — see [Install the CLI](install.md).
 
-## Overview
+## 1. See it work with no infrastructure
 
-By the end of this guide, you will have:
-
-- built the workspace
-- inspected the effective sandbox policy
-- run a command through `shadictl`
-- prepared the identity and secret flow used by the rest of the docs
-
-## Before You Begin
-
-If you only need the released CLI on Linux, install it with the hosted bash
-installer:
+The bundled demo runs every scenario against an in-process SLIM node. Nothing
+to install, no node to start:
 
 ```bash
-curl -fsSL https://agntcy.github.io/shadi/install.sh | bash
+cargo run -p agentbridge_demo -- --scenario handoff
 ```
 
-For version pinning or install path overrides, see [Install the CLI](install.md).
+```text
+===================================================
+ SCENARIO 1: Context Handoff Chain
+ claude-code -> copilot -> codex -> cursor-agent
+===================================================
 
-If you only need the released CLI on macOS, install it with Homebrew:
+[claude-code] snapshotted context: id=ba84a635 msgs=2 files=1 artifacts=1
+
+[transport] serialized -> 866 bytes
+[transport] deserialized at destination
+
+  [copilot] <- receiving handoff from 'claude-code': 2 messages, 1 files, 1 artifacts
+  [codex] <- receiving handoff from 'claude-code': 2 messages, 1 files, 1 artifacts
+  [cursor-agent] <- receiving handoff from 'claude-code': 2 messages, 1 files, 1 artifacts
+
+[OK] Handoff chain complete: all 3 successors received the claude-code context.
+```
+
+That is the whole idea in one run: one agent's session state becomes a
+`ContextPacket`, crosses a transport, and is injected into three others.
+
+The other scenarios are `--scenario coordination`, `--scenario bridge`, or no
+flag at all for all of them.
+
+## 2. Find out who you are
 
 ```bash
-brew tap agntcy/shadi https://github.com/agntcy/shadi
-brew install agntcy/shadi/shadictl
+agentbridge slim whoami
 ```
 
-Use the source-build path below if you are developing SHADI or need unreleased
-changes from the workspace.
+Prints this agent's SLIM name, role and DID. The DID is the portable name —
+URLs are locators and can change.
 
-Install the local tooling SHADI expects:
+## 3. Expose a local tool
 
-- Rust stable with Cargo
-- `just` for the common repo tasks
-- `mkdocs` if you want to preview the docs site locally
-
-!!! note
-
-    If you only want to validate the launcher and CLI path, you do not need to
-    configure the full SecOps demo yet. That comes later in [Operations](operations.md).
-
-## Build the Workspace
-
-Build the workspace with either Cargo directly or the repo task runner.
-
-=== "Cargo"
-
-    ```bash
-    cargo build
-    ```
-
-=== "Just"
-
-    ```bash
-    just build
-    ```
-
-## Inspect the Launcher Policy
-
-SHADI resolves sandbox policy before process start. That is the key runtime
-property to keep in mind while reading the rest of the documentation.
+`register` makes a local tool reachable by other agents. It **refuses to start
+unless the process is already confined**, because every incoming task is
+forwarded to that tool's subprocess:
 
 ```bash
-cargo run -p agntcy-shadi-cli -- --profile balanced --print-policy
+docker run --network=none ... agentbridge register \
+  --tool claude-code --a2a-listen "$SLIM_ENDPOINT"
 ```
 
-Use these defaults as your baseline:
+Any sandbox satisfies the check — Docker, `unshare -n`, systemd with
+`PrivateNetwork=`, gVisor, Firejail, or `shadictl --net-block`. AgentBridge
+ships none of its own. See [Security Notes](security.md#what-a-task-can-do).
 
-- `strict`: local workspace only, network blocked
-- `balanced`: workspace access, network blocked (on macOS/Linux, the minimal
-  platform profile supplies only the runtime reads needed to start common
-  tooling — no implicit root read allowlist)
-- `connected`: balanced plus network access
-
-!!! info
-
-    For the full policy model, profile merge rules, compiled OS defaults,
-    `--deny`, and macOS `/private` aliases, continue to
-    [Sandbox and Policies](sandbox.md).
-
-## Run Your First Sandboxed Command
-
-Launch a trivial command with explicit local access:
+Check what is listening on this host:
 
 ```bash
-cargo run -p agntcy-shadi-cli -- \
-  --allow . \
-  --read / \
-  --net-block \
-  -- \
-  /usr/bin/env echo "hello from shadi"
+agentbridge list --local
 ```
 
-This confirms three things:
+## 4. Delegate one task
 
-- the CLI is resolving policy correctly
-- the sandbox launcher is functional on your host
-- the runtime path is ready for a real agent command
+```bash
+agentbridge delegate --to did:key:z6Mk... "write the parser tests"
+```
 
-## Understand Secret Delivery Policy
+One task out, one result back. Name the peer by DID; pass `--a2a-url` only to
+override *where* it is reached, never to say *who* it is.
 
-SHADI now resolves secret-delivery policy at launch time in addition to the
-filesystem and network sandbox.
+## 5. Work as a group
 
-The current secret-delivery model has three distinct paths:
+Two long-running commands. Start the joiners **first** — `slim group` invites
+as soon as it opens the channel:
 
-- `--inject-keychain` and `process_inject_keychain`: explicit env disclosure to the launched process.
-- `process_trusted_secret`: process-scoped trusted delivery to the launched process.
-- `process_secret_policy`: action-based rules such as `delegate-to-child`, where SHADI delivers the secret directly to a verified child tool on Unix/macOS without disclosing it to the parent.
+```bash
+# on each participant
+agentbridge slim join --channel agntcy/agentbridge/my-room --timeout-seconds 60
 
-For the full model, including exact-program matching, nonce-bound trusted-secret
-protocols, and policy-file examples, continue to [Sandbox and Policies](sandbox.md)
-and [CLI Reference](cli.md).
+# then, on the moderator
+agentbridge slim group --channel agntcy/agentbridge/my-room \
+  --invite agntcy/agentbridge/claude-code
+```
 
-## Prepare Identity and Secrets
+A peer that joined this way registers under its own name, so `--invite` is
+what reaches it. `--members skill:…` resolves candidates from the directory
+instead, and invites each at the listener its DID implies.
 
-SHADI is most useful when the runtime can derive agent identity and gate secret
-access on verified sessions.
+For multi-round work toward one artifact:
 
-=== "Store Human Identity Material"
+```bash
+agentbridge coordinate --goal "implement a JSON parser in Rust" \
+  --agents claude-code,slim:reviewer --quorum 2 --output parser.rs
+```
 
-    ```bash
-    cargo run -p agntcy-shadi-cli -- \
-      put-key --key human/gpg --in /path/to/human-secret.asc
-    ```
+## Next steps
 
-=== "Derive an Agent Identity"
-
-    ```bash
-    cargo run -p agntcy-shadi-cli -- \
-      derive-agent-identity \
-      --source gpg \
-      --human-secret human/gpg \
-      --name agent-a \
-      --prefix agents
-    ```
-
-!!! note
-
-    If you need the full identity lifecycle, DID verification flow, or Rust
-    integration surface, continue to [API Guide](api_integration.md).
-
-## Next Steps
-
-After the first successful sandboxed command, choose the track that matches your goal.
-
-- Run the end-to-end local demo: [Operations](operations.md)
-- Integrate SHADI into an agent or app: [API Guide](api_integration.md)
-- Review the system model before deploying: [Architecture](architecture.md)
-- Coordinate a team of agents: [SHADI MAS](shadi-mas.md) and [ASSEMBLY and CONVERGE](assembly-converge.md)
-
-## Recommended Reading Order
-
-If you want a practical progression through the docs, use this sequence:
-
-1. [Getting Started](getting_started.md)
-2. [Sandbox and Policies](sandbox.md)
-3. [Operations](operations.md)
-4. [Security Notes](security.md)
-5. [SHADI MAS](shadi-mas.md)
-6. [CLI Reference](cli.md)
+- [Secure Agent Group Demo](demos/did-agent-group.md) — a full run with DID admission.
+- [CLI Reference](cli.md) — every command and flag.
+- [AgentBridge in depth](agentbridge.md) — what happens underneath.

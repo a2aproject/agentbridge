@@ -1,111 +1,60 @@
 # Install the CLI
 
-This page covers the supported released-install flows for `shadictl`.
+The released `agentbridge` archives, Homebrew formula and WinGet manifest are
+still produced by [shadi](https://github.com/agntcy/shadi), which published
+this CLI before the split — they install the same binary this repository
+builds. Moving that pipeline here is tracked in
+[#42](https://github.com/agntcy/agentbridge/issues/42).
 
-## Linux
-
-Install the latest released `shadictl` with a single command:
-
-```bash
-curl -fsSL https://agntcy.github.io/shadi/install.sh | bash
-```
-
-The installer currently supports these published Linux release archives:
-
-- `x86_64-unknown-linux-gnu`
-- `aarch64-unknown-linux-gnu`
-
-For each install, it downloads the matching release archive and its `.sha256`
-sidecar from the published `agntcy-shadi-cli-v*` GitHub release, verifies the
-archive checksum, and only then installs `shadictl`.
-
-## Install Paths
-
-By default, the installer chooses a writable binary directory:
-
-- non-root: `${XDG_BIN_HOME:-$HOME/.local/bin}`
-- root: `/usr/local/bin`
-
-To install somewhere else, set `SHADI_INSTALL_DIR` on the `bash` side of the
-pipeline:
-
-```bash
-curl -fsSL https://agntcy.github.io/shadi/install.sh | env SHADI_INSTALL_DIR="$HOME/bin" bash
-```
-
-If the target directory is not already on `PATH`, the installer prints the
-export command needed to add it.
-
-## Pinning and Upgrades
-
-With no version override, rerunning the installer upgrades `shadictl` to the
-latest published CLI release.
-
-To install or downgrade to a specific release, set `SHADI_VERSION`:
-
-```bash
-curl -fsSL https://agntcy.github.io/shadi/install.sh | env SHADI_VERSION=0.1.1 bash
-```
-
-`SHADI_VERSION` accepts `0.1.1`, `v0.1.1`, or the full release tag
-`agntcy-shadi-cli-v0.1.1`.
-
-The installer replaces the existing `shadictl` binary in place. If the archive
-download or checksum validation fails, the existing binary is left untouched.
-
-## Verifying release signatures
-
-Every release archive is signed keylessly with [cosign](https://docs.sigstore.dev/)
-during the release workflow, producing a `<archive>.sigstore.json` bundle
-alongside the `.sha256` checksum. The install script only checks the
-checksum; the signature is for anyone who wants to confirm the archive was
-actually built by this repository's release workflow, not just that the
-bytes match what the release page lists.
-
-```bash
-cosign verify-blob \
-  --bundle shadictl-vX.Y.Z-<target>.zip.sigstore.json \
-  --certificate-identity-regexp 'https://github.com/agntcy/shadi/\.github/workflows/release-rust\.yml@.*' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  shadictl-vX.Y.Z-<target>.zip
-```
-
-A successful verification prints `Verified OK`.
-
-## Environment Overrides
-
-These environment variables are supported by the installer:
-
-- `SHADI_VERSION`: install a specific published CLI release instead of the latest one.
-- `SHADI_INSTALL_DIR`: install `shadictl` into a specific directory.
-- `SHADI_RELEASE_API_URL`: advanced override for the latest-release metadata endpoint.
-- `SHADI_RELEASE_DOWNLOAD_BASE_URL`: advanced override for the release asset base URL.
-
-The two advanced overrides are primarily useful for mirrors, staging, and local
-validation of the installer script.
-
-## macOS and Windows
-
-On macOS, install the released CLI with Homebrew:
+## macOS
 
 ```bash
 brew tap agntcy/shadi https://github.com/agntcy/shadi
-brew install agntcy/shadi/shadictl
+brew install agntcy/shadi/agentbridge
 ```
 
-On Windows, once the matching manifest has landed in the default WinGet source,
-install or upgrade with:
+## Windows
+
+Once the matching WinGet manifest has landed in the default source:
 
 ```powershell
-winget install --id AGNTCY.shadictl -e
-winget upgrade --id AGNTCY.shadictl -e
+winget install --id AGNTCY.agentbridge -e
+winget upgrade --id AGNTCY.agentbridge -e
 ```
 
-`shadictl` needs nothing else installed: OpenSSL is built into the Windows
-binary, and the Visual C++ runtime it needs is declared as a WinGet dependency.
+## Prebuilt archives
+
+The `agntcy-agentbridge-cli` release tag carries archives for Linux (`x86_64`
+and `aarch64`), macOS (`arm64` and `x86_64`) and Windows (`x86_64`), each with
+a SHA-256 checksum and a Sigstore bundle.
+
+shadi's `install.sh` installs `shadictl` only, so on Linux take the archive
+from that release or build from source.
+
+## From source
+
+```bash
+git clone https://github.com/agntcy/agentbridge
+cd agentbridge
+cargo build --release -p agntcy-agentbridge-cli
+```
+
+The binary lands at `target/release/agentbridge`.
+
+## Confinement is required
+
+`agentbridge register --slim-endpoint` refuses to start unless the process is
+already confined, because exposing a local tool to remote peers is a
+remote-code-execution surface. Any sandbox satisfies the check:
+
+```bash
+docker run --network=none ... agentbridge register ...
+```
+
+AgentBridge ships no sandbox of its own — see
+[Security Notes](security.md).
 
 ## Next steps
 
-Once `shadictl` is installed, continue to [Getting Started](getting_started.md)
-to build from source, inspect the sandbox policy, and run your first
-sandboxed command.
+- [Getting Started](getting_started.md) — bridge two agents.
+- [CLI Reference](cli.md) — every command and flag.

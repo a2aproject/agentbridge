@@ -1,16 +1,16 @@
 # MkDocs config lives in docs/mkdocs/; paths below are relative to this file.
 # Build: just docs-build   or: mkdocs build --site-dir ../../site (from docs/mkdocs)
 
-site_name: SHADI
-site_description: Secure Host Agentic AI Dynamic Instantiation
-# Local `mkdocs serve` must use a site_url *without* a path segment, or only /shadi/... URLs work (404 at /).
+site_name: AgentBridge
+site_description: The A2A interconnect for agents across hosts
+# Local `mkdocs serve` must use a site_url *without* a path segment, or only /agentbridge/... URLs work (404 at /).
 # CI sets MKDOCS_SITE_URL for production builds. Default: local dev server root.
 site_url: !ENV [MKDOCS_SITE_URL, 'http://127.0.0.1:8000/']
 
 docs_dir: ../content
 
-repo_url: https://github.com/agntcy/shadi
-repo_name: shadi
+repo_url: https://github.com/agntcy/agentbridge
+repo_name: agentbridge
 edit_uri: edit/main/docs/content/
 
 extra:
@@ -19,14 +19,10 @@ extra:
 
 extra_css:
   - stylesheets/custom.css
-  - stylesheets/shadi-landing.css
-  - stylesheets/shadictl-terminal.css
 
 extra_javascript:
   - javascripts/card-links.js
   - javascripts/external-links.js
-  - javascripts/shadictl-demo-data.js
-  - javascripts/shadictl-terminal.js
 
 theme:
   name: material
@@ -77,28 +73,26 @@ nav:
   - Introduction:
       - Overview: overview.md
       - Architecture: architecture.md
-      - SHADI MAS: shadi-mas.md
       - Security Notes: security.md
-      - Design Overview: design.md
   - Guides:
       - Install the CLI: install.md
       - Getting Started: getting_started.md
-      - Operations: operations.md
+      - AgentBridge in depth: agentbridge.md
       - Telemetry: telemetry.md
-      - Sandbox and Policies: sandbox.md
-  - Integrations:
-      - API Guide: api_integration.md
-      - SLIM and A2A: slim_a2a.md
-      - Secure Agent Group Demo: demos/did-agent-group.md
-      - Agent Directory Discovery Demo: demos/dir-group-discovery.md
-      - Runtime Discovery Demo: demos/dir-runtime-discovery.md
-      - Round-robin Rust Demo: demos/collab-rust.md
-      - Round-robin Rust sample run: demos/collab-rust-sample.md
-      - A2A unicast demo: demos/a2a-grpc.md
-      - A2A unicast sample run: demos/a2a-grpc-sample.md
-      - AgentBridge: agentbridge.md
+  - Coordination:
+      - MAS Runtime: mas.md
       - ASSEMBLY and CONVERGE: assembly-converge.md
-      - Mobile: mobile_integration.md
+  - Integrations:
+      - SLIM and A2A: slim_a2a.md
+      - Library Guide: api_integration.md
+  - Demos:
+      - Secure Agent Group: demos/did-agent-group.md
+      - Agent Directory Discovery: demos/dir-group-discovery.md
+      - Runtime Discovery: demos/dir-runtime-discovery.md
+      - Round-robin Rust: demos/collab-rust.md
+      - Round-robin Rust sample run: demos/collab-rust-sample.md
+      - A2A unicast: demos/a2a-grpc.md
+      - A2A unicast sample run: demos/a2a-grpc-sample.md
   - Reference:
       - CLI Reference: cli.md
   - Community: community.md

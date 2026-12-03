@@ -1,12 +1,13 @@
-# SHADI MAS
+# AgentBridge MAS
 
-SHADI MAS is the coordination runtime for a team of agents. The crate is
+AgentBridge MAS is the coordination runtime for a team of agents. The crate is
 `agentbridge_mas` (`agntcy-agentbridge-mas`). It owns group semantics: epochs, event
 discipline, finalization, and the engines that apply a class update.
 
-It does not own transport, identity, sandboxing, or a coding-tool CLI.
-Those stay in SLIM / A2A, `shadi_identity`, `shadictl`, and
-[AgentBridge](agentbridge.md). AgentBridge *consumes* this crate
+It does not own transport, identity, confinement, or a coding-tool CLI.
+Those stay in SLIM / A2A, [polis](https://github.com/agntcy/polis), whatever
+sandbox confines the process, and
+[AgentBridge in depth](agentbridge.md). The CLI *consumes* this crate
 (`agentbridge coordinate`).
 
 The two group phases — joint model, then joint solve — are
@@ -17,10 +18,10 @@ those phases run on.
 
 | Name | Role |
 |------|------|
-| **SHADI MAS** (`agentbridge_mas`) | Coordination state machines and class engines |
+| **AgentBridge MAS** (`agentbridge_mas`) | Coordination state machines and class engines |
 | **AgentBridge** | Register, list, handoff, delegate, and the `coordinate` driver that feeds this runtime |
 
-SHADI MAS decides *how* a roster advances a shared problem once its peers can
+AgentBridge MAS decides *how* a roster advances a shared problem once its peers can
 talk.
 
 ## Place in the stack
@@ -83,7 +84,7 @@ and finalized events.
 `ProtocolPhase` is `Assembly` or `Converge`. ASSEMBLY infers a class
 (`AssemblySession`, `CLASS <name>` or keywords) and collects each
 agent's `UPDATE` rule. In CONVERGE each agent applies its own rule, and
-the class engine applies what it announces. A token SHADI does not implement is
+the class engine applies what it announces. A token the runtime does not implement is
 `PatternKind::Unmapped` and must not start a solver.
 
 The protocol is not limited to numbers. A class may use a code artifact,

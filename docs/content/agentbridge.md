@@ -1,6 +1,6 @@
 # agentbridge — General-Purpose Agent Interconnect over A2A
 
-agentbridge is the layer of SHADI that bridges agents over the
+agentbridge bridges agents over the
 [A2A protocol](slim_a2a.md) — via a pluggable A2A transport (SLIMRPC or
 standard gRPC), DID identity, DIR discovery, and `agentbridge_mas` for autonomous
 multi-round coordination — so they can exchange context, delegate tasks to
@@ -28,10 +28,12 @@ lost. There was no standard way to:
 - Ask one agent to generate a specific artifact for another agent's task, or
 - Have multiple agents propose solutions and converge on the best one without human mediation.
 
-agentbridge solves this using the existing SHADI infrastructure: A2A for task
-delegation, SLIMRPC or gRPC for transport, DIR for discovery, and `agentbridge_mas`
-for autonomous multi-round coordination — the same general-purpose stack that
-would bridge any other kind of agent, applied here to coding tools first.
+agentbridge solves this with A2A for task delegation, SLIMRPC or gRPC for
+transport, DIR for discovery, and `agentbridge_mas` for autonomous multi-round
+coordination — the same general-purpose stack that would bridge any other kind
+of agent, applied here to coding tools first. Identity comes from
+[polis](https://github.com/agntcy/polis); confinement, when you want it, from
+[shadi](https://github.com/agntcy/shadi) or any other sandbox.
 
 ## Quick start
 
@@ -199,8 +201,8 @@ The skill only documents existing flags: `list --local`, `delegate`,
 **register** side is a JSON profile under `crates/agentbridge/profiles/`,
 not a new Rust adapter.
 
-ASSEMBLY / CONVERGE hops load [`skills/assembly`](../../skills/assembly/SKILL.md)
-and [`skills/converge`](../../skills/converge/SKILL.md)
+ASSEMBLY / CONVERGE hops load [`skills/assembly`](https://github.com/agntcy/agentbridge/blob/main/skills/assembly/SKILL.md)
+and [`skills/converge`](https://github.com/agntcy/agentbridge/blob/main/skills/converge/SKILL.md)
 the same way. Do not paste those files into `--text`. See
 [ASSEMBLY and CONVERGE](assembly-converge.md#agent-skills).
 
@@ -524,13 +526,13 @@ Controls:
   outbound connections rather than trusting environment variables).
   Seatbelt (macOS), Landlock (Linux), and AppContainer + Job Objects (Windows) sandboxes are all
   kernel-enforced and inherited by child processes, so wrapping `agentbridge
-  register` in [`shadictl`](sandbox.md) — `shadictl --net-block --net-allow
+  register` in a sandbox such as `shadictl` — `shadictl --net-block --net-allow
   <slim-endpoint> --read <mtls-cert-dir> -- agentbridge register ...` — is
   enough to confine whatever CLI tool the adapter spawns to run a task: it can
   reach only the listed ports. Give the CLI its own API endpoint as
   `--net-allow api.example.com:443`, which without `--watch-policy` opens port
   443 to any host, or add `--watch-policy` to enforce host names
-  ([Network allow-lists](sandbox.md#network-allow-lists)).
+  (its network allow-list flags).
   agentbridge has no sandboxing code of its own; it leans entirely on the same
   enforcement `shadictl` already provides. The `--read` grant needs the SLIM
   mTLS client certificate directory so the listener itself can still connect.
@@ -579,7 +581,7 @@ SLIM files.
 
 ## Multi-agent coordination layer (`agentbridge_mas`)
 
-`agentbridge coordinate` is a driver for [SHADI MAS](shadi-mas.md). That
+`agentbridge coordinate` is a driver for [AgentBridge MAS](mas.md). That
 crate owns epochs, engines, and ASSEMBLY / CONVERGE. This page only
 covers how AgentBridge feeds it.
 
@@ -651,7 +653,7 @@ corrupting the state machine.
 
     | Requirement | Detail |
     |-------------|--------|
-    | `shadi_memory` ContextPacket persistence | `SqlCipherStore` wire-up in `crates/shadi_memory/` |
+    | `ContextPacket` persistence | An encrypted store; `shadi_memory` provided one before the split and now lives in [shadi](https://github.com/agntcy/shadi) |
 
     ### Does the existing middleware help?
 
@@ -660,9 +662,9 @@ corrupting the state machine.
 
     - **A2A**: `agentbridge_a2a::A2AChannel` / `A2AChannelBuilder` provide identity-verified A2A over SLIMRPC or gRPC. `LiveA2ATaskAdapter` in `agentbridge_mas` is a ready-made task dispatcher.
     - **SLIM**: `agentbridge_transport_slim::NativeSlimSession` and `LiveSlimMessagingAdapter` provide group and point-to-point messaging. The `LiveSlimGroupSender` handles multi-agent broadcast with receipt acknowledgements.
-    - **DIR**: `shadictl dir` subcommand already integrates with `agntcy/dir`. OASF records are the natural format for adapter agent cards.
+    - **DIR**: a `dir` subcommand already integrated with `agntcy/dir`. OASF records are the natural format for adapter agent cards.
     - **agentbridge_mas**: The `DevelopmentEngine` required a new `PatternKind` and engine implementation, but the runtime, epoch discipline, adapter traits, and test infrastructure were already in place.
-    - **shadi_memory**: `SqlCipherStore` provides encrypted `ContextPacket` persistence with no additional code.
+    - **Memory**: an encrypted `ContextPacket` store was available with no additional code. That crate stayed in shadi when the repositories split.
 
     The middleware was designed for exactly this use case. The agentbridge application is an adapter layer on top of an existing, tested coordination stack.
 
@@ -689,17 +691,17 @@ corrupting the state machine.
             handoff.rs
             delegate.rs        ← single-shot A2A dispatch
             coordinate.rs      ← MasRuntime driver (ASSEMBLY / CONVERGE)
-      agentbridge_mas/               ← coordination runtime (SHADI MAS)
+      agentbridge_mas/         ← coordination runtime (AgentBridge MAS)
     examples/
       agentbridge_demo/         ← self-contained demo (no infrastructure needed)
     ```
 
 ## Next steps
 
-- Read [SHADI MAS](shadi-mas.md) for the coordination runtime, then [ASSEMBLY and CONVERGE](assembly-converge.md) for the group protocol.
+- Read [AgentBridge MAS](mas.md) for the coordination runtime, then [ASSEMBLY and CONVERGE](assembly-converge.md) for the group protocol.
 - Try the [Secure Agent Group Demo](demos/did-agent-group.md) for a full multi-agent, DID-identified walkthrough.
 - Try the [Round-robin Rust Demo](demos/collab-rust.md) for a multi-turn loop where each agent may write at most two lines and chooses the next A2A peer.
 - Try the [Agent Directory Discovery Demo](demos/dir-group-discovery.md) to form and grow a group by discovering members in DIR instead of naming them by hand.
 - Try the [Runtime Discovery Demo](demos/dir-runtime-discovery.md) to run an agent skill from DIR as an agent (`register --record`), announce it to runtime discovery (`--dir-announce`) and find it by skill while it runs.
 - Review the transport layer in [SLIM and A2A](slim_a2a.md).
-- See sandboxing guidance for running bridged tools in [Sandbox and Policies](sandbox.md).
+- See [shadi](https://github.com/agntcy/shadi) for sandboxing guidance, or use any sandbox that blocks network by default.
