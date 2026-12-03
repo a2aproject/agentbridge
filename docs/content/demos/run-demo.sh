@@ -5,7 +5,7 @@
 #   moderator (avatar) starts a node, creates a channel, and invites claude-code /
 #   codex / copilot / cursor-agent (each a DID derived from one human key) — this
 #   shows off the DID/moderator role UX. Then all five members run
-#   `/slim a2a-collaborate` — an A2A operation backed by SLIM's group channel — to
+#   `slim a2a-collaborate` — an A2A operation backed by SLIM's group channel — to
 #   broadcast an intro and collect everyone else's (a roll-call full mesh). Finally,
 #   claude-code/codex/copilot/cursor-agent register as `agentbridge` adapters
 #   backed by the real installed CLI binaries (DID-signed A2A, local leases for
@@ -17,20 +17,23 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.."   # repo root
 
-BIN=target/debug/shadictl
-[ -x "$BIN" ] || { echo "building shadictl…"; cargo build -p agntcy-shadi-cli || exit 1; }
 AB=target/debug/agentbridge
 [ -x "$AB" ] || { echo "building agentbridge…"; cargo build -p agntcy-agentbridge-cli || exit 1; }
+# Part 3 needs a sandbox that blocks network by default: `agentbridge register
+# --slim-endpoint` refuses to start without one. SHADI's shadictl is what this
+# demo uses; it lives in github.com/agntcy/shadi, so take it from PATH (or
+# $SHADICTL) and skip Part 3 when it isn't installed.
+SHADICTL="${SHADICTL:-$(command -v shadictl || true)}"
 
 # Fresh, isolated run dir + endpoint; clear any stale shells holding the port.
 # Resolve to the real path (macOS /tmp is a symlink to /private/tmp) so it
-# matches exactly what shadictl's sandbox --read/--write policy resolves to —
+# matches exactly what the sandbox's --read/--write policy resolves to —
 # Seatbelt's subpath rules don't match a path accessed through the /tmp
 # symlink if the rule was generated for the canonicalized /private/tmp form.
 SHADI_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-did-demo.XXXXXX)"
 export SHADI_TMP_DIR="$(cd "$SHADI_TMP_DIR_RAW" && pwd -P)"
 export SLIM_ENDPOINT="127.0.0.1:47590"
-pkill -f "$BIN shell" 2>/dev/null; sleep 1
+pkill -f "$AB slim" 2>/dev/null; sleep 1
 # shellcheck source=/dev/null
 source docs/content/demos/demo-env.sh
 bash tools/generate_slim_mtls_certs.sh "$SHADI_TMP_DIR/shadi-slim-mtls" >/dev/null 2>&1 \
@@ -47,7 +50,7 @@ step "watch live progress in another terminal:  bash docs/content/demos/watch-de
 
 # One SLIM node spans both parts below; only killed at the very end.
 step "starting SLIM node..."
-"$BIN" slim start-node >"$LOG/node.log" 2>&1 &
+"$AB" slim start-node >"$LOG/node.log" 2>&1 &
 NODE_PID=$!
 sleep 2
 
@@ -55,34 +58,36 @@ sleep 2
 
 step "Part 1: agents joining, moderator creating channel + inviting..."
 
-# Four coding-agent CLIs join the channel and report their role.
-SHELL_PIDS=()
+# Four coding-agent CLIs wait for the moderator's invitation. `slim join` blocks
+# until invited, so these start first — the moderator invites as soon as the
+# channel opens, and a member that isn't listening yet misses its invite.
+JOIN_PIDS=()
 for a in claude-code codex copilot cursor-agent; do
-  ( sleep 2
-    echo "/slim join $CH --timeout 60"
-    echo "/slim whoami"
-    sleep 6                                   # let every member finish joining
-    echo "/exit"
-  ) | env SHADI_AGENT_ID="$a" "$BIN" shell >"$LOG/$a.log" 2>&1 &
-  SHELL_PIDS+=($!)
+  env SHADI_AGENT_ID="$a" "$AB" slim join --channel "$CH" --timeout-seconds 60 \
+    >"$LOG/$a.log" 2>&1 &
+  JOIN_PIDS+=($!)
 done
+sleep 3                                        # let every join subscribe first
 
-# Moderator (avatar): create the channel, invite all four.
-( echo "/slim create $CH"; sleep 4
-  for a in claude-code codex copilot cursor-agent; do echo "/slim invite agntcy/shadi/$a"; done
-  echo "/slim whoami"
-  sleep 6
-  echo "/exit"
-) | env SHADI_AGENT_ID=avatar "$BIN" shell >"$LOG/avatar.log" 2>&1 &
-SHELL_PIDS+=($!)
+# Moderator (avatar): create the channel and invite all four by name. A peer that
+# joined with `slim join` registers under its own name, which is what --invite
+# takes; --members would address each at the listener its DID implies instead.
+INVITES=()
+for a in claude-code codex copilot cursor-agent; do
+  INVITES+=(--invite "agntcy/shadi/$a")
+done
+env SHADI_AGENT_ID=avatar "$AB" slim group --channel "$CH" "${INVITES[@]}" \
+  >"$LOG/avatar.log" 2>&1 &
+GROUP_PID=$!
 
-for p in "${SHELL_PIDS[@]}"; do wait "$p"; done
-pkill -f "$BIN shell" 2>/dev/null
+sleep 8                                        # let the invites and MLS joins land
+kill -INT "$GROUP_PID" 2>/dev/null; wait "$GROUP_PID" 2>/dev/null
+for p in "${JOIN_PIDS[@]}"; do kill -INT "$p" 2>/dev/null; wait "$p" 2>/dev/null; done
 step "Part 1 done."
 
 # --- Part 2: roll call over A2A's Collaborate op (SLIM group channel underneath) ---
 
-step "Part 2: roll call — every member broadcasting via /slim a2a-collaborate..."
+step "Part 2: roll call — every member broadcasting via slim a2a-collaborate..."
 sleep 1
 COLLAB_PIDS=()
 for a in "${ALL_AGENTS[@]}"; do
@@ -90,7 +95,7 @@ for a in "${ALL_AGENTS[@]}"; do
   for p in "${ALL_AGENTS[@]}"; do
     [ "$p" != "$a" ] && others="${others:+$others,}$p"
   done
-  env SHADI_AGENT_ID="$a" "$BIN" slim a2a-collaborate --agent-id "$a" --peer-agent-ids "$others" \
+  env SHADI_AGENT_ID="$a" "$AB" slim a2a-collaborate --agent-id "$a" --peer-agent-ids "$others" \
     --message "Hi, I am $a — reporting in" --timeout-seconds 15 >"$LOG/$a-collaborate.log" 2>&1 &
   COLLAB_PIDS+=($!)
 done
@@ -114,15 +119,22 @@ step "Part 2 done."
 # CLI's own network/filesystem calls to succeed too. The script continues
 # regardless.
 
+RAN_PART3=0
+if [ -z "$SHADICTL" ]; then
+  step "Part 3 skipped: no shadictl on PATH. agentbridge register --slim-endpoint"
+  step "  needs a sandbox that blocks network by default; install shadictl from"
+  step "  github.com/agntcy/shadi, or point \$SHADICTL at it."
+else
+RAN_PART3=1
 step "Part 3: registering claude-code/codex/copilot/cursor-agent as real agentbridge adapters..."
 mkdir -p "$HOME/.cursor/projects" "$HOME/.cursor/chats" "$HOME/.codex" "$HOME/.claude"
 REGISTER_PIDS=()
 for a in claude-code codex copilot cursor-agent; do
   # register --slim-endpoint refuses to start unless it's running under a SHADI
   # sandbox with network blocked by default — Seatbelt/Landlock/AppContainer
-  # policies are inherited by child processes, so wrapping it in shadictl is
+  # policies are inherited by child processes, so wrapping it in a sandbox is
   # enough to confine whatever CLI tool the adapter spawns to run a task.
-  env SHADI_AGENT_ID="$a" TMPDIR="$SHADI_TMP_DIR" "$BIN" --net-block --net-allow "$SLIM_ENDPOINT" \
+  env SHADI_AGENT_ID="$a" TMPDIR="$SHADI_TMP_DIR" "$SHADICTL" --net-block --net-allow "$SLIM_ENDPOINT" \
     --read "$SHADI_TMP_DIR" --write "$SHADI_TMP_DIR" \
     --read "$HOME" \
     --write "$HOME/.cursor" --write "$HOME/.codex" --write "$HOME/.claude" \
@@ -173,10 +185,11 @@ env SHADI_AGENT_ID=avatar "$AB" delegate "$REPORT_PROMPT" --to claude-code \
 step "Part 3 done."
 
 for p in "${REGISTER_PIDS[@]}"; do kill -INT "$p" 2>/dev/null; wait "$p" 2>/dev/null; done
+fi
 
-# Every process this script spawned is already tracked and reaped above (SHELL_PIDS,
-# COLLAB_PIDS, REGISTER_PIDS, NODE_PID) — deliberately NOT using a blanket
-# `pkill -f target/debug/shadictl|agentbridge` here, since that would also kill any
+# Every process this script spawned is already tracked and reaped above (JOIN_PIDS,
+# GROUP_PID, COLLAB_PIDS, REGISTER_PIDS, NODE_PID) — deliberately NOT using a blanket
+# `pkill -f target/debug/agentbridge` here, since that would also kill any
 # other run-demo.sh instance running concurrently on this machine.
 kill "$NODE_PID" 2>/dev/null
 wait "$NODE_PID" 2>/dev/null
@@ -191,6 +204,7 @@ for a in claude-code codex copilot cursor-agent; do
   strip <"$LOG/$a.log" | grep -iE "joined|role:|did:|human:"
   strip <"$LOG/$a-collaborate.log" | grep -iE "^broadcast|^  "
 done
+if [ "$RAN_PART3" = 1 ]; then
 echo
 echo "================ agentbridge: local listeners ================"
 strip <"$LOG/list-local.log"
@@ -207,5 +221,6 @@ strip <"$LOG/copilot-delegate.log" | sed -n '/^Response from/,$p'
 echo
 echo "-- claude-code: synthesized report --"
 strip <"$LOG/claude-code-delegate.log" | sed -n '/^Response from/,$p'
+fi
 echo
 echo "logs: $LOG"

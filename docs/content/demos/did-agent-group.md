@@ -6,7 +6,7 @@ creates a channel and invites four coding-agent CLIs — **claude-code**, **code
 own `did:key`, and every DID is **derived from the same human key**, so the mesh can
 tell which human an agent belongs to.
 
-It uses only `shadictl` shell commands. You can run it two ways:
+It uses only `agentbridge slim` commands. You can run it two ways:
 
 - **One command (recommended):** `bash docs/content/demos/run-demo.sh` orchestrates the whole
   flow — node, moderator, four agents, invites, an A2A roll-call broadcast, and real
@@ -16,9 +16,10 @@ It uses only `shadictl` shell commands. You can run it two ways:
   tails every per-agent log live (including ones from later phases, as they're
   created) so you can watch progress in real time instead of waiting for the final
   summary.
-- **By hand:** drive the `shadictl` shell across a terminal per agent (steps 1–6
-  below). Best for exploring; note `/slim join` blocks, so mind the choreography and
-  use generous `--timeout` values.
+- **By hand:** run one `agentbridge slim` command per agent terminal (steps 1–6
+  below). Best for exploring; note that `slim join` and `slim group` both stay in
+  the foreground, so mind the choreography and use generous `--timeout-seconds`
+  values.
 
 ## What this shows
 
@@ -30,7 +31,7 @@ It uses only `shadictl` shell commands. You can run it two ways:
   join and are admitted against a DID allow-list.
 - **Role-visible UX** — `create`, `invite`, and `whoami` surface the DID, the human
   it belongs to, and the moderator/participant role.
-- **A2A-native group messaging** — `/slim a2a-collaborate` broadcasts and receives
+- **A2A-native group messaging** — `slim a2a-collaborate` broadcasts and receives
   through A2A's `Message` type (SLIM's group/multicast is used underneath A2A via
   the SLIMRPC `Collaborate` RPC, not instead of it), with `slim-src` attribution.
 - **Real coding-agent CLIs in the loop** — `agentbridge` wraps the actual `claude`/
@@ -42,7 +43,7 @@ It uses only `shadictl` shell commands. You can run it two ways:
 
 ```bash
 # 1. Build the CLI
-cargo build -p agntcy-shadi-cli   # produces target/debug/shadictl
+cargo build -p agntcy-agentbridge-cli   # produces target/debug/agentbridge
 
 # 2. Generate mTLS material for the SLIM transport (one CA + client/server certs)
 export DEMO=/tmp/shadi-did-demo
@@ -79,105 +80,119 @@ You don't have to precompute the table — any agent prints its own DID with `wh
 In a fresh terminal, `source demo-env.sh`, then:
 
 ```bash
-SHADI_AGENT_ID=claude-code target/debug/shadictl shell
-# in the shell:
-/slim whoami
-#   agent agntcy/shadi/claude-code
-#     auth:  did
-#     role:  none
-#     did:   did:key:z6MkhRuJgsaipjWB6No8RUGD4P7fnn8qGBZKK5C5zGJjPZa1
-#     human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
-/exit
+SHADI_AGENT_ID=claude-code target/debug/agentbridge slim whoami
+```
+
+```text
+agent agntcy/shadi/claude-code
+  auth:  did
+  role:  none
+  did:   did:key:z6MkhRuJgsaipjWB6No8RUGD4P7fnn8qGBZKK5C5zGJjPZa1
+  human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
 ```
 
 Collect each agent's `did:` line to build `SLIM_MEMBER_DIDS`.
 
-## 3. Moderator: start the node and open the channel
+## 3. Moderator: start the SLIM node
 
-**Terminal M** (`source demo-env.sh` first):
+**Terminal M** (`source demo-env.sh` first). The node stays in the foreground for
+the whole demo:
 
 ```bash
-SHADI_AGENT_ID=avatar target/debug/shadictl shell
+SHADI_AGENT_ID=avatar target/debug/agentbridge slim start-node
 ```
 
 ```text
-/slim start node
 started SLIM node on 127.0.0.1:47560
-
-/slim create agntcy/shadi/dev-room
-created channel agntcy/shadi/dev-room as moderator agntcy/shadi/avatar
-  (did:key:z6Mkix7tAk25UD8f4Uy7tTxn1FAErhGZ7rfifBgrvdKgzM82) — human did:key:z6MkhVT…
-
-/slim whoami
-  agent agntcy/shadi/avatar
-    auth:  did
-    role:  moderator
-    did:   did:key:z6Mkix7tAk25UD8f4Uy7tTxn1FAErhGZ7rfifBgrvdKgzM82
-    human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
 ```
 
-## 4. Each agent joins the channel
+## 4. Each agent waits to be invited
 
-Open a terminal per agent (`source demo-env.sh` first). Each `join` blocks, listening
-for the moderator's invite; give it a generous timeout so it stays up while you invite
-everyone in step 5.
+Open a terminal per agent (`source demo-env.sh` first). `slim join` subscribes to
+the channel and then **blocks**, waiting for the moderator's invitation — so start
+these *before* step 5. Subscribing does not require the channel to exist yet.
 
 **Terminal claude-code:**
 
 ```bash
-SHADI_AGENT_ID=claude-code target/debug/shadictl shell
+SHADI_AGENT_ID=claude-code target/debug/agentbridge slim join \
+  --channel agntcy/shadi/dev-room --timeout-seconds 120
 ```
 
 ```text
-/slim join agntcy/shadi/dev-room --timeout 120
-joined group session for channel agntcy/shadi/dev-room as agntcy/shadi/claude-code
-
-/slim whoami
-  agent agntcy/shadi/claude-code
-    auth:  did
-    role:  participant
-    did:   did:key:z6MkhRuJgsaipjWB6No8RUGD4P7fnn8qGBZKK5C5zGJjPZa1
-    human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
+agent agntcy/shadi/claude-code
+  auth:  did
+  role:  none
+  did:   did:key:z6MkhRuJgsaipjWB6No8RUGD4P7fnn8qGBZKK5C5zGJjPZa1
+  human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
+waiting up to 120s for an invitation to agntcy/shadi/dev-room
 ```
 
 Repeat in three more terminals with `SHADI_AGENT_ID=codex`, `copilot`, and
-`cursor-agent` (same `/slim join agntcy/shadi/dev-room --timeout 120`).
+`cursor-agent` (same `slim join` command). Each stays attached until interrupted;
+without `--timeout-seconds` it waits indefinitely.
 
-## 5. Moderator: invite the four agents
+## 5. Moderator: open the channel and invite the four
 
-Back in **Terminal M**, invite each agent by name. Each `invite` completes as that
-agent's `join` (step 4) responds and the MLS join finishes:
+Back in **Terminal M** — in a second moderator terminal, since step 3's node holds
+the first. `slim group` creates the channel, invites every member, and then stays
+attached as moderator until you interrupt it:
 
-```text
-/slim invite agntcy/shadi/claude-code
-invited agntcy/shadi/claude-code to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-/slim invite agntcy/shadi/codex
-invited agntcy/shadi/codex to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-/slim invite agntcy/shadi/copilot
-invited agntcy/shadi/copilot to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-/slim invite agntcy/shadi/cursor-agent
-invited agntcy/shadi/cursor-agent to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+```bash
+SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+  --channel agntcy/shadi/dev-room \
+  --invite agntcy/shadi/claude-code \
+  --invite agntcy/shadi/codex \
+  --invite agntcy/shadi/copilot \
+  --invite agntcy/shadi/cursor-agent
 ```
 
-Each agent terminal reports `joined group session …` — the group is now formed: one
-human's moderator plus its four coding-agent CLIs, every member cryptographically
-identified by a `did:key` admitted against the shared allow-list.
+```text
+created channel agntcy/shadi/dev-room as moderator agntcy/shadi/avatar
+  (did:key:z6Mkix7tAk25UD8f4Uy7tTxn1FAErhGZ7rfifBgrvdKgzM82) — human did:key:z6MkhVT…
+agent agntcy/shadi/avatar
+  auth:  did
+  role:  moderator
+  did:   did:key:z6Mkix7tAk25UD8f4Uy7tTxn1FAErhGZ7rfifBgrvdKgzM82
+  human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
+invited agntcy/shadi/claude-code to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/shadi/codex to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/shadi/copilot to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/shadi/cursor-agent to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+channel agntcy/shadi/dev-room is open with 4 invited member(s); interrupt to close it
+```
+
+Each agent terminal reports `joined agntcy/shadi/dev-room; interrupt to leave` — the
+group is now formed: one human's moderator plus its four coding-agent CLIs, every
+member cryptographically identified by a `did:key` admitted against the shared
+allow-list.
+
+`--invite` takes a SLIM name literally, which is what a peer that joined with
+`slim join` registers under. To build the group from the Directory instead, pass
+`--members skill:…`, `--members did:…` or `--members running:…`: those resolve to
+candidates addressed at the listener their DID implies, and form the group's trust
+set — that is the [Agent Directory Discovery Demo](dir-group-discovery.md).
 
 ## 6. Roll call — every agent introduces itself
 
-Messaging always goes through **A2A**, not raw SLIM bytes: `/slim a2a-collaborate`
+Messaging always goes through **A2A**, not raw SLIM bytes: `slim a2a-collaborate`
 drives the SLIMRPC `Collaborate` RPC — an A2A operation that broadcasts each
 `Message` you send to every other member of a SLIM group channel, and streams back
 everyone else's messages with `metadata["slim-src"]` identifying the sender. Every
 member (moderator included) both sends its own intro and listens for everyone
-else's, in one call — no `/slim create`/`invite`/`join` needed for this step, since
+else's, in one call — no `slim group`/`slim join` needed for this step, since
 `Collaborate` forms its own group session (it's independent of the moderator/role
 session from steps 3–5 above).
 
 **Each terminal — moderator and all four agents — runs the same shape (e.g. claude-code):**
 
+```bash
+SHADI_AGENT_ID=claude-code target/debug/agentbridge slim a2a-collaborate \
+  --peer-agent-ids codex,copilot,cursor-agent,avatar \
+  --message "Hi, I am claude-code — reporting in" --timeout-seconds 15
+```
+
 ```text
-/slim a2a-collaborate codex,copilot,cursor-agent,avatar --message Hi, I am claude-code — reporting in --timeout 15
 broadcast "Hi, I am claude-code — reporting in" to 4 peer(s); received:
   Hi, I am codex — reporting in
   Hi, I am copilot — reporting in
@@ -195,18 +210,30 @@ Everything so far shows *identity* and *messaging*. This step wires in the real
 thing: **`agentbridge`** wraps the actual installed `claude`, `codex`, `copilot`,
 and `cursor-agent` CLIs as SLIM/A2A listeners, so a delegated task really invokes
 that CLI and returns its real output — using the *same* DID identity from step 1
-(agentbridge checks `SHADI_SLIM_AUTH=did` the same way `shadictl` does). Outbound
+(agentbridge reads the same `SHADI_SLIM_AUTH=did` environment from step 1). Outbound
 A2A text is DID-signed; unsigned inbound parks as `AUTH_REQUIRED`.
 
 **Each agent terminal (e.g. claude-code)** — registers a live adapter backed by the
 real CLI, reachable at `agntcy/shadi/claude-code-a2a`. `agentbridge register
---slim-endpoint` refuses to start unless it's running under a SHADI sandbox with
-network blocked by default — Seatbelt/Landlock/AppContainer policies are inherited
-by child processes, so wrapping it in `shadictl` is enough to constrain whatever CLI
-tool the adapter spawns to run a task, with no extra code:
+--slim-endpoint` refuses to start unless it is already running under a sandbox that
+blocks network by default: a remote-reachable listener must not execute tasks
+unsandboxed. agentbridge implements no sandbox of its own — it probes for one, so
+**any** confinement satisfies it, and the kernel policy is inherited by whatever CLI
+the adapter spawns to run a task.
+
+Under a container, with nothing from SHADI:
 
 ```bash
-SHADI_AGENT_ID=claude-code target/debug/shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
+docker run --network=none ... agentbridge register --tool claude-code \
+  --command "$(pwd)" --a2a-listen "$SLIM_ENDPOINT"
+```
+
+Or under [SHADI](https://github.com/agntcy/shadi)'s `shadictl`, whose Seatbelt /
+Landlock / AppContainer policies give the same guarantee — build it from that
+repository, it is not part of agentbridge:
+
+```bash
+SHADI_AGENT_ID=claude-code shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
   --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
   target/debug/agentbridge register --tool claude-code \
   --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT"
@@ -305,14 +332,16 @@ SHADI); that's an environment issue, not a bug in this wiring.
 - Because every DID is HKDF-derived from `SLIM_HUMAN_SEED`, the `human:` line is the
   same for all five, which is how the mesh attributes each agent to its human.
 - Switching the whole group back to the legacy shared secret is just
-  `unset SHADI_SLIM_AUTH` (then the shell uses `SLIM_SHARED_SECRET`); the same
-  `create`/`invite`/`join` commands work, without the DID lines.
+  `unset SHADI_SLIM_AUTH` (the commands then use `SLIM_SHARED_SECRET`); `slim group`
+  and `slim join` work the same way, without the DID lines.
 
 ## Notes and limitations
 
-- `/slim join` **blocks** (listening for the moderator's invite) — an agent terminal
-  will appear to "hang" until invited, or the timeout elapses. That is expected.
-- `/slim a2a-collaborate` also blocks for its `--timeout`, since it stays listening
+- `slim join` **blocks** (listening for the moderator's invite) — an agent terminal
+  will appear to "hang" until invited, or the timeout elapses. That is expected, and
+  it stays attached afterwards; interrupt it to leave. `slim group` stays in the
+  foreground as moderator the same way.
+- `slim a2a-collaborate` also blocks for its `--timeout-seconds`, since it stays listening
   for other members' broadcasts for that whole window after sending its own intro.
 - Verified live with the full 5-member group (moderator + 4 coding-agent CLIs):
   every member reliably receives all four peers' intros, in either order, across
@@ -333,4 +362,4 @@ SHADI); that's an environment issue, not a bug in this wiring.
 - Continue with a multi-turn coding loop (two lines of Rust per agent, round-robin until tests pass) in the [Round-robin Rust Demo](collab-rust.md).
 - Read the concept-level model behind this demo in [SLIM and A2A](../slim_a2a.md).
 - See [AgentBridge](../agentbridge.md) for the full CLI coding-agent interconnect this demo exercises.
-- Look up exact `shadictl`/`agentbridge` flags in the [CLI Reference](../cli.md).
+- Look up exact `agentbridge` flags in the [CLI Reference](../cli.md).

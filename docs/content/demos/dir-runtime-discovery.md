@@ -49,11 +49,17 @@ the skills it was given, so nothing here spends tokens.
 
 ## Prerequisites
 
-1. Build the CLIs
+1. Build the CLI
 
     ```bash
-    cargo build -p agntcy-shadi-cli -p agntcy-agentbridge-cli
+    cargo build -p agntcy-agentbridge-cli
     ```
+
+    This demo also sandboxes each listener with `shadictl`, from
+    [SHADI](https://github.com/agntcy/shadi) — build it from that repository, it
+    is not part of agentbridge. `agentbridge register` only requires *some*
+    sandbox that blocks network by default, so `docker run --network=none` works
+    too; the `--net-allow` grants below then become published ports.
 
 2. Build dirctl with runtime discovery (dirctl daemon + dirctl runtime list)
 
@@ -175,7 +181,7 @@ Failed:          0
 
 ```bash
 source docs/content/demos/demo-env-runtime.sh
-target/debug/shadictl --net-block \
+shadictl --net-block \
   --net-allow 127.0.0.1:19960 --net-allow schema.oasf.outshift.com:443 \
   --net-allow localhost:8888 --read ~/.dir --read ~/.config/dirctl \
   --read "$SHADI_DIRCTL_BINARY" \
@@ -393,7 +399,7 @@ login, so give it a credential it reads from its environment:
 ```bash
 source docs/content/demos/demo-env-runtime.sh
 export ANTHROPIC_API_KEY=…            # or CLAUDE_CODE_OAUTH_TOKEN=…
-target/debug/shadictl --net-block \
+shadictl --net-block \
   --net-allow 127.0.0.1:19970 --net-allow schema.oasf.outshift.com:443 \
   --net-allow localhost:8888 --net-allow api.anthropic.com:443 \
   --read ~/.dir --read ~/.config/dirctl --read "$SHADI_DIRCTL_BINARY" \
@@ -410,7 +416,7 @@ target/debug/shadictl --net-block \
 ```bash
 source docs/content/demos/demo-env-runtime.sh
 export CODEX_API_KEY=…
-target/debug/shadictl --net-block \
+shadictl --net-block \
   --net-allow 127.0.0.1:19971 --net-allow schema.oasf.outshift.com:443 \
   --net-allow localhost:8888 --net-allow api.openai.com:443 \
   --read ~/.dir --read ~/.config/dirctl --read "$SHADI_DIRCTL_BINARY" \
@@ -476,7 +482,7 @@ own included ([shadi#320](https://github.com/agntcy/shadi/issues/320)).
 
 ```bash
 source docs/content/demos/demo-env-runtime.sh
-target/debug/shadictl --net-block \
+shadictl --net-block \
   --net-allow 127.0.0.1:19950 --net-allow schema.oasf.outshift.com:443 \
   --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
   -- target/debug/agentbridge register --tool fake-harness \
@@ -503,16 +509,16 @@ records: the `running:<skill>` member source finds them through
 `dirctl runtime list` instead of a record search. This step uses that demo's
 environment and SLIM setup, not `demo-env-runtime.sh`: in each terminal
 `source docs/content/demos/demo-env-dir.sh` (it sets `SLIM_ENDPOINT` and the
-mTLS material) and start the node with `shadictl slim start-node`. That script
+mTLS material) and start the node with `agentbridge slim start-node`. That script
 clears `SLIM_MEMBER_DIDS` and doesn't pick a `dirctl`, so after sourcing it, put
-the moderator's DID (from `/slim whoami`, as that demo shows) in each agent's
+the moderator's DID (from `agentbridge slim whoami`, as that demo shows) in each agent's
 `SLIM_MEMBER_DIDS`, and point `SHADI_DIRCTL_BINARY` at the `dirctl` built in the
 prerequisites. Then announce each agent with a skill and a SLIM endpoint:
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
 export SLIM_MEMBER_DIDS="did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76"   # the moderator
-target/debug/shadictl --net-block \
+shadictl --net-block \
   --net-allow "$SLIM_ENDPOINT" --net-allow schema.oasf.outshift.com:443 \
   --net-allow 127.0.0.1:19953 \
   --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" \
@@ -536,19 +542,20 @@ Then the moderator resolves the group from running agents:
 ```bash
 source docs/content/demos/demo-env-dir.sh
 export SHADI_DIRCTL_BINARY="$HOME/go/bin/dirctl-dev"
-target/debug/shadictl slim create-group \
+SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+  --channel agntcy/shadi/runtime-room \
   --members "running:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
-  --runtime localhost:8888 \
-  agntcy/shadi/runtime-room
+  --runtime localhost:8888
 ```
 
 `running:` trusts what the agents say about themselves: any workload the
 runtime reports with a matching skill gets its DID into the group's trust set.
 Use it only on a runtime whose workloads you trust.
 
-and continues as in that demo's steps 6–7 (`/slim join`, `/slim invite`,
-`/slim invite-from running:…`). Only agents that announced their DID
-(`--dir-announce`) become members; containers don't carry one yet.
+`slim group` then creates the channel, invites each resolved agent at the
+listener its DID implies, and stays attached as moderator — as in that demo's
+steps 5–6. Only agents that announced their DID (`--dir-announce`) become
+members; containers don't carry one yet.
 
 ## 9. Containers
 

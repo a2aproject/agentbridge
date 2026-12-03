@@ -4,7 +4,7 @@
 #
 # Unlike demo-env.sh (docs/content/demos/did-agent-group.md), this file
 # deliberately does NOT set SLIM_MEMBER_DIDS for the moderator — the whole
-# point of this demo is that `shadictl slim create-group` resolves the
+# point of this demo is that `agentbridge slim group --members` resolves the
 # group's trust set from Agent Directory discovery instead of a hand-written
 # allow-list. Each *member* terminal still needs the moderator's own DID in
 # its own SLIM_MEMBER_DIDS to admit the moderator's invite — export it
@@ -13,7 +13,7 @@
 # All DIDs below are HKDF-derived from SLIM_HUMAN_SEED (salt
 # "shadi-agent-derive") with the agent names avatar / copilot / codex /
 # claude-code, so they are deterministic for this seed. Re-derive with
-# `/slim whoami` per agent if you change the seed.
+# `agentbridge slim whoami` per agent if you change the seed.
 
 export SHADI_SLIM_AUTH=did                         # select DID-JWT admission
 export SLIM_HUMAN_SEED="shadi-dir-demo-human-root-secret"
