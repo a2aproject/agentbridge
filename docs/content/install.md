@@ -1,16 +1,16 @@
 # Install the CLI
 
-The released `agentbridge` archives, Homebrew formula and WinGet manifest are
-still produced by [shadi](https://github.com/agntcy/shadi), which published
-this CLI before the split — they install the same binary this repository
-builds. Moving that pipeline here is tracked in
-[#42](https://github.com/agntcy/agentbridge/issues/42).
+This repository builds, signs and publishes the `agentbridge` archives, the
+Homebrew formula and the WinGet manifest. The 0.4.0 assets the formula points
+at are still hosted on [shadi](https://github.com/agntcy/shadi), which
+published this CLI before the split; the next `agntcy-agentbridge-cli` release
+moves them here.
 
 ## macOS
 
 ```bash
-brew tap agntcy/shadi https://github.com/agntcy/shadi
-brew install agntcy/shadi/agentbridge
+brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
+brew install agntcy/agentbridge/agentbridge
 ```
 
 ## Windows
@@ -26,10 +26,10 @@ winget upgrade --id AGNTCY.agentbridge -e
 
 The `agntcy-agentbridge-cli` release tag carries archives for Linux (`x86_64`
 and `aarch64`), macOS (`arm64` and `x86_64`) and Windows (`x86_64`), each with
-a SHA-256 checksum and a Sigstore bundle.
+a SHA-256 checksum, a Sigstore bundle and a build-provenance attestation.
 
-shadi's `install.sh` installs `shadictl` only, so on Linux take the archive
-from that release or build from source.
+There is no install script: on Linux take the archive from the release or
+build from source.
 
 ## From source
 
