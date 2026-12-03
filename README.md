@@ -4,6 +4,7 @@
 [![Docs](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml)
 [![codecov](https://codecov.io/gh/agntcy/agentbridge/branch/main/graph/badge.svg)](https://codecov.io/gh/agntcy/agentbridge)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/agntcy/agentbridge/badge)](https://scorecard.dev/viewer/?uri=github.com/agntcy/agentbridge)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17381/badge)](https://www.bestpractices.dev/projects/17381)
 
 **AgentBridge** is the agent interconnect over A2A. It wraps a CLI coding
 agent — Claude Code, Copilot, Codex, Cursor Agent, Goose, opencode, or any
