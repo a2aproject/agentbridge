@@ -1,6 +1,7 @@
 # Documentation
 
 [![Docs](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml)
+[![Docs Site](https://img.shields.io/badge/docs-agntcy.github.io%2Fagentbridge-blue)](https://agntcy.github.io/agentbridge)
 [![codecov](https://codecov.io/gh/agntcy/agentbridge/branch/main/graph/badge.svg)](https://codecov.io/gh/agntcy/agentbridge)
 [![CI](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml)
 
