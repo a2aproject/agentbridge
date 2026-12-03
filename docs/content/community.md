@@ -6,16 +6,15 @@ hide:
 
 ---
 
-# SHADI Community
+# AgentBridge Community
 
-Contributors to **Secure Host for Agentic AI Dynamic Instantiation (SHADI)** work
-in the open on the runtime, the sandboxing and secrets model, the SLIM/A2A
-transport integration, and agentbridge. If you run SHADI to launch agents
-safely, embed its Rust crates, or connect coding agents through
-agentbridge, the links below are where the work happens — repo, Discord, and
-community meetings.
+Contributors to **AgentBridge** work in the open on the A2A interconnect: the
+bridge and its adapters, the MAS coordination runtime, and the SLIM transport
+integration. If you connect agents across hosts, bridge a coding tool, or
+embed the `agntcy-agentbridge-*` crates, the links below are where the work
+happens — repo, Discord, and community meetings.
 
-SHADI is developed within
+AgentBridge is developed within
 [AGNTCY](https://github.com/agntcy), alongside SLIM, Agent Directory, and other
 infrastructure for open, vendor-neutral agent communication.
 
@@ -23,7 +22,7 @@ infrastructure for open, vendor-neutral agent communication.
 
 ## Connect with us
 
-Stay involved with the AGNTCY community and SHADI contributors:
+Stay involved with the AGNTCY community and AgentBridge contributors:
 
 - **[AGNTCY Discord server](https://discord.gg/FbEnSHXD34)** — chat with maintainers and contributors
 - **[AGNTCY Meeting Calendar](https://zoom-lfx.platform.linuxfoundation.org/meetings/agntcy?view=week)** — working group and community meetings
@@ -36,13 +35,21 @@ Stay involved with the AGNTCY community and SHADI contributors:
 
 <div class="grid cards" markdown>
 
+- :fontawesome-brands-github:{ .lg .middle } **[agntcy/agentbridge](https://github.com/agntcy/agentbridge)**
+
+    This repository — the bridge, MAS, A2A and the SLIM transport.
+
+- :fontawesome-brands-github:{ .lg .middle } **[agntcy/polis](https://github.com/agntcy/polis)**
+
+    Identity and trust — `did:key` identities, trust policy, and credentials.
+
 - :fontawesome-brands-github:{ .lg .middle } **[agntcy/shadi](https://github.com/agntcy/shadi)**
 
-    Reference implementation — Rust runtime, sandboxing, secrets, encrypted memory, and CLI.
+    Host confinement — sandbox policy, encrypted memory, and the `shadictl` CLI.
 
 - :fontawesome-brands-github:{ .lg .middle } **[agntcy/slim](https://github.com/agntcy/slim)**
 
-    Secure Low-Latency Interactive Messaging — the transport SHADI uses for agent-to-agent sessions.
+    Secure Low-Latency Interactive Messaging — the transport AgentBridge uses for agent-to-agent sessions.
 
 - :fontawesome-brands-github:{ .lg .middle } **[agntcy/dir](https://github.com/agntcy/dir)**
 
@@ -52,7 +59,7 @@ Stay involved with the AGNTCY community and SHADI contributors:
 
 ## Contribute
 
-Help build SHADI by contributing code, reporting bugs, or suggesting
+Help build AgentBridge by contributing code, reporting bugs, or suggesting
 enhancements. Pick up a good first issue, review open pull requests, or read
 the [contributing guide](https://github.com/agntcy/agentbridge/blob/main/CONTRIBUTING.md)
 to get started.

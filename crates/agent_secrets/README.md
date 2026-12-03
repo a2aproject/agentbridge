@@ -68,8 +68,9 @@ export SHADI_KEYRING_PATH=/path/to/agent_secrets.db           # optional
 Anyone who can read both the keyring file and its password file can decrypt
 every item, so keep them out of every sandbox grant. Every profile grants the
 working directory, so don't launch a sandbox from `$HOME` or a parent of the
-keyring. See [Security](../../docs/content/security.md#linux-keyring-file-backend)
-for the paths to avoid.
+keyring. The paths to avoid are documented with the secret store in
+[polis](https://github.com/agntcy/polis), which owns this crate after the
+split.
 
 ### 1Password (optional)
 Enable the `onepassword` Cargo feature and set environment variables to use

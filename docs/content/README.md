@@ -1,11 +1,10 @@
 # Documentation
 
-[![Docs](https://github.com/agntcy/shadi/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/agntcy/shadi/actions/workflows/docs-pages.yml)
-[![Docs Site](https://img.shields.io/badge/docs-agntcy.github.io%2Fshadi-blue)](https://agntcy.github.io/shadi)
-[![codecov](https://codecov.io/gh/agntcy/shadi/branch/main/graph/badge.svg)](https://codecov.io/gh/agntcy/shadi)
-[![CI](https://github.com/agntcy/shadi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agntcy/shadi/actions/workflows/ci.yml)
+[![Docs](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml)
+[![codecov](https://codecov.io/gh/agntcy/agentbridge/branch/main/graph/badge.svg)](https://codecov.io/gh/agntcy/agentbridge)
+[![CI](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml)
 
-This folder holds the content for the SHADI documentation site built with
+This folder holds the content for the AgentBridge documentation site built with
 MkDocs; the site config lives in [`docs/mkdocs/`](../mkdocs/mkdocs.yml).
 
 Run locally, from the repo root:

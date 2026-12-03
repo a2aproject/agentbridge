@@ -1,241 +1,96 @@
-# API and Integration Guide
+# Library Guide
 
-This guide describes SHADI APIs and integration patterns for applications.
+The CLI is one consumer of `agntcy-agentbridge`. The crates are usable
+directly when you want to bridge something the bundled adapters do not cover,
+or embed coordination in your own binary.
 
-## Quickstart flow
+## Bridging a new kind of agent
 
-```bash
-# 1) Fetch human public key from GitHub and store DID artifacts.
-cargo run -p agntcy-shadi-cli -- did-from-github --user alice --out human.did.json
+Two ways in, depending on how much control you want.
 
-# 2) Store the human OpenPGP secret key locally.
-cargo run -p agntcy-shadi-cli -- put-key --key human/gpg --in /path/to/human-secret.asc
+### The subprocess protocol
 
-# 3) Derive agent identities and keys.
-cargo run -p agntcy-shadi-cli -- derive-agent-did --secret human/gpg --name agent-a --prefix agents
-```
-
-```mermaid
-flowchart LR
-  A[GitHub GPG public key] --> B[did-from-github]
-  B --> C[Human DID + DID doc]
-  D[Local OpenPGP secret key] --> E[put-key]
-  E --> F[Secret store: human/gpg]
-  F --> G[derive-agent-did]
-  G --> H[Agent keys + DIDs]
-  H --> I[Secret store: agents/*]
-```
-
-## Listing context and long-term memory
-
-To list secrets stored for an app or agent, use `shadictl`:
+The quickest path: anything that can read and write JSON on stdio can be
+bridged with no Rust at all, through `GenericStdioAdapter`.
 
 ```bash
-cargo run -p agntcy-shadi-cli -- --list-keychain --list-prefix agents/
-cargo run -p agntcy-shadi-cli -- --list-keychain --list-prefix apps/
+agentbridge register --tool generic-stdio --command ./my-agent
 ```
 
-Avoid printing secret values. Pass key names to helpers that resolve secrets
-inside SHADI.
+The wire format is documented in
+[AgentBridge in depth](agentbridge.md).
 
-To list or search long-term memory in the encrypted SQLCipher store, use the
-`shadictl memory` helper so keys stay in SHADI:
+### The `CliAdapter` trait
 
-```bash
-cargo run -p agntcy-shadi-cli -- memory list \
-  --db "${SHADI_TMP_DIR:-./.tmp}/shadi-memory.db" \
-  --key-name shadi/memory/sqlcipher_key \
-  --scope app --limit 50
-```
-
-```bash
-cargo run -p agntcy-shadi-cli -- memory search \
-  --db "${SHADI_TMP_DIR:-./.tmp}/shadi-memory.db" \
-  --key-name shadi/memory/sqlcipher_key \
-  --scope app --query policy --limit 10
-```
-
-## Integration overview
-
-Most applications integrate SHADI in three layers:
-
-1. **Identity and session verification**: validate a DID/VC presentation.
-2. **Secrets access**: gate reads and writes to the secret store.
-3. **Sandbox execution** (optional): run agents with OS-level restrictions.
-
-## Rust API
-
-The Rust integration surface lives in `agent_secrets`.
-
-### Core traits and types
-
-- `SecretStore`: storage backend (platform keychain by default).
-- `AgentVerifier`: verifies a session before secret access, and each A2A
-  request before it is sent (`verify_request`, which defaults to `verify`).
-- `SessionContext`: session metadata used by `AgentVerifier`.
-- `RequestContext`: one A2A request as `verify_request` sees it: a locally
-  generated `evaluation_id`, the sender-chosen message id, the destination
-  DID, and the message text only when the verifier's `wants_content` is true.
-- `AgentSecretAccess`: gatekeeper for per-session secret access.
-- `SecretBytes`: zeroizing wrapper for secret material.
-
-### Example: verify then access secrets
+For a native adapter, implement `CliAdapter`:
 
 ```rust
-use agent_secrets::{AgentSecretAccess, AgentVerifier, SecretError, SessionContext};
-
-struct AllowVerifier;
-
-impl AgentVerifier for AllowVerifier {
-    fn verify(&self, session: &SessionContext) -> Result<(), SecretError> {
-        if session.verified {
-            Ok(())
-        } else {
-            Err(SecretError::NotAuthorized)
-        }
-    }
-}
-
-fn main() -> Result<(), SecretError> {
-    let store = agent_secrets::default_store();
-    let verifier = AllowVerifier;
-    let access = AgentSecretAccess::new(store.as_ref(), &verifier);
-
-    let mut session = SessionContext::new("agent-1", "session-1");
-    session.verified = true;
-
-    access.put_for_session(&session, "app/config", b"secret")?;
-    let secret = access.get_for_session(&session, "app/config")?;
-    let value = secret.expose(|bytes| bytes.to_vec());
-
-    println!("secret len: {}", value.len());
-    Ok(())
+pub trait CliAdapter: Send + Sync {
+    fn agent_id(&self) -> &AgentId;
+    fn snapshot_context(&self) -> Result<ContextPacket, CliAdapterError>;
+    fn inject_context(&self, ctx: &ContextPacket) -> Result<(), CliAdapterError>;
+    fn execute_prompt(&self, prompt: &str) -> Result<String, CliAdapterError>;
+    // ...plus a scoped variant of execute_prompt
 }
 ```
 
-### SessionContext fields
+- `snapshot_context` / `inject_context` are what **handoff** uses to move a
+  session between tools.
+- `execute_prompt` is what **delegate** and **coordinate** drive.
+- The scoped variant keeps concurrent callers in separate harness sessions
+  rather than interleaving turns in a shared one. The default implementation
+  ignores the scope, which is right for an adapter that holds no session.
 
-`SessionContext` includes:
+Nothing in the trait knows it is wrapping a coding tool.
 
-- `agent_id`: logical agent identifier
-- `session_id`: per-session identifier
-- `verified`: whether verification succeeded
-- `claims`: list of DID/VC claims
-- `did`: the session's derived agent DID, if identity verification set one
+## Context that moves between agents
 
-Your verifier should set `verified` after validating a DID/VC presentation.
+`ContextPacket` is the unit of handoff, with `CodeContext`,
+`ConversationMessage`, `FileSnapshot` and `ArtifactPayload` alongside it:
 
-## Key provisioning for agents
-
-Use `shadictl` to ingest OpenPGP keys and derive agent DIDs without invoking
-OS `gpg`:
-
-```bash
-cargo run -p agntcy-shadi-cli -- \
-  put-key --key human/gpg --in /path/to/human-secret.asc
-
-cargo run -p agntcy-shadi-cli -- \
-  derive-agent-did --secret human/gpg --name agent-a --prefix agents
+```rust
+use agentbridge::{ContextPacket, CodeContext, ConversationMessage};
 ```
 
-Generated keys and DID artifacts are stored under:
+`handoff --save` writes one to disk and `--from-file` replays it, so a packet
+is also a durable artefact, not only a wire message.
 
-- `agents/agent-a/private`
-- `agents/agent-a/public`
-- `agents/agent-a/did`
-- `agents/agent-a/diddoc`
+## Confinement
 
-## End-to-end flow: GitHub GPG identity to agent DIDs
+Before exposing anything remotely, check that the process is confined:
 
-This flow starts from a human's GitHub GPG identity and produces a collection
-of agent DIDs and key material stored in the SHADI secret store.
-
-1. Fetch the public OpenPGP key from GitHub and create a DID document:
-
-    ```bash
-    cargo run -p agntcy-shadi-cli -- \
-      did-from-github --user alice --out human.did.json
-    ```
-
-    This stores the human DID and DID document under:
-
-    - `github/alice/did`
-    - `github/alice/diddoc`
-
-2. Import the human OpenPGP secret key locally (private material never comes
-from GitHub):
-
-    ```bash
-    cargo run -p agntcy-shadi-cli -- \
-      put-key --key human/gpg --in /path/to/human-secret.asc
-    ```
-
-3. Derive agent identities and keys from the human secret key:
-
-    ```bash
-    cargo run -p agntcy-shadi-cli -- \
-      derive-agent-did --secret human/gpg --name agent-a --prefix agents
-
-    cargo run -p agntcy-shadi-cli -- \
-      derive-agent-did --secret human/gpg --name agent-b --prefix agents
-    ```
-
-    Each derived agent writes keys and DID artifacts to:
-
-    - `agents/<agent>/private`
-    - `agents/<agent>/public`
-    - `agents/<agent>/did`
-    - `agents/<agent>/diddoc`
-
-4. In your app, verify sessions using the human DID/VC and then grant secrets
-access to the agent sessions.
-
-## Sandbox integration (fundamental)
-
-The sandbox launcher is a core SHADI feature. Agents should run under an OS
-sandbox by default to enforce least-privilege execution.
-
-Invoke `shadictl` with policy flags and a command to execute:
-
-```bash
-cargo run -p agntcy-shadi-cli -- \
-  --allow . \
-  --read / \
-  --net-block \
-  -- \
-  ./your-agent --arg value
+```rust
+if !agentbridge::confinement::network_confined() {
+    // refuse to start
+}
 ```
 
-If keychain access is restricted in the sandbox, broker a secret outside the
-sandbox and inject it as an environment variable:
+This asks the kernel rather than the caller — see
+[Security Notes](security.md#what-a-task-can-do). It is a small probe held in
+this repository on purpose, so that requiring confinement does not mean
+depending on one particular sandbox.
 
-```bash
-cargo run -p agntcy-shadi-cli -- \
-  --inject-keychain app/config=APP_CONFIG \
-  -- \
-  ./your-agent
-```
+## Coordination
 
-## Error handling
+`agentbridge_mas` is re-exported as `agentbridge::agentbridge_mas`, with the
+runtime, epoch discipline, engines and adapter traits behind
+[ASSEMBLY and CONVERGE](assembly-converge.md). `LiveA2ATaskAdapter` dispatches
+tasks over A2A; `LiveSlimMessagingAdapter` and `LiveSlimGroupSender` carry
+group messaging with receipt acknowledgements.
 
-Rust APIs return `SecretError`:
+## Discovery
 
-- `NotSupported`: operation not supported by the selected backend
-- `NotAuthorized`: session verification failed
-- `InvalidInput`: key does not exist or malformed input
-- `StorageFailure`: backend failure or OS error
+- `dir_registry` — publish and read OASF records in the Agent Directory.
+- `local_registry` — on-host leases, which is what `list --local` reads.
+- `member_source` — resolve who belongs in a group, by skill, by DID, or from
+  an explicit list.
 
-## Recommended integration steps
+## Telemetry
 
-1. Generate or import a human OpenPGP key and store it with `put-key`.
-2. Derive agent DIDs and keypairs with `derive-agent-did`.
-3. Implement a DID/VC verification callback in your app.
-4. Set `session.verified = true` only after verification succeeds.
-5. Use `AgentSecretAccess` to access secrets.
-6. Run the agent under a sandbox policy if needed.
+Spans come from the shared telemetry crate; see [Telemetry](telemetry.md).
 
 ## Next steps
 
-- See the full flag/command reference in the [CLI Reference](cli.md).
-- Review sandbox profiles and policy files in [Sandbox and Policies](sandbox.md).
-- Connect agents to each other via [SLIM and A2A](slim_a2a.md).
+- [Architecture](architecture.md) — how the crates depend on each other.
+- [AgentBridge in depth](agentbridge.md) — the mechanism in full.
+- [CLI Reference](cli.md) — the same capabilities from the command line.

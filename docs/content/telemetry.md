@@ -1,24 +1,26 @@
 # Telemetry
 
-SHADI uses OpenTelemetry spans to trace core runtime activity and SecOps workflows.
-Telemetry is opt-in and only enabled when an exporter or console output is configured.
+AgentBridge emits OpenTelemetry spans for its commands and listeners.
+Telemetry is opt-in: with no exporter and no console output configured, it is
+a no-op.
 
 ## Environment Variables
 
-The core runtime (shadictl), agentbridge, and the SecOps agent
-respect the standard OpenTelemetry variables below.
+Every `agentbridge` command respects the standard OpenTelemetry variables
+below.
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT`: OTLP/HTTP endpoint for trace export.
   - Example: `http://localhost:4318`
-- `OTEL_SERVICE_NAME`: Override the service name reported by SHADI components.
-  - Defaults: `shadi-core` (shadictl) and `agentbridge` (every agentbridge command).
-- `SHADI_OTEL_CONSOLE`: Set to `1` to print spans to stdout when no OTLP endpoint is set.
-  agentbridge ignores it: its console output follows `RUST_LOG`.
+- `OTEL_SERVICE_NAME`: Override the reported service name.
+  - Default: `agentbridge`, for every agentbridge command.
+- `SHADI_OTEL_CONSOLE`: Honoured by other consumers of the shared telemetry
+  crate; agentbridge ignores it, because its console output follows
+  `RUST_LOG`.
 - `SHADI_OTEL_FILE`: Write JSON trace logs to a local file (one JSON object per line).
 
 ## Local Collector Setup
 
-You can run a local OpenTelemetry Collector and point SHADI to it.
+Run a local OpenTelemetry Collector and point agentbridge at it.
 
 Example `otelcol.yaml`:
 
@@ -44,32 +46,24 @@ Run the collector:
 otelcol --config otelcol.yaml
 ```
 
-Then set the endpoint and launch SHADI:
+Then set the endpoint and run a command:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-export OTEL_SERVICE_NAME=shadi-core
-shadictl --policy ./policy.json -- echo "hello"
+agentbridge list --local
 ```
 
 ## Local Trace Files
 
-To write trace logs directly to disk, set `SHADI_OTEL_FILE`:
+To write trace records directly to disk, set `SHADI_OTEL_FILE`:
 
 ```bash
-export SHADI_OTEL_FILE=.shadi/traces.jsonl
-shadictl --policy ./policy.json -- echo "hello"
+export SHADI_OTEL_FILE=./traces.jsonl
+agentbridge list --local
 ```
 
-You can inspect the logs with `shadictl`:
-
-`--file` is a flag on `trace` itself, so it comes before the subcommand:
-
-```bash
-shadictl trace --file .shadi/traces.jsonl list --limit 50
-shadictl trace --file .shadi/traces.jsonl list --name shadi.sandbox.run
-shadictl trace --file .shadi/traces.jsonl summary
-```
+Each line is one JSON object. [shadi](https://github.com/agntcy/shadi)
+documents a `trace` command for reading such a file.
 
 ## Notes
 
@@ -77,10 +71,12 @@ shadictl trace --file .shadi/traces.jsonl summary
   tracing is a no-op.
 - agentbridge exports spans at `info` and above, whatever `RUST_LOG` says; its console
   output keeps `RUST_LOG`, `warn` by default.
-- Service naming is standardized under the `service.namespace=shadi` resource attribute
-  so core runtime and SecOps spans can be correlated.
+- Service naming is standardised under the `service.namespace=shadi` resource
+  attribute, so spans from the three repositories still correlate. The prefix
+  predates the split; renaming is
+  [agntcy/shadi#481](https://github.com/agntcy/shadi/issues/481).
 
 ## Next steps
 
-- See the full `trace` command reference in the [CLI Reference](cli.md).
-- Return to the operator workflow in [Operations](operations.md).
+- [CLI Reference](cli.md) — the commands that emit these spans.
+- [AgentBridge in depth](agentbridge.md) — what the listeners do.

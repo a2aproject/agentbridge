@@ -14,11 +14,24 @@ cargo install agntcy-agentbridge-cli
 
 From a checkout of this repository, `cargo install --path crates/agentbridge_cli`.
 
-The examples below wrap `agentbridge` in `shadictl`, the sandbox launcher from
-[agntcy/shadi](https://github.com/agntcy/shadi) — `register --slim-endpoint`
-and `register --a2a-listen` refuse to start unless network is blocked by
-default. Any sandbox that does that works; `shadictl` is the one these examples
-use.
+## Confinement is required
+
+`register --slim-endpoint` and `register --a2a-listen` refuse to start unless
+the kernel already confines this process's network. The check probes the
+kernel rather than trusting an environment variable, so **any** sandbox
+satisfies it:
+
+```bash
+docker run --network=none ... agentbridge register --tool claude-code ...
+```
+
+`unshare -n`, `bwrap --unshare-net`, a systemd unit with `PrivateNetwork=`,
+gVisor, Firejail and `shadictl --net-block` all work equally. agentbridge
+ships no sandbox of its own and depends on none.
+
+The worked examples below use `shadictl`, the sandbox launcher from
+[agntcy/shadi](https://github.com/agntcy/shadi), because it also grants the
+specific paths a listener needs. Substitute your own sandbox freely.
 
 ## Commands
 
@@ -29,8 +42,8 @@ service so remote callers can reach it over SLIMRPC and/or official A2A
 unicast (gRPC, JSON-RPC, or HTTP+JSON).
 
 > **Security:** `register --slim-endpoint` and `register --a2a-listen` refuse
-> to start unless they're running under a SHADI sandbox with network blocked
-> by default — wrap them in `shadictl`, as shown below, and `--read` the
+> to start unless the kernel confines this process's network. The examples
+> below use `shadictl`; whichever sandbox you use, `--read` the
 > directory holding certificates (`$SHADI_TMP_DIR/shadi-slim-mtls` for SLIM,
 > `$SHADI_TMP_DIR/shadi-a2a-tls` for non-loopback unicast) so the listener can
 > still read its own cert under the sandbox. On macOS, resolve
@@ -324,12 +337,12 @@ stdout:  {"ok":true,"data":"fn parse(...) { ... }"}
 >
 > That decides *who* may send a task. It doesn't constrain *what* the task can
 > do once it runs, so `register --slim-endpoint` and `register --a2a-listen`
-> separately refuse to start unless they're running under a SHADI sandbox
-> with network blocked by default — wrap them in
-> `shadictl --net-block --net-allow <listen-addr> --`. Kernel
-> sandboxes (Seatbelt/Landlock/AppContainer) are inherited by child processes,
-> so this confines whatever CLI tool the adapter spawns with no extra code in
-> agentbridge itself. The CLI can reach only the listed ports: give it its API
+> separately refuse to start unless the kernel confines this process's
+> network — for example `shadictl --net-block --net-allow <listen-addr> --`
+> or `docker run --network=none`. Kernel sandboxes
+> (Seatbelt/Landlock/AppContainer, namespaces) are inherited by child
+> processes, so this confines whatever CLI tool the adapter spawns with no
+> sandboxing code in agentbridge itself. The CLI can reach only the listed ports: give it its API
 > endpoint as `--net-allow api.example.com:443` (port 443 to any host), or add
 > `--watch-policy` to enforce host names.
 

@@ -4,7 +4,7 @@
 multi-agent systems. It owns group semantics: epochs, event discipline,
 finalization, and the engines that apply a class update.
 
-The site page is [SHADI MAS](../../docs/content/shadi-mas.md). The two
+The site page is [AgentBridge MAS](../../docs/content/mas.md). The two
 group phases are
 [ASSEMBLY and CONVERGE](../../docs/content/assembly-converge.md).
 
