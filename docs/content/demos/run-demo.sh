@@ -108,14 +108,12 @@ step "Part 2 done."
 # codex checks real disk usage, copilot ranks real processes by CPU, and
 # claude-code is given both real outputs and asked to synthesize a report — each
 # step depends on the previous agent's real result, not a canned reply.
-# A failed delegate below usually means the CLI isn't installed/authenticated
-# on this machine, or that the sandbox --net-block/--read policy above is
-# narrower than what that CLI itself needs (its own API endpoints, install
-# path, or credential/config directory aren't in --net-allow/--read) — not a
-# SHADI bug. The policy here only grants what agentbridge's own SLIM listener
-# needs; add tool-specific --read and --net-allow HOST:443 entries if you want the wrapped
-# CLI's own network/filesystem calls to succeed too. The script continues
-# regardless.
+# Each wrapped CLI must be installed and signed in on this machine, and the
+# sandbox must let it reach its own API. Defaults cover claude-code
+# (api.anthropic.com) and codex (chatgpt.com); for another account type or CLI
+# add hosts with DEMO_NET_ALLOW="host:443,host:443" and directories with
+# DEMO_WRITE="/path,/path". A delegate that fails with no output usually means
+# a missing grant. The script continues regardless.
 
 RAN_PART3=0
 if [ -z "$SHADICTL" ]; then
@@ -125,7 +123,10 @@ if [ -z "$SHADICTL" ]; then
 else
 RAN_PART3=1
 step "Part 3: registering claude-code/codex/copilot/cursor-agent as real agentbridge adapters..."
-mkdir -p "$HOME/.cursor/projects" "$HOME/.cursor/chats" "$HOME/.codex" "$HOME/.claude"
+mkdir -p "$HOME/.cursor/projects" "$HOME/.cursor/chats" "$HOME/.codex" "$HOME/.claude" "$HOME/.copilot"
+GRANTS=()
+for h in api.anthropic.com:443 chatgpt.com:443 ${DEMO_NET_ALLOW//,/ }; do GRANTS+=(--net-allow "$h"); done
+for d in ${DEMO_WRITE//,/ }; do GRANTS+=(--write "$d"); done
 REGISTER_PIDS=()
 for a in claude-code codex copilot cursor-agent; do
   # register --slim-endpoint refuses to start unless it's running under a SHADI
@@ -136,6 +137,7 @@ for a in claude-code codex copilot cursor-agent; do
     --write "$SHADI_TMP_DIR" \
     --read "$HOME" \
     --write "$HOME/.cursor" --write "$HOME/.codex" --write "$HOME/.claude" \
+    --write "$HOME/.copilot" "${GRANTS[@]}" \
     --write "$HOME/Library/Keychains" --read /opt/homebrew -- \
     "$AB" register --tool "$a" --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
     >"$LOG/$a-agent.log" 2>&1 &

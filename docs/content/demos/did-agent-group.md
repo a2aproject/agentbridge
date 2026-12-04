@@ -46,7 +46,11 @@ It uses only `agentbridge slim` commands. You can run it two ways:
 brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
 brew install agntcy/agentbridge/agentbridge
 
-# 2. Generate mTLS material for the SLIM transport (one CA + client/server certs)
+# 2. Optional, for step 7 (real coding-agent CLIs): the released sandbox CLI
+brew tap agntcy/shadi https://github.com/agntcy/shadi
+brew install agntcy/shadi/shadictl
+
+# 3. Generate mTLS material for the SLIM transport (one CA + client/server certs)
 export DEMO=/tmp/shadi-did-demo
 bash tools/generate_slim_mtls_certs.sh "$DEMO/shadi-slim-mtls"
 ```
@@ -230,8 +234,8 @@ docker run --network=none ... agentbridge register --tool claude-code \
 ```
 
 Or under [SHADI](https://github.com/agntcy/shadi)'s `shadictl`, whose Seatbelt /
-Landlock / AppContainer policies give the same guarantee — build it from that
-repository, it is not part of agentbridge:
+Landlock / AppContainer policies give the same guarantee — install the released
+`shadictl` (see Prerequisites); it is not part of agentbridge:
 
 ```bash
 SHADI_AGENT_ID=claude-code shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
@@ -250,6 +254,14 @@ Repeat for `codex`, `copilot`, and `cursor-agent` (same shape, `--tool <name>`).
 `--allow "$SHADI_TMP_DIR/agentbridge-local"` lets the listener write its lease
 there, which `agentbridge list --local` reads; the rest of `$SHADI_TMP_DIR`
 (the mTLS material) stays read-only.
+
+That policy only lets the listener itself run, and the wrapped CLI inherits it.
+To have the CLI do real work, also grant what it needs: its API host
+(`--net-allow api.anthropic.com:443` for claude-code, `chatgpt.com:443` for
+codex) and write access to its config directory (`~/.claude`, `~/.codex`,
+`~/.copilot`, `~/.cursor`). [`run-demo.sh`](run-demo.sh) grants these;
+set `DEMO_NET_ALLOW="host:443,..."` or `DEMO_WRITE="/path,..."` to add more, for
+example a different Copilot API host for an organization account.
 
 Then, from any terminal, list the listeners this machine just started:
 
@@ -354,9 +366,12 @@ SHADI); that's an environment issue, not a bug in this wiring.
   states the sender, which is enough for this demo).
 - `agentbridge register --tool claude-code|codex|copilot|cursor-agent` needs that
   CLI actually installed (and authenticated) on PATH. A `delegate` failure
-  usually means the target CLI itself errored (auth, unsupported model, etc.),
-  not the SLIM/A2A wiring — the response text includes the real error from that
-  CLI so it's easy to tell apart.
+  usually means the target CLI itself errored (auth, unsupported model, a
+  network host the sandbox blocks, etc.), not the SLIM/A2A wiring — the response
+  text includes the real error from that CLI so it's easy to tell apart.
+- Step 7 needs an `agentbridge` that includes the closed-admission fix
+  ([#87](https://github.com/agntcy/agentbridge/issues/87)); on 0.5.1 and earlier
+  the `register --slim-endpoint` listeners refuse to start without a message gate.
 
 ## Next steps
 
