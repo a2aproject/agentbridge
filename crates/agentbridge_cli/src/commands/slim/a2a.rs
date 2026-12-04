@@ -1046,6 +1046,16 @@ mod tests {
     }
 
     #[test]
+    fn collaborate_shell_args_default_to_a_greeting_from_avatar() {
+        let args = parse_shell_a2a_collaborate_args(&["peer-a,peer-b"]).expect("parse");
+
+        assert_eq!(args.peer_agent_ids, "peer-a,peer-b");
+        assert_eq!(args.agent_id, "avatar");
+        assert_eq!(args.message, "hello from agentbridge A2A");
+        assert_eq!(args.timeout_seconds, 20);
+    }
+
+    #[test]
     fn collect_message_value_stops_at_next_flag() {
         let (message, next_index) = collect_message_value(
             &["hello", "from", "avatar", "--stream", "--timeout", "7"],
