@@ -1207,6 +1207,24 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_dirctl_that_cannot_be_executed_points_at_the_sandbox() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = dirctl_env_lock();
+        let bin = tempfile::tempdir().unwrap();
+        let script = bin.path().join("dirctl");
+        std::fs::write(&script, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
+
+        let err = dirctl_json(&["info", "bafytestcid"], "localhost:1");
+
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
+        let err = err.unwrap_err().to_string();
+        assert!(err.contains("The sandbox may not allow running programs from that path"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_pinned_signer_is_passed_to_dirctl_verify() {
         use std::os::unix::fs::PermissionsExt;
         let _guard = dirctl_env_lock();
