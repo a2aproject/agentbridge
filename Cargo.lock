@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "agntcy-agentbridge"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "a2a-lf",
  "a2a-server-lf",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "agntcy-agentbridge-a2a"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "a2a-client-lf",
  "a2a-grpc",
@@ -231,7 +231,7 @@ dependencies = [
 
 [[package]]
 name = "agntcy-agentbridge-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "a2a-client-lf",
  "a2a-grpc",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "agntcy-agentbridge-mas"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "a2a-client-lf",
  "a2a-lf",
@@ -311,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "agntcy-agentbridge-transport-slim"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "agntcy-polis-identity",
  "agntcy-polis-secrets",

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.7.0...agntcy-agentbridge-v0.7.1) - 2026-12-04
+
+### Added
+
+- *(cli)* add agentbridge dir, moved from shadictl ([#112](https://github.com/agntcy/agentbridge/pull/112))
+
+### Other
+
+- docs site updates ([#79](https://github.com/agntcy/agentbridge/pull/79))
+
 ## [0.7.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.6.0...agntcy-agentbridge-v0.7.0) - 2026-12-03
 
 ### Fixed
