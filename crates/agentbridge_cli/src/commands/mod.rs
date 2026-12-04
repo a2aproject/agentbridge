@@ -2,6 +2,7 @@ pub mod announce;
 pub mod card;
 pub mod coordinate;
 pub mod delegate;
+pub mod dir;
 pub mod egress;
 pub mod handoff;
 pub mod list;

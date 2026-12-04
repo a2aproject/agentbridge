@@ -171,7 +171,7 @@ pub fn publish_record(
 
 // --- Helpers -----------------------------------------------------------------
 
-pub(crate) fn dirctl_binary() -> String {
+pub fn dirctl_binary() -> String {
     std::env::var("SHADI_DIRCTL_BINARY").unwrap_or_else(|_| "dirctl".to_string())
 }
 

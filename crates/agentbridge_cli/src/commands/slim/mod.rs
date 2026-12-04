@@ -235,12 +235,12 @@ pub fn run(command: SlimCmd) -> anyhow::Result<()> {
 
 /// The secret store these commands read the SLIM shared secret from.
 #[cfg(not(test))]
-fn open_default_store() -> Box<dyn polis_secrets::SecretStore> {
+pub(crate) fn open_default_store() -> Box<dyn polis_secrets::SecretStore> {
     polis_secrets::default_store()
 }
 
 #[cfg(test)]
-fn open_default_store() -> Box<dyn polis_secrets::SecretStore> {
+pub(crate) fn open_default_store() -> Box<dyn polis_secrets::SecretStore> {
     Box::new(test_store::Fake)
 }
 

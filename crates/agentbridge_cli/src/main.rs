@@ -395,6 +395,8 @@ enum Cmd {
         #[command(subcommand)]
         command: commands::slim::SlimCmd,
     },
+    /// Interact with the AGNTCY Agent Directory via dirctl.
+    Dir(commands::dir::DirCli),
 }
 
 /// The console keeps RUST_LOG, warn by default. Traces go to the collector
@@ -539,6 +541,13 @@ fn main() {
 
     let result = match cli.command {
         Cmd::Slim { command } => commands::slim::run(command),
+        Cmd::Dir(cli) => match commands::dir::run(cli) {
+            0 => Ok(()),
+            code => {
+                polis_telemetry::shutdown();
+                std::process::exit(code);
+            }
+        },
         Cmd::Register {
             tool,
             name,
