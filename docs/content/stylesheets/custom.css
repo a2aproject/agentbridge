@@ -1,105 +1,27 @@
+/* Copyright AGNTCY Contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ----------------------------------------------------------------------------
+   Look and feel: Material's own indigo palette in both schemes, Google Sans,
+   a flat centred landing page and rounded cards with a soft shadow.
+---------------------------------------------------------------------------- */
+
+:root,
 [data-md-color-scheme="default"] {
-  --md-primary-fg-color: rgb(243, 246, 253);
-  --md-primary-bg-color: rgb(2, 81, 175);
-  --md-primary-fg-color--dark: rgb(243, 246, 253);
-
-  --md-accent-fg-color: rgb(2, 81, 175);
-
-  --md-default-fg-color: rgb(28, 30, 33);
-  --md-default-fg-color--light: rgb(28, 30, 33);
-  --md-default-fg-color--lighter: #00000052;
-  --md-default-fg-color--lightest: #00000012;
-
-  --md-default-bg-color: rgb(239, 243, 252);
-  --md-default-bg-color--light: #e8eefb;
-  --md-default-bg-color--lighter: #eff3fc;
-  --md-default-bg-color--lightest: #f5f8fd;
-
-  --md-footer-fg-color: rgb(2, 81, 175);
-  --md-footer-fg-color--light: rgb(28, 30, 33);
-  --md-footer-fg-color--lighter: rgb(28, 30, 33);
-  --md-footer-bg-color: rgb(232, 238, 251);
-  --md-footer-bg-color--dark: #00000052;
-  --md-typeset-a-color: rgb(2, 81, 175);
-
-  --md-typeset-table-color--light: #e8eefb;
+  --agentbridge-blue: hsl(215deg 73% 51%);
+  --agentbridge-shadow: 0 2px 6px hsl(0deg 0% 0% / 10%);
 }
 
 [data-md-color-scheme="slate"] {
-  --md-primary-fg-color: rgb(3, 20, 43);
-  --md-primary-bg-color: rgb(251, 175, 70);
-
-  --md-accent-fg-color: rgb(251, 175, 70);
-
-  --md-default-fg-color: rgb(227, 227, 227);
-  --md-default-fg-color--light: rgb(227, 227, 227);
-  --md-default-fg-color--lighter: rgb(237, 237, 237);
-  --md-default-fg-color--lightest: rgb(3, 20, 43);
-
-  --md-default-bg-color: rgb(3, 20, 43);
-  --md-code-bg-color: rgb(0, 42, 77);
-  --md-typeset-color: rgb(227, 227, 227);
-
-  --md-footer-fg-color: rgb(251, 175, 70);
-  --md-footer-fg-color--light: rgb(227, 227, 227);
-  --md-footer-fg-color--lighter: rgb(227, 227, 227);
-  --md-footer-bg-color: rgb(3, 20, 43);
-  --md-footer-bg-color--dark: #00000052;
-  --md-typeset-a-color: rgb(251, 175, 70) !important;
-  --md-typeset-a-color--hover: rgb(251, 175, 70) !important;
-
-  --md-footer-meta-bg-color: rgb(232, 238, 251);
-  --md-typeset-table-color--light: rgb(0, 42, 77);
-  --md-code-fg-color: rgb(248, 248, 242);
+  --agentbridge-blue: hsl(213deg 85% 62%);
+  --agentbridge-shadow: 0 2px 6px hsl(0deg 0% 0% / 30%);
 }
 
-[data-md-color-scheme="slate"] .md-header,
-[data-md-color-scheme="slate"] .md-tabs {
-  background-color: var(--md-primary-fg-color) !important;
-}
-
-[data-md-color-scheme="default"] .md-search__form {
-  background-color: rgb(236, 237, 240);
-  color: var(--md-primary-bg-color);
-}
-
-[data-md-color-scheme="default"] .md-search__form:hover {
-  background-color: rgb(236, 237, 240);
-}
-
-[data-md-color-scheme="slate"] .md-search__form {
-  background-color: rgb(0, 42, 77);
-  color: var(--md-primary-bg-color) !important;
-}
-
-[data-md-color-scheme="slate"] .md-search__form:hover {
-  background-color: rgb(0, 42, 77);
-}
-
-[data-md-color-scheme="default"] .md-search__input::placeholder {
-  color: #9ea2a8;
-}
-
-[data-md-color-scheme="slate"] .md-search__input::placeholder {
-  color: #59616b;
-}
-
-.md-footer {
-  box-shadow: 0 0 0.2rem #0000001a, 0 0.2rem 0.4rem #0003;
-  background-color: var(--md-footer-bg-color);
-  color: var(--md-default-fg-color);
-}
-
-.md-footer-meta {
-  background-color: var(--md-footer-bg-color);
-}
-
-.md-footer__link {
-  color: var(--md-default-fg-color);
-}
-
-.md-footer__link:hover {
-  color: var(--md-typeset-a-color);
+/* A wider reading area on large screens. */
+@media screen and (min-width: 76.25em) {
+  .md-grid {
+    max-width: min(80%, 84rem);
+  }
 }
 
 .md-copyright--centered,
@@ -107,55 +29,11 @@
   width: 100%;
   text-align: center;
   font-size: 0.75rem;
-  color: var(--md-default-fg-color--light);
 }
 
-html [data-md-color-scheme="slate"] .md-nav--primary .md-nav__title[for="__drawer"] {
-  background-color: var(--md-default-bg-color);
-}
-
-[data-md-color-scheme="default"] .logo-dark {
-  display: none !important;
-}
-
-[data-md-color-scheme="slate"] .logo-light {
-  display: none !important;
-}
-
-.md-sidebar--primary .md-nav__link--active {
-  font-weight: 700;
-  border-radius: 0.25rem;
-}
-
-.md-sidebar--primary .md-nav__link {
-  padding-top: 5px;
-  padding-bottom: 5px;
-  padding-left: 10px;
-}
-
-[data-md-color-scheme="default"] .md-sidebar--primary .md-nav__link--active {
-  background-color: rgb(220, 226, 238);
-}
-
-[data-md-color-scheme="slate"] .md-sidebar--primary .md-nav__link--active {
-  background-color: rgb(12, 31, 54);
-}
-
-.md-nav__title {
-  font-size: 0 !important;
-}
-
-.md-nav__title img {
-  font-size: initial !important;
-}
-
-.md-header__ellipsis > :first-child {
-  display: none !important;
-}
-
-[data-md-color-scheme="default"] code {
-  background-color: rgb(246, 248, 250) !important;
-}
+/* ----------------------------------------------------------------------------
+   Mermaid: readable labels and indigo nodes in both schemes
+---------------------------------------------------------------------------- */
 
 .md-typeset .mermaid {
   text-align: center;
@@ -165,31 +43,18 @@ html [data-md-color-scheme="slate"] .md-nav--primary .md-nav__title[for="__drawe
   max-width: 100%;
 }
 
-.md-typeset .mermaid .label,
-.md-typeset .mermaid .cluster-label,
-.md-typeset .mermaid .edgeLabel,
-.md-typeset .mermaid .nodeLabel,
-.md-typeset .mermaid .messageText,
-.md-typeset .mermaid .noteText,
-.md-typeset .mermaid .loopText,
-.md-typeset .mermaid .labelText,
-.md-typeset .mermaid .actor > text,
-.md-typeset .mermaid .sectionTitle,
-.md-typeset .mermaid .taskText,
-.md-typeset .mermaid .taskTextOutsideRight,
-.md-typeset .mermaid .taskTextOutsideLeft {
-  color: var(--md-default-fg-color) !important;
-  fill: var(--md-default-fg-color) !important;
+[data-md-color-scheme="default"] .md-typeset .mermaid {
+  --agentbridge-node-bg: hsl(231deg 55% 96%);
+  --agentbridge-node-stroke: var(--md-primary-fg-color);
+  --agentbridge-label: hsl(0deg 0% 13%);
+  --agentbridge-edge: hsl(0deg 0% 29%);
 }
 
-.md-typeset .mermaid .edgeLabel rect,
-.md-typeset .mermaid .labelBox,
-.md-typeset .mermaid .labelBkg,
-.md-typeset .mermaid .loopText > tspan,
-.md-typeset .mermaid .note,
-.md-typeset .mermaid .note rect {
-  fill: var(--md-default-bg-color) !important;
-  opacity: 0.95;
+[data-md-color-scheme="slate"] .md-typeset .mermaid {
+  --agentbridge-node-bg: hsl(231deg 18% 24%);
+  --agentbridge-node-stroke: hsl(231deg 55% 78%);
+  --agentbridge-label: hsl(0deg 0% 94%);
+  --agentbridge-edge: hsl(0deg 0% 88%);
 }
 
 .md-typeset .mermaid .node rect,
@@ -197,18 +62,10 @@ html [data-md-color-scheme="slate"] .md-nav--primary .md-nav__title[for="__drawe
 .md-typeset .mermaid .node circle,
 .md-typeset .mermaid .node ellipse,
 .md-typeset .mermaid .node path,
-.md-typeset .mermaid .actor,
-.md-typeset .mermaid .note,
 .md-typeset .mermaid .label-container {
-  fill: var(--md-footer-bg-color) !important;
-  stroke: var(--md-typeset-a-color) !important;
-  stroke-width: 1.1px !important;
-}
-
-.md-typeset .mermaid .cluster rect {
-  fill: var(--md-footer-bg-color) !important;
-  stroke: var(--md-typeset-a-color) !important;
-  opacity: 0.6;
+  fill: var(--agentbridge-node-bg) !important;
+  stroke: var(--agentbridge-node-stroke) !important;
+  stroke-width: 1.25px !important;
 }
 
 .md-typeset .mermaid .node rect,
@@ -219,102 +76,189 @@ html [data-md-color-scheme="slate"] .md-nav--primary .md-nav__title[for="__drawe
   ry: 8px;
 }
 
-[data-md-color-scheme="slate"] .md-typeset .mermaid .label,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .cluster-label,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .edgeLabel,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .nodeLabel,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .messageText,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .noteText,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .loopText,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .labelText,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .sectionTitle,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .taskText,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .taskTextOutsideRight,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .taskTextOutsideLeft,
-[data-md-color-scheme="slate"] .md-typeset .mermaid text,
-[data-md-color-scheme="slate"] .md-typeset .mermaid tspan {
-  color: var(--md-default-fg-color) !important;
-  fill: var(--md-default-fg-color) !important;
+.md-typeset .mermaid .cluster rect {
+  fill: var(--agentbridge-node-bg) !important;
+  stroke: var(--agentbridge-node-stroke) !important;
+  opacity: 0.6;
 }
 
-[data-md-color-scheme="slate"] .md-typeset .mermaid .node rect,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .node polygon,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .node circle,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .node ellipse,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .node path,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .actor,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .note,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .label-container {
-  fill: rgb(6, 48, 86) !important;
-  stroke: var(--md-primary-bg-color) !important;
-  stroke-width: 1.25px !important;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.18));
+.md-typeset .mermaid .label,
+.md-typeset .mermaid .cluster-label,
+.md-typeset .mermaid .edgeLabel,
+.md-typeset .mermaid .nodeLabel,
+.md-typeset .mermaid text,
+.md-typeset .mermaid tspan {
+  color: var(--agentbridge-label) !important;
+  fill: var(--agentbridge-label) !important;
 }
 
-[data-md-color-scheme="slate"] .md-typeset .mermaid .cluster rect {
-  fill: rgb(8, 25, 46) !important;
-  stroke: var(--md-primary-bg-color) !important;
-  stroke-width: 1.1px !important;
-  opacity: 0.72;
+.md-typeset .mermaid .edgeLabel rect,
+.md-typeset .mermaid .labelBkg {
+  fill: var(--md-default-bg-color) !important;
+  opacity: 0.95;
 }
 
-[data-md-color-scheme="slate"] .md-typeset .mermaid .edgeLabel rect,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .labelBkg,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .labelBox,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .loopText > tspan,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .note,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .note rect,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .actor,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .actor rect {
-  fill: rgb(3, 20, 43) !important;
-  stroke: var(--md-primary-bg-color) !important;
+.md-typeset .mermaid .edgePath .path,
+.md-typeset .mermaid .flowchart-link {
+  stroke: var(--agentbridge-edge) !important;
 }
 
-[data-md-color-scheme="slate"] .md-typeset .mermaid .edgePath .path,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .flowchart-link,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .messageLine0,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .messageLine1,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .actor-line,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .loopLine {
-  stroke: var(--md-primary-bg-color) !important;
+.md-typeset .mermaid marker path,
+.md-typeset .mermaid .arrowheadPath {
+  fill: var(--agentbridge-edge) !important;
+  stroke: var(--agentbridge-edge) !important;
 }
 
-[data-md-color-scheme="slate"] .md-typeset .mermaid marker path,
-[data-md-color-scheme="slate"] .md-typeset .mermaid .arrowheadPath {
-  fill: var(--md-primary-bg-color) !important;
-  stroke: var(--md-primary-bg-color) !important;
+/* ----------------------------------------------------------------------------
+   Landing page (docs/content/index.md)
+---------------------------------------------------------------------------- */
+
+/* The landing page has no sidebars, so keep it to a comfortable measure. */
+.md-content:has(.agentbridge-hero) {
+  max-width: 54rem;
+  margin-inline: auto;
+}
+
+.md-content:has(.agentbridge-hero) .md-content__button,
+.md-typeset .agentbridge-hero .headerlink {
+  display: none;
+}
+
+.md-typeset .agentbridge-hero {
+  margin: 0 0 2.5rem;
+  padding: 1.5rem 0 0.5rem;
+  text-align: center;
+}
+
+/* The title sizes this box, and the mark fills it: as wide as the title. */
+.md-typeset .agentbridge-hero__title {
+  display: table;
+  margin: 0 auto 0.5rem;
+}
+
+.md-typeset .agentbridge-hero__mark {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 0 0.6rem;
+  color: var(--agentbridge-blue);
+}
+
+.md-typeset .agentbridge-hero h1 {
+  margin: 0;
+  font-size: clamp(2.25rem, 7vw, 3.75rem);
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  line-height: 1.05;
+  color: var(--agentbridge-blue);
+}
+
+.md-typeset .agentbridge-hero__tagline {
+  margin: 0 0 1rem;
+  font-size: 1.1rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .agentbridge-hero__lede {
+  max-width: 42rem;
+  margin: 0 auto 1.75rem;
+  font-size: 1.25rem;
+  line-height: 1.5;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .agentbridge-hero .md-button {
+  margin: 0.25rem 0.2rem;
+}
+
+/* A boxed sample, with an accent edge like a callout. */
+.md-typeset .agentbridge-sample {
+  max-width: 46rem;
+  margin: 1rem auto 3rem;
+  padding: 1.5rem 2rem 1.25rem;
+  background-color: var(--md-default-bg-color);
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-left: 5px solid var(--md-primary-fg-color);
+  border-radius: 10px;
+  box-shadow: var(--agentbridge-shadow);
+}
+
+.md-typeset .agentbridge-sample > p {
+  margin-top: 0;
+  line-height: 1.55;
+}
+
+.md-typeset .agentbridge-sample .highlight {
+  margin: 0 0 1rem;
+}
+
+.md-typeset .agentbridge-sample > p:last-child {
+  margin-bottom: 0;
+}
+
+/* Cards: rounded, with a soft shadow and a lift on hover. */
+.md-typeset .grid.cards > ul > li {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 10px;
+  background-color: var(--md-default-bg-color--light);
+  box-shadow: var(--agentbridge-shadow);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.md-typeset .grid.cards > ul > li:hover {
+  transform: translateY(-2px);
+  border-color: var(--md-primary-fg-color);
+}
+
+/* Four cards make a 2x2 grid, and one column on narrow screens. */
+.md-content:has(.agentbridge-hero) .md-typeset .grid.cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media screen and (max-width: 44.9375em) {
+  .md-content:has(.agentbridge-hero) .md-typeset .grid.cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-typeset .grid.cards > ul > li {
+    transition: none;
+  }
 }
 
 /* ----------------------------------------------------------------------------
    404 page (Material override; GitHub Pages serves site/404.html)
 ---------------------------------------------------------------------------- */
 
-body:has(.shadi-not-found) .md-sidebar--primary,
-body:has(.shadi-not-found) .md-sidebar--secondary {
+body:has(.agentbridge-not-found) .md-sidebar--primary,
+body:has(.agentbridge-not-found) .md-sidebar--secondary {
   display: none;
 }
 
-body:has(.shadi-not-found) .md-content {
+body:has(.agentbridge-not-found) .md-content {
   max-width: none;
 }
 
-body:has(.shadi-not-found) .md-content__inner {
+body:has(.agentbridge-not-found) .md-content__inner {
   display: flex;
   justify-content: center;
   margin: 0 auto;
   padding-top: 3rem;
 }
 
-body:has(.shadi-not-found) .md-content__inner::before {
+body:has(.agentbridge-not-found) .md-content__inner::before {
   display: none;
 }
 
-body:has(.shadi-not-found) .md-content__button,
-body:has(.shadi-not-found) .md-footer__inner {
+body:has(.agentbridge-not-found) .md-content__button,
+body:has(.agentbridge-not-found) .md-footer__inner {
   display: none;
 }
 
-.shadi-not-found {
+.agentbridge-not-found {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -325,125 +269,82 @@ body:has(.shadi-not-found) .md-footer__inner {
   padding: 0 1rem;
 }
 
-.shadi-not-found__code {
+.agentbridge-not-found__code {
   margin: 0 0 0.75rem;
   font-size: clamp(4rem, 12vw, 6.5rem);
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1;
-  background: var(
-    --shadi-hero-gradient,
-    linear-gradient(
-      101.5deg,
-      rgb(251, 171, 44) 0%,
-      rgb(24, 122, 220) 53%,
-      rgb(0, 20, 43) 100%
-    )
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--agentbridge-blue);
 }
 
-.md-typeset .shadi-not-found__title {
+.md-typeset .agentbridge-not-found__title {
   margin: 0 0 1rem;
-  font-weight: 300;
+  font-weight: 400;
   font-size: 1.75rem;
   line-height: 1.25;
   text-align: center;
   color: var(--md-default-fg-color);
 }
 
-.md-typeset .shadi-not-found__lede {
+.md-typeset .agentbridge-not-found__lede {
   margin: 0 0 2rem;
   max-width: 28rem;
   text-align: center;
   text-wrap: balance;
 }
 
-.md-typeset .shadi-not-found__lede p {
+.md-typeset .agentbridge-not-found__lede p {
   margin: 0;
   font-size: 0.95rem;
   line-height: 1.6;
   color: var(--md-default-fg-color--light);
 }
 
-.md-typeset .shadi-not-found__lede p + p {
+.md-typeset .agentbridge-not-found__lede p + p {
   margin-top: 0.35rem;
 }
 
-.shadi-not-found__actions {
+.agentbridge-not-found__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
   justify-content: center;
 }
 
-.md-typeset .shadi-not-found__btn {
+.md-typeset .agentbridge-not-found__btn {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
   padding: 0.6rem 1.5rem;
   border-radius: 50px;
-  background: var(--shadi-action-btn-bg, var(--md-default-bg-color--light));
-  color: var(--shadi-action-btn-color, var(--md-default-fg-color));
-  border: 1px solid var(--shadi-action-btn-border, var(--md-default-fg-color--lightest));
+  background: var(--md-primary-fg-color);
+  border: 1px solid var(--md-primary-fg-color);
+  color: var(--md-primary-bg-color);
   font-size: 0.9rem;
   font-weight: 500;
   text-decoration: none;
   transition:
     transform 0.15s ease,
     box-shadow 0.15s ease,
-    background 0.15s ease,
-    color 0.15s ease;
+    filter 0.15s ease;
 }
 
-.md-typeset .shadi-not-found__btn:not(.shadi-not-found__btn--primary):hover,
-.md-typeset .shadi-not-found__btn:not(.shadi-not-found__btn--primary):focus-visible {
-  color: var(--md-accent-fg-color);
-  background: var(--shadi-action-btn-bg-active, var(--md-default-bg-color));
+.md-typeset .agentbridge-not-found__btn:hover,
+.md-typeset .agentbridge-not-found__btn:focus-visible {
+  color: var(--md-primary-bg-color);
+  filter: brightness(1.1);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 81, 175, 0.12);
+  box-shadow: var(--agentbridge-shadow);
 }
 
-[data-md-color-scheme="slate"] .md-typeset .shadi-not-found__btn:not(.shadi-not-found__btn--primary):hover,
-[data-md-color-scheme="slate"] .md-typeset .shadi-not-found__btn:not(.shadi-not-found__btn--primary):focus-visible {
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-}
-
-.md-typeset .shadi-not-found__btn:focus-visible {
+.md-typeset .agentbridge-not-found__btn:focus-visible {
   outline: 2px solid var(--md-accent-fg-color);
   outline-offset: 3px;
 }
 
-.md-typeset .shadi-not-found__btn svg {
+.md-typeset .agentbridge-not-found__btn svg {
   fill: currentColor;
   height: 1.1em;
   width: 1.1em;
   flex-shrink: 0;
-}
-
-.md-typeset .shadi-not-found__btn--primary {
-  background: var(--md-accent-fg-color);
-  border-color: var(--md-accent-fg-color);
-  color: rgb(255, 255, 255);
-}
-
-[data-md-color-scheme="slate"] .md-typeset .shadi-not-found__btn--primary {
-  color: rgb(3, 20, 43);
-}
-
-.md-typeset .shadi-not-found__btn--primary:hover,
-.md-typeset .shadi-not-found__btn--primary:focus-visible {
-  background: var(--md-accent-fg-color);
-  border-color: var(--md-accent-fg-color);
-  color: rgb(255, 255, 255);
-  filter: brightness(1.08);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 81, 175, 0.2);
-}
-
-[data-md-color-scheme="slate"] .md-typeset .shadi-not-found__btn--primary:hover,
-[data-md-color-scheme="slate"] .md-typeset .shadi-not-found__btn--primary:focus-visible {
-  color: rgb(3, 20, 43);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
