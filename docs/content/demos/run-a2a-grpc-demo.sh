@@ -21,8 +21,8 @@ PYTHON="$(command -v python3)" || { echo "python3 is required"; exit 1; }
 
 "$PYTHON" "$SCRIPT" --self-test || exit 1
 
-SHADI_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-a2a-grpc-demo.XXXXXX)"
-export SHADI_TMP_DIR="$(cd "$SHADI_TMP_DIR_RAW" && pwd -P)"
+AGENTBRIDGE_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-a2a-grpc-demo.XXXXXX)"
+export AGENTBRIDGE_TMP_DIR="$(cd "$AGENTBRIDGE_TMP_DIR_RAW" && pwd -P)"
 # shellcheck source=/dev/null
 source docs/content/demos/demo-env.sh
 # clap register --slim-endpoint reads SLIM_ENDPOINT. Unicast-only must not dual-listen.
@@ -33,11 +33,11 @@ case "$TRANSPORT" in
   *) echo "TRANSPORT must be grpc, jsonrpc, or http+json (got $TRANSPORT)"; exit 1 ;;
 esac
 
-LOG="$SHADI_TMP_DIR/logs"; mkdir -p "$LOG"
-WS="$SHADI_TMP_DIR/workspace"; mkdir -p "$WS"
-PROFILES="$SHADI_TMP_DIR/profiles"; mkdir -p "$PROFILES"
+LOG="$AGENTBRIDGE_TMP_DIR/logs"; mkdir -p "$LOG"
+WS="$AGENTBRIDGE_TMP_DIR/workspace"; mkdir -p "$WS"
+PROFILES="$AGENTBRIDGE_TMP_DIR/profiles"; mkdir -p "$PROFILES"
 export AGENTBRIDGE_PROFILES_DIR="$PROFILES"
-export TMPDIR="$SHADI_TMP_DIR"
+export TMPDIR="$AGENTBRIDGE_TMP_DIR"
 export AGENTBRIDGE_A2A_FORWARD=1
 export AGENTBRIDGE_A2A_PEERS="copilot,codex"
 export PYTHONDONTWRITEBYTECODE=1
@@ -85,11 +85,11 @@ NET_ALLOW_FLAGS=(
 register_one() {
   local id="$1" listen="$2"
   env -u SLIM_ENDPOINT \
-    SHADI_AGENT_ID="$id" TMPDIR="$SHADI_TMP_DIR" \
+    SHADI_AGENT_ID="$id" TMPDIR="$AGENTBRIDGE_TMP_DIR" \
     AGENTBRIDGE_A2A_FORWARD=1 AGENTBRIDGE_A2A_PEERS="$AGENTBRIDGE_A2A_PEERS" \
     AGENTBRIDGE_PROFILES_DIR="$PROFILES" PYTHONDONTWRITEBYTECODE=1 \
     "$BIN" --net-block "${NET_ALLOW_FLAGS[@]}" \
-    --read "$SHADI_TMP_DIR" --write "$SHADI_TMP_DIR" \
+    --read "$AGENTBRIDGE_TMP_DIR" --write "$AGENTBRIDGE_TMP_DIR" \
     --read "$PWD" --read "$HOME" --read /usr --read /opt/homebrew --read /Library \
     --read "$(dirname "$AB")" --read "$(dirname "$BIN")" -- \
     "$AB" register --tool "$id" --command "$WS" --a2a-listen "$listen" \

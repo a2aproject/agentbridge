@@ -185,7 +185,7 @@ fn given_missing_runtime_material_when_bridge_bin_runs_then_runtime_error_is_rep
     let dir = TestDir::new("missing-runtime-material");
     let output = Command::new(bridge_bin())
         .args(["--destination", "agntcy/shadi/avatar"])
-        .env("SHADI_TMP_DIR", dir.path())
+        .env("AGENTBRIDGE_TMP_DIR", dir.path())
         .env("SLIM_SHARED_SECRET", "shared-secret")
         .env_remove("SLIM_TLS_CERT")
         .env_remove("SLIM_TLS_KEY")
@@ -261,7 +261,7 @@ fn given_generated_assets_when_bridge_bin_runs_then_stdio_bridge_completes_succe
 
     let mut child = Command::new(bridge_bin())
         .args(["--destination", "agntcy/shadi/secops-a"])
-        .env("SHADI_TMP_DIR", dir.path())
+        .env("AGENTBRIDGE_TMP_DIR", dir.path())
         .env("SLIM_ENDPOINT", &endpoint)
         .env("SLIM_SHARED_SECRET", TEST_SHARED_SECRET)
         .env("SHADI_AGENT_ID", "avatar")

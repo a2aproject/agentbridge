@@ -86,7 +86,7 @@ flowchart LR
 `register --tool` accepts `generic-stdio` or a bundled profile id
 (`claude-code`, `copilot`, `codex`, `cursor-agent`, `goose`, `opencode`).
 After a listener starts, `agentbridge list --local` shows it (name, DID,
-`slim://…` and/or `http://…`) from the lease file under `$SHADI_TMP_DIR`.
+`slim://…` and/or `http://…`) from the lease file under `$AGENTBRIDGE_TMP_DIR`.
 
 `goose` and `opencode` keep their own provider config (`~/.config/goose`,
 `~/.config/opencode`). Agentbridge does not set a base URL or API key.
@@ -331,7 +331,7 @@ is the portable name (aliases: tool name, SLIM channel
 (`slim://host:port`) and/or a unicast `{binding, url}`, looked up from the
 lease or DIR. Loopback (`127.0.0.1`, `::1`) may be plaintext HTTP. Any other
 bind, including `0.0.0.0`, requires TLS 1.3 from `A2A_TLS_CERT` /
-`A2A_TLS_KEY` (or `$SHADI_TMP_DIR/shadi-a2a-tls/{server.crt,server.key}`).
+`A2A_TLS_KEY` (or `$AGENTBRIDGE_TMP_DIR/shadi-a2a-tls/{server.crt,server.key}`).
 Do not reuse `SLIM_TLS_*`. Verify operator-supplied certificates with
 `openssl x509 -text -noout -in <cert>` before use (expiration, RSA ≥ 2048 or
 P-256+, SHA-2 signatures; self-signed only for lab). `https://` **gRPC**

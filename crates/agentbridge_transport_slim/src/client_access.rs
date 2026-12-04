@@ -77,7 +77,7 @@ impl ClientAccess {
                 }
             }
             None => {
-                let base = tls_dir(var("SHADI_TMP_DIR"));
+                let base = tls_dir(var("AGENTBRIDGE_TMP_DIR"));
                 let identity = match identity {
                     Some(identity) => identity,
                     None => {
@@ -161,7 +161,7 @@ impl ClientAccess {
 
 /// Where the local node's generated mTLS material lives.
 pub fn slim_tls_dir() -> PathBuf {
-    tls_dir(std::env::var_os("SHADI_TMP_DIR"))
+    tls_dir(crate::env::var_os(&crate::env::TMP_DIR))
 }
 
 fn tls_dir(tmp_dir: Option<OsString>) -> PathBuf {
@@ -279,7 +279,7 @@ mod tests {
         dir.tls("client.key");
         let ca = dir.tls("ca.crt");
 
-        let access = resolve(&[("SHADI_TMP_DIR", &dir.0)], Some("avatar")).expect("access");
+        let access = resolve(&[("AGENTBRIDGE_TMP_DIR", &dir.0)], Some("avatar")).expect("access");
 
         assert_eq!(access, ClientAccess::mtls(cert, key, ca));
     }
@@ -293,7 +293,7 @@ mod tests {
         let agent = Path::new("avatar");
 
         let access = resolve(
-            &[("SHADI_TMP_DIR", &dir.0), ("SHADI_AGENT_ID", agent)],
+            &[("AGENTBRIDGE_TMP_DIR", &dir.0), ("SHADI_AGENT_ID", agent)],
             None,
         )
         .expect("access");
@@ -307,7 +307,7 @@ mod tests {
         let agent = Path::new("avatar");
 
         let err = resolve(
-            &[("SHADI_TMP_DIR", &dir.0), ("SHADI_AGENT_ID", agent)],
+            &[("AGENTBRIDGE_TMP_DIR", &dir.0), ("SHADI_AGENT_ID", agent)],
             None,
         )
         .expect_err("no certificate");
@@ -326,7 +326,7 @@ mod tests {
 
         let access = resolve(
             &[
-                ("SHADI_TMP_DIR", &dir.0),
+                ("AGENTBRIDGE_TMP_DIR", &dir.0),
                 ("SLIM_TLS_CERT", &cert),
                 ("SLIM_TLS_KEY", &key),
                 ("SLIM_TLS_CA", &ca),
@@ -355,7 +355,7 @@ mod tests {
         dir.tls("client.crt");
         dir.tls("client.key");
 
-        let err = resolve(&[("SHADI_TMP_DIR", &dir.0)], None).expect_err("no CA");
+        let err = resolve(&[("AGENTBRIDGE_TMP_DIR", &dir.0)], None).expect_err("no CA");
 
         assert!(err.contains("SLIM client CA not found"), "{err}");
     }
@@ -369,7 +369,7 @@ mod tests {
         let token = dir.file("token", "header.payload.sig");
 
         let access = resolve(
-            &[("SHADI_TMP_DIR", &dir.0), ("SLIM_AUTH_TOKEN_FILE", &token)],
+            &[("AGENTBRIDGE_TMP_DIR", &dir.0), ("SLIM_AUTH_TOKEN_FILE", &token)],
             Some("avatar"),
         )
         .expect("access");
@@ -444,7 +444,7 @@ mod tests {
 
         let access = resolve(
             &[
-                ("SHADI_TMP_DIR", &dir.0),
+                ("AGENTBRIDGE_TMP_DIR", &dir.0),
                 ("SLIM_AUTH_TOKEN_FILE", empty),
                 ("SLIM_TLS_CA", empty),
             ],

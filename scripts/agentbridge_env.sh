@@ -5,8 +5,8 @@
 # register / delegate / coordinate.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export SHADI_TMP_DIR="${SHADI_TMP_DIR:-${ROOT_DIR}/.tmp}"
-mkdir -p "${SHADI_TMP_DIR}"
+export AGENTBRIDGE_TMP_DIR="${AGENTBRIDGE_TMP_DIR:-${ROOT_DIR}/.tmp}"
+mkdir -p "${AGENTBRIDGE_TMP_DIR}"
 export SLIM_ENDPOINT="${SLIM_ENDPOINT:-127.0.0.1:47357}"
 
 # shellcheck source=../docs/content/demos/demo-env.sh

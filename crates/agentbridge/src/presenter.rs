@@ -15,10 +15,10 @@ pub fn live_adapter(config: LiveA2ATaskAdapterConfig) -> LiveA2ATaskAdapter {
     }))
 }
 
-/// Claim names this sender will release, from `SHADI_RELEASE_CLAIMS`. Empty
+/// Claim names this sender will release, from `AGENTBRIDGE_RELEASE_CLAIMS`. Empty
 /// is legal: a sender that never presents.
 fn release_claims() -> Vec<String> {
-    std::env::var("SHADI_RELEASE_CLAIMS")
+    agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::RELEASE_CLAIMS)
         .unwrap_or_default()
         .split(',')
         .map(str::trim)
@@ -65,7 +65,7 @@ fn present(challenge: &str, agent_id: &str, peer_did: Option<&str>) -> Result<St
     let claims = release_claims();
     if claims.is_empty() {
         return Err(
-            "the peer asked for a credential and SHADI_RELEASE_CLAIMS names no claim to release"
+            "the peer asked for a credential and AGENTBRIDGE_RELEASE_CLAIMS names no claim to release"
                 .to_string(),
         );
     }
@@ -105,11 +105,11 @@ mod tests {
     fn with_claims<T>(value: Option<&str>, f: impl FnOnce() -> T) -> T {
         let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
         match value {
-            Some(v) => std::env::set_var("SHADI_RELEASE_CLAIMS", v),
-            None => std::env::remove_var("SHADI_RELEASE_CLAIMS"),
+            Some(v) => std::env::set_var("AGENTBRIDGE_RELEASE_CLAIMS", v),
+            None => std::env::remove_var("AGENTBRIDGE_RELEASE_CLAIMS"),
         }
         let out = f();
-        std::env::remove_var("SHADI_RELEASE_CLAIMS");
+        std::env::remove_var("AGENTBRIDGE_RELEASE_CLAIMS");
         out
     }
 
@@ -160,7 +160,7 @@ mod tests {
     fn present_without_claims_names_the_variable() {
         let err = with_claims(None, || present("{}", "agent", Some("did:key:zPeer")))
             .expect_err("nothing to release");
-        assert!(err.contains("SHADI_RELEASE_CLAIMS"), "{err}");
+        assert!(err.contains("AGENTBRIDGE_RELEASE_CLAIMS"), "{err}");
     }
 
     #[test]
@@ -248,7 +248,7 @@ mod tests {
         let challenge_json = serde_json::to_string(&challenge).unwrap();
 
         let _env = FullEnv::set(&[
-            ("SHADI_RELEASE_CLAIMS", "groups"),
+            ("AGENTBRIDGE_RELEASE_CLAIMS", "groups"),
             ("SHADI_CREDENTIAL_BACKEND", "sqlcipher"),
             ("SHADI_CREDENTIAL_DB", db.to_str().unwrap()),
             ("SHADI_CREDENTIAL_KEY", "test-key"),

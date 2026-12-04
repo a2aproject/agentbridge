@@ -333,7 +333,7 @@ fn fits(root: &Path, max: Option<usize>, tool: &str) -> anyhow::Result<()> {
     match max {
         Some(max) if len > max => anyhow::bail!(
             "profile '{tool}' needs a config root of at most {max} characters, and {} has \
-             {len}: set SHADI_TMP_DIR to a shorter directory",
+             {len}: set AGENTBRIDGE_TMP_DIR to a shorter directory",
             root.display()
         ),
         _ => Ok(()),
@@ -341,13 +341,13 @@ fn fits(root: &Path, max: Option<usize>, tool: &str) -> anyhow::Result<()> {
 }
 
 /// Per run: a fresh, private (0700) directory with a short random name under
-/// `$SHADI_TMP_DIR/agentbridge-record` (writable in a sandbox that grants it), or
+/// `$AGENTBRIDGE_TMP_DIR/agentbridge-record` (writable in a sandbox that grants it), or
 /// `agentbridge-record-<uid>` in the temp dir, which on Linux is the shared
 /// `/tmp`: one parent for every user would belong to whoever came first. The
 /// parent must be this user's own real directory, so nobody else can plant
 /// configuration (hooks, skills) the harness would load.
 fn config_root_for() -> anyhow::Result<PathBuf> {
-    let parent = match std::env::var_os("SHADI_TMP_DIR") {
+    let parent = match agentbridge_transport_slim::env::var_os(&agentbridge_transport_slim::env::TMP_DIR) {
         Some(base) => real_path(Path::new(&base)).join("agentbridge-record"),
         None => real_path(&std::env::temp_dir()).join(shared_parent_name()),
     };
@@ -368,7 +368,7 @@ fn config_root_for() -> anyhow::Result<PathBuf> {
         .map_err(|e| {
             anyhow::anyhow!(
                 "could not create a config root in {}: {e}. The sandbox must allow writing it (for shadictl, \
-                 `--allow {}`), or leave SHADI_TMP_DIR unset to use the temp dir",
+                 `--allow {}`), or leave AGENTBRIDGE_TMP_DIR unset to use the temp dir",
                 parent.display(),
                 base.display()
             )
@@ -479,7 +479,7 @@ fn rebuild_dir(dir: &Path) -> anyhow::Result<()> {
             let parent = dir.parent().unwrap_or(dir);
             format!(
                 ". The sandbox must allow writing it (for shadictl, `--allow {}`), or leave \
-                 SHADI_TMP_DIR unset to use the temp dir",
+                 AGENTBRIDGE_TMP_DIR unset to use the temp dir",
                 parent.display()
             )
         } else {
@@ -1575,7 +1575,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let _guard = dirctl_env_lock();
         let base = tempfile::tempdir().unwrap();
-        std::env::set_var("SHADI_TMP_DIR", base.path());
+        std::env::set_var("AGENTBRIDGE_TMP_DIR", base.path());
 
         let root = config_root_for().unwrap();
         let other = config_root_for().unwrap();
@@ -1590,9 +1590,9 @@ mod tests {
         let link_base = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(elsewhere.path(), link_base.path().join("agentbridge-record"))
             .unwrap();
-        std::env::set_var("SHADI_TMP_DIR", link_base.path());
+        std::env::set_var("AGENTBRIDGE_TMP_DIR", link_base.path());
         let err = config_root_for().unwrap_err().to_string();
-        std::env::remove_var("SHADI_TMP_DIR");
+        std::env::remove_var("AGENTBRIDGE_TMP_DIR");
         assert!(err.contains("not a directory"), "{err}");
 
         // A parent others can write to is refused.
@@ -1600,12 +1600,12 @@ mod tests {
         let parent = shared.path().join("agentbridge-record");
         std::fs::create_dir(&parent).unwrap();
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o777)).unwrap();
-        std::env::set_var("SHADI_TMP_DIR", shared.path());
+        std::env::set_var("AGENTBRIDGE_TMP_DIR", shared.path());
         let err = config_root_for().unwrap_err().to_string();
-        std::env::remove_var("SHADI_TMP_DIR");
+        std::env::remove_var("AGENTBRIDGE_TMP_DIR");
         assert!(err.contains("writable by its group or others"), "{err}");
 
-        // Without SHADI_TMP_DIR, each user has a parent of their own.
+        // Without AGENTBRIDGE_TMP_DIR, each user has a parent of their own.
         let root = config_root_for().unwrap();
         let me = unsafe { libc::geteuid() };
         assert_eq!(
@@ -1883,9 +1883,9 @@ mod tests {
         let parent = base.path().join("agentbridge-record");
         std::fs::create_dir(&parent).unwrap();
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o500)).unwrap();
-        std::env::set_var("SHADI_TMP_DIR", base.path());
+        std::env::set_var("AGENTBRIDGE_TMP_DIR", base.path());
         let err = config_root_for();
-        std::env::remove_var("SHADI_TMP_DIR");
+        std::env::remove_var("AGENTBRIDGE_TMP_DIR");
         let err = err.unwrap_err().to_string();
         assert!(err.contains("could not create a config root"), "{err}");
 
@@ -2063,6 +2063,6 @@ mod tests {
         assert!(fits(root, None, "codex-isolated").is_ok());
         assert!(fits(root, Some(200), "cursor-agent-isolated").is_ok());
         let err = fits(root, Some(40), "cursor-agent-isolated").unwrap_err().to_string();
-        assert!(err.contains("set SHADI_TMP_DIR to a shorter directory"), "{err}");
+        assert!(err.contains("set AGENTBRIDGE_TMP_DIR to a shorter directory"), "{err}");
     }
 }

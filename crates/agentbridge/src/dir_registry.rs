@@ -172,15 +172,11 @@ pub fn publish_record(
 // --- Helpers -----------------------------------------------------------------
 
 /// The environment variable that names the `dirctl` to run.
-pub const DIRCTL_BINARY_ENV: &str = "AGENTBRIDGE_DIRCTL_BINARY";
-
-/// The name `DIRCTL_BINARY_ENV` replaced; still read when the new one is unset.
-const LEGACY_DIRCTL_BINARY_ENV: &str = "SHADI_DIRCTL_BINARY";
+pub const DIRCTL_BINARY_ENV: &str = agentbridge_transport_slim::env::DIRCTL_BINARY.name;
 
 pub fn dirctl_binary() -> String {
-    std::env::var(DIRCTL_BINARY_ENV)
-        .or_else(|_| std::env::var(LEGACY_DIRCTL_BINARY_ENV))
-        .unwrap_or_else(|_| "dirctl".to_string())
+    agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::DIRCTL_BINARY)
+        .unwrap_or_else(|| "dirctl".to_string())
 }
 
 /// Lock serializing `AGENTBRIDGE_DIRCTL_BINARY` mutation. Aliases the crate-wide
@@ -204,6 +200,8 @@ fn tempfile_path() -> std::path::PathBuf {
 mod tests {
     use super::dirctl_env_lock as env_lock;
     use super::*;
+
+    const LEGACY_DIRCTL_BINARY_ENV: &str = agentbridge_transport_slim::env::DIRCTL_BINARY.legacy;
 
     fn sample_card() -> serde_json::Value {
         serde_json::json!({

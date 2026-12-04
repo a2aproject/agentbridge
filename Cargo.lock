@@ -184,6 +184,7 @@ dependencies = [
  "a2a-server-lf",
  "agntcy-agentbridge-a2a",
  "agntcy-agentbridge-mas",
+ "agntcy-agentbridge-transport-slim",
  "agntcy-polis-credential",
  "agntcy-polis-identity",
  "async-trait",

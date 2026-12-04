@@ -110,7 +110,7 @@ your listeners.
   crate asserts the impl does not use `HashMap`, `BTreeMap`, `HashSet`,
   `BTreeSet`, `VecDeque`, or `LinkedList`.
 - **DID + sandbox** — same admission and `register --slim-endpoint` rules as
-  the other live demos (`--write` on `$SHADI_TMP_DIR` so leases and the
+  the other live demos (`--write` on `$AGENTBRIDGE_TMP_DIR` so leases and the
   workspace can be written, plus `~/.cursor`, `~/.codex`, `~/.claude`, and
   the login keychain so Claude/Copilot/Codex/Cursor can refresh tokens
   and bind app-server sockets, plus Goose's existing config and state

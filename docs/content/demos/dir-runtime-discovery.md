@@ -8,7 +8,7 @@ skill through runtime discovery: the registry of running workloads that
 
 !!! warning "Does not run on a released binary yet"
     `--a2a-listen` listeners refuse to start without `--admission-policy` or
-    `SHADI_MEMBER_HUMAN_DIDS` ([#82](https://github.com/agntcy/agentbridge/issues/82)).
+    `AGENTBRIDGE_MEMBER_HUMAN_DIDS` ([#82](https://github.com/agntcy/agentbridge/issues/82)).
     With the variable set, `agentbridge delegate` cannot send the human binding
     the listener then requires, so every task comes back `AUTH_REQUIRED`
     ([#72](https://github.com/agntcy/agentbridge/issues/72)).
@@ -104,14 +104,14 @@ In fish, start a shell that inherits it with
 - **DID auth** (`SHADI_SLIM_AUTH=did`, `SLIM_HUMAN_SEED`), and
   `SLIM_MEMBER_DIDS` with the `avatar` DID `agentbridge delegate` signs as.
   It restricts SLIM sessions only. An `--a2a-listen` listener needs
-  `--admission-policy` or `SHADI_MEMBER_HUMAN_DIDS` to start at all, and the
+  `--admission-policy` or `AGENTBRIDGE_MEMBER_HUMAN_DIDS` to start at all, and the
   variable makes it require a binding from a listed human (see the note at the
   top).
-- **`SHADI_TMP_DIR`**, the demo's working state, as a real path: each run's
+- **`AGENTBRIDGE_TMP_DIR`**, the demo's working state, as a real path: each run's
   harness configuration (`agentbridge-record/`), the registry of local
   listeners (`agentbridge-local/`) and the harnesses' work directory
   (`work/`). Agent terminals grant it to the sandbox with
-  `--allow "$SHADI_TMP_DIR"`, and every terminal must use the same one.
+  `--allow "$AGENTBRIDGE_TMP_DIR"`, and every terminal must use the same one.
 - **`DIRCTL`** and **`AGENTBRIDGE_DIRCTL_BINARY`**: the `dirctl` you run and the one
   agentbridge runs inside the sandbox; `DIRECTORY_CLIENT_SERVER_ADDRESS` points
   `dirctl` at the local daemon.
@@ -150,7 +150,7 @@ classes chosen by the static enricher (no LLM needed). 1.1.0 is the OASF
 version agentbridge advertises, so the record's classes join the agent's card.
 
 ```bash
-cat > "$SHADI_TMP_DIR/import-code-review.yaml" <<EOF
+cat > "$AGENTBRIDGE_TMP_DIR/import-code-review.yaml" <<EOF
 type: agent-skill
 file_path: $PWD/../dir/tests/e2e/shared/testdata/code-review
 schema_version: "1.1.0"
@@ -159,7 +159,7 @@ enricher:
     skills: [{ name: software_engineering/code_debugging/error_handling }]
     domains: [{ name: technology/software_engineering }]
 EOF
-"$DIRCTL" import --config "$SHADI_TMP_DIR/import-code-review.yaml"
+"$DIRCTL" import --config "$AGENTBRIDGE_TMP_DIR/import-code-review.yaml"
 "$DIRCTL" info code-review --output json
 ```
 
@@ -187,7 +187,7 @@ shadictl --net-block \
   --net-allow 127.0.0.1:19960 --net-allow schema.oasf.outshift.com:443 \
   --net-allow localhost:8888 --read ~/.dir --read ~/.config/dirctl \
   --read "$AGENTBRIDGE_DIRCTL_BINARY" \
-  --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
+  --allow "$AGENTBRIDGE_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
   -- agentbridge register --tool fake-harness-isolated \
      --a2a-listen 127.0.0.1:19960 --a2a-binding http+json \
      --record code-review --record-server localhost:8888 --dir-announce
@@ -222,7 +222,7 @@ What happened before the listener started:
    doesn't see your own skills or settings. The directory is removed when
    `register` stops by itself: on SIGTERM to `agentbridge`, or on an error.
    Ctrl-C at `shadictl` kills `agentbridge` outright (SIGKILL), which leaves
-   the directory under `$SHADI_TMP_DIR/agentbridge-record`; stop it with
+   the directory under `$AGENTBRIDGE_TMP_DIR/agentbridge-record`; stop it with
    `kill <agentbridge PID>` instead, or remove that run's directory after.
 3. The card was built with the record's version, skills and domains, and
    checked against the OASF schema server.
@@ -241,7 +241,7 @@ The sandbox flags grant exactly that: the listener and the OASF server
 (`--net-allow localhost:8888 --read ~/.dir --read ~/.config/dirctl`), the
 `dirctl` binary itself (`--read "$AGENTBRIDGE_DIRCTL_BINARY"`; on Linux, Landlock
 only runs programs under a granted path, and `~/go/bin` isn't one), the
-demo's working state (`--allow "$SHADI_TMP_DIR"`), and the descriptor
+demo's working state (`--allow "$AGENTBRIDGE_TMP_DIR"`), and the descriptor
 directory (`--write`).
 
 ## 4. Find it by skill
@@ -341,7 +341,7 @@ Press **Ctrl-C** in Terminal R: after the next scan, `dirctl runtime list` no
 longer shows the agent. Ctrl-C reaches `shadictl`, which kills `agentbridge`
 outright, so the descriptor is left behind until `dirctl daemon` sees the
 process is gone and removes it, and the run's configuration directory under
-`$SHADI_TMP_DIR/agentbridge-record` stays too. SIGTERM sent to `agentbridge`
+`$AGENTBRIDGE_TMP_DIR/agentbridge-record` stays too. SIGTERM sent to `agentbridge`
 itself (`kill <agentbridge PID>`) withdraws the announcement at once and
 removes that directory.
 
@@ -406,9 +406,9 @@ shadictl --net-block \
   --net-allow localhost:8888 --net-allow api.anthropic.com:443 \
   --read ~/.dir --read ~/.config/dirctl --read "$AGENTBRIDGE_DIRCTL_BINARY" \
   --read ~/.local/bin --read ~/.local/share/claude \
-  --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
+  --allow "$AGENTBRIDGE_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
   -- agentbridge register --tool claude-code-isolated \
-     --command "$SHADI_TMP_DIR/work" \
+     --command "$AGENTBRIDGE_TMP_DIR/work" \
      --a2a-listen 127.0.0.1:19970 --a2a-binding http+json \
      --record code-review --record-server localhost:8888 --dir-announce
 ```
@@ -422,9 +422,9 @@ shadictl --net-block \
   --net-allow 127.0.0.1:19971 --net-allow schema.oasf.outshift.com:443 \
   --net-allow localhost:8888 --net-allow api.openai.com:443 \
   --read ~/.dir --read ~/.config/dirctl --read "$AGENTBRIDGE_DIRCTL_BINARY" \
-  --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
+  --allow "$AGENTBRIDGE_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
   -- agentbridge register --tool codex-isolated \
-     --command "$SHADI_TMP_DIR/work" \
+     --command "$AGENTBRIDGE_TMP_DIR/work" \
      --a2a-listen 127.0.0.1:19971 --a2a-binding http+json \
      --record code-review --record-server localhost:8888 --dir-announce
 ```
@@ -456,7 +456,7 @@ Both agents run the same record, so each is named after its harness:
     inherits agentbridge's whole environment. Use a key you can revoke,
     ideally with a spending limit.
     `SLIM_MEMBER_DIDS` limits who can send over SLIM; a unicast listener starts
-    only with `--admission-policy` or `SHADI_MEMBER_HUMAN_DIDS`. Keeping the credential
+    only with `--admission-policy` or `AGENTBRIDGE_MEMBER_HUMAN_DIDS`. Keeping the credential
     out of the harness is [shadi#486](https://github.com/agntcy/shadi/issues/486); SHADI's own secrets (such as
     `SLIM_HUMAN_SEED`) are kept out of its environment by [shadi#487](https://github.com/agntcy/shadi/issues/487).
 
@@ -465,7 +465,7 @@ The sandbox also has to let the harness read its own installation:
 ~/.local/share/cursor-agent` for `cursor-agent`. cursor-agent keeps
 per-project state under its data directory only while that path is short, so
 `cursor-agent-isolated` refuses a config root longer than 67 characters: keep
-`$SHADI_TMP_DIR` short (the demo's `/private/tmp/shadi-runtime-demo` fits).
+`$AGENTBRIDGE_TMP_DIR` short (the demo's `/private/tmp/shadi-runtime-demo` fits).
 
 ### Plain profiles and the keychain
 
@@ -485,7 +485,7 @@ secret store's own included ([shadi#320](https://github.com/agntcy/shadi/issues/
 source docs/content/demos/demo-env-runtime.sh
 shadictl --net-block \
   --net-allow 127.0.0.1:19950 --net-allow schema.oasf.outshift.com:443 \
-  --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
+  --allow "$AGENTBRIDGE_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
   -- agentbridge register --tool fake-harness \
      --a2a-listen 127.0.0.1:19950 --a2a-binding http+json \
      --skill software_engineering/code_debugging/error_handling \
@@ -522,7 +522,7 @@ export SLIM_MEMBER_DIDS="did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF7
 shadictl --net-block \
   --net-allow "$SLIM_ENDPOINT" --net-allow schema.oasf.outshift.com:443 \
   --net-allow 127.0.0.1:19953 \
-  --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" \
+  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" \
   --write ~/.agntcy/dir-runtime/workloads.d \
   -- agentbridge register --tool codex \
      --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
@@ -530,7 +530,7 @@ shadictl --net-block \
      --card-listen 127.0.0.1:19953 --dir-announce
 ```
 
-`--read "$SHADI_TMP_DIR"` keeps the mTLS material read-only for the harness;
+`--read "$AGENTBRIDGE_TMP_DIR"` keeps the mTLS material read-only for the harness;
 only the lease directory is writable.
 
 SLIM doesn't serve the agent card, so `--dir-announce` adds a card listener
@@ -589,7 +589,7 @@ step 3 unless noted.
 | `dirctl` blocked by the sandbox | Step 3 without `--read ~/.dir --read ~/.config/dirctl` | `dirctl info code-review failed: panic: mkdir …/.dir: file exists`, with the flags to add |
 | `dirctl` under `/tmp` | `AGENTBRIDGE_DIRCTL_BINARY=/tmp/dirctl …` | `could not run dirctl (/tmp/dirctl): Operation not permitted …` |
 | A record without an agent skill | An A2A-card record (`dirctl import --type=a2a`) as `--record` | `record '…' has no agent skill (core/language_model/agentskills module); only agent-skill records can be run` |
-| `$SHADI_TMP_DIR` not allowed | Step 3 without `--allow "$SHADI_TMP_DIR"` | `could not create …/agentbridge-record: Operation not permitted … Under shadictl, allow its parent with --allow` |
+| `$AGENTBRIDGE_TMP_DIR` not allowed | Step 3 without `--allow "$AGENTBRIDGE_TMP_DIR"` | `could not create …/agentbridge-record: Operation not permitted … Under shadictl, allow its parent with --allow` |
 | A harness that isn't isolated | `register --tool claude-code … --record code-review …` | Starts, with `warning: profile 'claude-code' isn't isolated. The harness also reads your own configuration …`; the skill goes into `<workdir>/.claude/skills` |
 | A harness with nowhere to put skills | A profile in `AGENTBRIDGE_PROFILES_DIR` without `provision.skills`, with `--record code-review` | `profile '…' can't run a DIR record: it has no provision.skills section, so there is nowhere to put the record's skills` |
 | A record in another OASF version | A record imported with `schema_version: "1.0.0"` | Starts, but `warning: record … uses OASF 1.0.0, the card OASF 1.1.0; its skills and domains are not advertised` |

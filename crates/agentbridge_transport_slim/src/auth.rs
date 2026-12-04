@@ -432,7 +432,7 @@ fn did_auth_for(agent: &AgentIdentity, member_dids: &str) -> Result<SlimAuth, Id
 /// shared by every `create_app` site.
 ///
 /// This builds the `SLIM_MEMBER_DIDS` allow-list, so it supports only
-/// [`SlimAdmission::Closed`]: under `SHADI_SLIM_ADMISSION=open` it returns
+/// [`SlimAdmission::Closed`]: under `AGENTBRIDGE_SLIM_ADMISSION=open` it returns
 /// `Some(Err(..))`, and a bad or conflicting admission setting is the same
 /// `Some(Err(..))`. Flows that support open admission use
 /// [`require_did_auth_for_peer`] instead.
@@ -451,7 +451,7 @@ pub fn did_auth_from_env(agent_id: &str) -> Option<Result<SlimAuth, IdentityErro
 /// authenticate to the SLIM mesh via DID/keys — never a shared secret — so
 /// callers that admit those adapters should use this instead of
 /// [`did_auth_from_env`]. Like it, this is closed-admission only and returns an
-/// error under `SHADI_SLIM_ADMISSION=open`.
+/// error under `AGENTBRIDGE_SLIM_ADMISSION=open`.
 pub fn require_did_auth_from_env(agent_id: &str) -> Result<SlimAuth, IdentityError> {
     did_auth_from_env(agent_id).unwrap_or_else(|| {
         Err(IdentityError::Config(
@@ -464,12 +464,12 @@ pub fn require_did_auth_from_env(agent_id: &str) -> Result<SlimAuth, IdentityErr
 }
 
 /// Environment variable that selects the admission mode.
-const SLIM_ADMISSION_VAR: &str = "SHADI_SLIM_ADMISSION";
+const SLIM_ADMISSION_VAR: &str = crate::env::SLIM_ADMISSION.name;
 
-/// Longest copy of a rejected `SHADI_SLIM_ADMISSION` value echoed in an error.
+/// Longest copy of a rejected `AGENTBRIDGE_SLIM_ADMISSION` value echoed in an error.
 const ADMISSION_ECHO_MAX_CHARS: usize = 32;
 
-/// Which peers a DID-mode app admits, as selected by `SHADI_SLIM_ADMISSION`.
+/// Which peers a DID-mode app admits, as selected by `AGENTBRIDGE_SLIM_ADMISSION`.
 ///
 /// The switch is explicit: nothing infers the mode from whether
 /// `SLIM_MEMBER_DIDS` happens to be set. Only meaningful under
@@ -510,7 +510,7 @@ fn sanitized_echo(raw: &str) -> String {
     out
 }
 
-/// Parse the admission switch from the raw `SHADI_SLIM_ADMISSION` and
+/// Parse the admission switch from the raw `AGENTBRIDGE_SLIM_ADMISSION` and
 /// `SLIM_MEMBER_DIDS` values (`None`: unset). Pure (no environment access).
 ///
 /// - `raw` unset or blank after trimming: [`SlimAdmission::Closed`].
@@ -547,16 +547,16 @@ pub fn parse_slim_admission(
     Ok(mode)
 }
 
-/// The admission mode from the environment (`SHADI_SLIM_ADMISSION`, with the
+/// The admission mode from the environment (`AGENTBRIDGE_SLIM_ADMISSION`, with the
 /// `SLIM_MEMBER_DIDS` conflict check); see [`parse_slim_admission`].
 ///
 /// Every consumer goes through this rather than reading either variable itself.
 /// A value that is not valid Unicode is an error, like any other bad value.
 pub fn slim_admission_from_env() -> Result<SlimAdmission, IdentityError> {
-    let raw = match std::env::var(SLIM_ADMISSION_VAR) {
-        Ok(v) => Some(v),
-        Err(std::env::VarError::NotPresent) => None,
-        Err(std::env::VarError::NotUnicode(_)) => {
+    let raw = match crate::env::var_os(&crate::env::SLIM_ADMISSION).map(|v| v.into_string()) {
+        Some(Ok(v)) => Some(v),
+        None => None,
+        Some(Err(_)) => {
             return Err(IdentityError::Config(format!(
                 "{SLIM_ADMISSION_VAR} must be unset, empty, or \"open\" (value is not valid Unicode)"
             )));
@@ -567,7 +567,7 @@ pub fn slim_admission_from_env() -> Result<SlimAdmission, IdentityError> {
 }
 
 const OPEN_NOT_SUPPORTED_BY_ALLOW_LIST: &str =
-    "SHADI_SLIM_ADMISSION=open has no member allow-list; this flow does not support open admission";
+    "AGENTBRIDGE_SLIM_ADMISSION=open has no member allow-list; this flow does not support open admission";
 
 /// DID auth for a caller that dialled exactly `peer_did`, from the environment.
 ///
@@ -846,7 +846,7 @@ mod tests {
         let _guard = crate::auth::lock_slim_auth_env();
         let member = AgentIdentity::derive(b"human", "avatar").unwrap().did();
 
-        env::remove_var("SHADI_SLIM_ADMISSION");
+        env::remove_var("AGENTBRIDGE_SLIM_ADMISSION");
         env::remove_var("SHADI_SLIM_AUTH");
         assert!(did_auth_from_env("avatar").is_none());
         // require_did_auth_from_env never falls back — not-DID-mode is a hard error.
@@ -1056,7 +1056,7 @@ mod tests {
             "open open",
         ] {
             let msg = config_msg(parse_slim_admission(Some(raw), None));
-            assert!(msg.contains("SHADI_SLIM_ADMISSION"), "{msg}");
+            assert!(msg.contains("AGENTBRIDGE_SLIM_ADMISSION"), "{msg}");
             assert!(msg.contains("\"open\""), "{msg}");
             assert!(msg.contains(&format!("got \"{raw}\"")), "{msg}");
             // A bad value is never closed, even with an allow-list present.
@@ -1093,7 +1093,7 @@ mod tests {
                 "{msg}"
             );
             assert!(
-                msg.contains("unset SHADI_SLIM_ADMISSION to use the allow-list"),
+                msg.contains("unset AGENTBRIDGE_SLIM_ADMISSION to use the allow-list"),
                 "{msg}"
             );
             assert!(
@@ -1134,15 +1134,15 @@ mod tests {
     fn slim_admission_from_env_reads_both_variables() {
         use std::env;
         let _guard = crate::auth::lock_slim_auth_env();
-        env::remove_var("SHADI_SLIM_ADMISSION");
+        env::remove_var("AGENTBRIDGE_SLIM_ADMISSION");
         env::remove_var("SLIM_MEMBER_DIDS");
         assert_eq!(slim_admission_from_env().unwrap(), SlimAdmission::Closed);
 
-        env::set_var("SHADI_SLIM_ADMISSION", "  ");
+        env::set_var("AGENTBRIDGE_SLIM_ADMISSION", "  ");
         env::set_var("SLIM_MEMBER_DIDS", "did:key:zA");
         assert_eq!(slim_admission_from_env().unwrap(), SlimAdmission::Closed);
 
-        env::set_var("SHADI_SLIM_ADMISSION", " Open ");
+        env::set_var("AGENTBRIDGE_SLIM_ADMISSION", " Open ");
         let msg = config_msg(slim_admission_from_env());
         assert!(msg.contains("contradict"), "{msg}");
         env::set_var("SLIM_MEMBER_DIDS", "  ");
@@ -1150,12 +1150,23 @@ mod tests {
         env::remove_var("SLIM_MEMBER_DIDS");
         assert_eq!(slim_admission_from_env().unwrap(), SlimAdmission::Open);
 
-        env::set_var("SHADI_SLIM_ADMISSION", "open-mode");
+        env::set_var("AGENTBRIDGE_SLIM_ADMISSION", "open-mode");
         let msg = config_msg(slim_admission_from_env());
-        assert!(msg.contains("SHADI_SLIM_ADMISSION"), "{msg}");
+        assert!(msg.contains("AGENTBRIDGE_SLIM_ADMISSION"), "{msg}");
 
-        env::remove_var("SHADI_SLIM_ADMISSION");
+        env::remove_var("AGENTBRIDGE_SLIM_ADMISSION");
         env::remove_var("SLIM_MEMBER_DIDS");
+    }
+
+    #[test]
+    fn slim_admission_from_env_still_reads_the_legacy_name() {
+        let _guard = crate::auth::lock_slim_auth_env();
+        std::env::remove_var("SLIM_MEMBER_DIDS");
+        std::env::remove_var("AGENTBRIDGE_SLIM_ADMISSION");
+        std::env::set_var("SHADI_SLIM_ADMISSION", "open");
+        let admission = slim_admission_from_env();
+        std::env::remove_var("SHADI_SLIM_ADMISSION");
+        assert_eq!(admission.unwrap(), SlimAdmission::Open);
     }
 
     #[cfg(unix)]
@@ -1165,13 +1176,13 @@ mod tests {
         let _guard = crate::auth::lock_slim_auth_env();
         std::env::remove_var("SLIM_MEMBER_DIDS");
         std::env::set_var(
-            "SHADI_SLIM_ADMISSION",
+            "AGENTBRIDGE_SLIM_ADMISSION",
             std::ffi::OsStr::from_bytes(b"open\xff"),
         );
         let msg = config_msg(slim_admission_from_env());
-        assert!(msg.contains("SHADI_SLIM_ADMISSION"), "{msg}");
+        assert!(msg.contains("AGENTBRIDGE_SLIM_ADMISSION"), "{msg}");
         assert!(msg.contains("not valid Unicode"), "{msg}");
-        std::env::remove_var("SHADI_SLIM_ADMISSION");
+        std::env::remove_var("AGENTBRIDGE_SLIM_ADMISSION");
     }
 
     #[test]
@@ -1183,11 +1194,11 @@ mod tests {
         env::remove_var("SLIM_MEMBER_DIDS");
 
         // Open: not an allow-list flow, whatever else is configured.
-        env::set_var("SHADI_SLIM_ADMISSION", "OPEN");
+        env::set_var("AGENTBRIDGE_SLIM_ADMISSION", "OPEN");
         match did_auth_from_env("avatar") {
             Some(Err(IdentityError::Config(msg))) => assert_eq!(
                 msg,
-                "SHADI_SLIM_ADMISSION=open has no member allow-list; this flow does not \
+                "AGENTBRIDGE_SLIM_ADMISSION=open has no member allow-list; this flow does not \
                  support open admission"
             ),
             _ => panic!("open admission must be Some(Err(Config))"),
@@ -1213,14 +1224,14 @@ mod tests {
         }
 
         // A bad value surfaces the same way, even with a valid allow-list.
-        env::set_var("SHADI_SLIM_ADMISSION", "open-mode");
+        env::set_var("AGENTBRIDGE_SLIM_ADMISSION", "open-mode");
         for r in [
             did_auth_from_env("avatar").expect("did mode"),
             require_did_auth_from_env("avatar"),
         ] {
             match r {
                 Err(IdentityError::Config(msg)) => {
-                    assert!(msg.contains("SHADI_SLIM_ADMISSION must be"), "{msg}")
+                    assert!(msg.contains("AGENTBRIDGE_SLIM_ADMISSION must be"), "{msg}")
                 }
                 _ => panic!("a bad value must be a config error"),
             }
@@ -1229,8 +1240,8 @@ mod tests {
         // Closed (unset or blank) is unchanged: the allow-list builds.
         for closed in [None, Some(""), Some("  ")] {
             match closed {
-                Some(v) => env::set_var("SHADI_SLIM_ADMISSION", v),
-                None => env::remove_var("SHADI_SLIM_ADMISSION"),
+                Some(v) => env::set_var("AGENTBRIDGE_SLIM_ADMISSION", v),
+                None => env::remove_var("AGENTBRIDGE_SLIM_ADMISSION"),
             }
             let auth = require_did_auth_from_env("avatar").expect("closed");
             assert_eq!(jwks_kids(&auth), vec![member.clone()]);
@@ -1249,11 +1260,11 @@ mod tests {
         }
 
         // Outside DID mode the admission switch is not consulted.
-        env::set_var("SHADI_SLIM_ADMISSION", "open-mode");
+        env::set_var("AGENTBRIDGE_SLIM_ADMISSION", "open-mode");
         env::set_var("SHADI_SLIM_AUTH", "shared-secret");
         assert!(did_auth_from_env("avatar").is_none());
 
-        env::remove_var("SHADI_SLIM_ADMISSION");
+        env::remove_var("AGENTBRIDGE_SLIM_ADMISSION");
         env::remove_var("SHADI_SLIM_AUTH");
         env::remove_var("SLIM_HUMAN_SEED");
     }

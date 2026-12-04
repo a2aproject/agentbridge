@@ -8,7 +8,7 @@ Token-passing `NEXT` and the fifo `cargo test` outcome are the same as the
 
 !!! warning "Does not run on a released binary yet"
     `--a2a-listen` listeners refuse to start without `--admission-policy` or
-    `SHADI_MEMBER_HUMAN_DIDS` ([#82](https://github.com/agntcy/agentbridge/issues/82)).
+    `AGENTBRIDGE_MEMBER_HUMAN_DIDS` ([#82](https://github.com/agntcy/agentbridge/issues/82)).
     With the variable set, `agentbridge delegate` cannot send the human binding
     the listener then requires, so every task comes back `AUTH_REQUIRED`
     ([#72](https://github.com/agntcy/agentbridge/issues/72)).

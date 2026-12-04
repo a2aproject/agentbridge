@@ -25,7 +25,7 @@ pub struct ListOptions<'a> {
 /// List agentbridge agents.
 ///
 /// By default, the running ones: this host's listeners (leases under
-/// `$SHADI_TMP_DIR`, and listeners announced to dir-runtime) and every agent
+/// `$AGENTBRIDGE_TMP_DIR`, and listeners announced to dir-runtime) and every agent
 /// each `--runtime` lists, merged and de-duplicated. `--local` lists only this
 /// host's listeners; `--published` searches DIR records (`register
 /// --dir-publish`) instead, which say what was published, not what runs.

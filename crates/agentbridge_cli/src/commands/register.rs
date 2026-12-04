@@ -1525,7 +1525,7 @@ fn require_sandbox_enforced(agent_id: &str, endpoint: &str) -> Result<(), String
     ))
 }
 
-/// The admission mode this listener starts under, from `SHADI_SLIM_ADMISSION`.
+/// The admission mode this listener starts under, from `AGENTBRIDGE_SLIM_ADMISSION`.
 ///
 /// Read before any SLIM connection. A bad value, or `open` together with
 /// `SLIM_MEMBER_DIDS`, stops startup (see [`agentbridge_transport_slim::auth::slim_admission_from_env`]).
@@ -1545,11 +1545,11 @@ fn listener_session_bound(admission: agentbridge_transport_slim::auth::SlimAdmis
 }
 
 /// The refusal for a listener with neither message gate: no `--admission-policy`
-/// and no `SHADI_MEMBER_HUMAN_DIDS`.
+/// and no `AGENTBRIDGE_MEMBER_HUMAN_DIDS`.
 fn no_message_gate_refusal() -> String {
-    "refusing to start: no --admission-policy and SHADI_MEMBER_HUMAN_DIDS is unset \
+    "refusing to start: no --admission-policy and AGENTBRIDGE_MEMBER_HUMAN_DIDS is unset \
      — this listener would admit any caller with no credential and no human binding. \
-     Set --admission-policy, or set SHADI_MEMBER_HUMAN_DIDS to the human DIDs this \
+     Set --admission-policy, or set AGENTBRIDGE_MEMBER_HUMAN_DIDS to the human DIDs this \
      listener admits."
         .to_string()
 }
@@ -1662,7 +1662,7 @@ fn run_slim_listener(
     // agentbridge_transport_slim::auth::did_auth_from_env). Open: any did:key that proves its key may
     // connect, so the transport admits anyone and the message-level check below is
     // the only gate. That check is the OID4VP gate when --admission-policy is given
-    // (built by credential_gate), and SHADI_MEMBER_HUMAN_DIDS, which startup requires
+    // (built by credential_gate), and AGENTBRIDGE_MEMBER_HUMAN_DIDS, which startup requires
     // when there is no gate under open admission. Under open admission a message must also come from the
     // verified peer of its SLIM session (session-bound, see listener_session_bound).
     // Only expose this listener to trusted SLIM peers.
@@ -1977,13 +1977,13 @@ enum MessageAdmission {
 }
 
 /// Human DIDs whose agents this listener admits, from
-/// `SHADI_MEMBER_HUMAN_DIDS`.
+/// `AGENTBRIDGE_MEMBER_HUMAN_DIDS`.
 ///
 /// Unset means bindings stay optional: one that is present is still verified,
 /// but an agent may prove only itself, which is the behaviour before bindings
 /// existed. Set, and every message must carry a binding from a listed human.
 fn allowed_human_dids() -> Vec<String> {
-    std::env::var("SHADI_MEMBER_HUMAN_DIDS")
+    agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::MEMBER_HUMAN_DIDS)
         .unwrap_or_default()
         .split(',')
         .map(str::trim)
@@ -2286,7 +2286,7 @@ fn extract_text(message: &Message) -> String {
 }
 
 fn a2a_tls_dir() -> PathBuf {
-    std::env::var_os("SHADI_TMP_DIR")
+    agentbridge_transport_slim::env::var_os(&agentbridge_transport_slim::env::TMP_DIR)
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
         .join("shadi-a2a-tls")
@@ -2403,7 +2403,7 @@ fn a2a_server_tls_paths(addr: &SocketAddr) -> Result<Option<(PathBuf, PathBuf)>,
     if !cert.is_file() || !key.is_file() {
         return Err(format!(
             "non-loopback --a2a-listen {addr} requires TLS 1.3. Set A2A_TLS_CERT and A2A_TLS_KEY \
-             (PEM files), or place server.crt/server.key under $SHADI_TMP_DIR/shadi-a2a-tls. \
+             (PEM files), or place server.crt/server.key under $AGENTBRIDGE_TMP_DIR/shadi-a2a-tls. \
              Do not reuse SLIM_TLS_*. Loopback http://127.0.0.1 is allowed without certificates."
         ));
     }
@@ -3299,14 +3299,14 @@ test push ... FAILED
         assert!(require_handoff_peer_did(&grpc, "nodid").is_ok());
 
         // The hop fails with that message before anything is built or dialled.
-        let prev_tmp = std::env::var_os("SHADI_TMP_DIR");
+        let prev_tmp = std::env::var_os("AGENTBRIDGE_TMP_DIR");
         let empty = std::env::temp_dir().join(format!("ab-handoff-empty-{}", uuid::Uuid::new_v4()));
-        std::env::set_var("SHADI_TMP_DIR", &empty);
+        std::env::set_var("AGENTBRIDGE_TMP_DIR", &empty);
         let err = dispatch_peer_handoff("avatar", "ghost", Some("127.0.0.1:9"), "prompt", "reply")
             .unwrap_err();
         match prev_tmp {
-            Some(v) => std::env::set_var("SHADI_TMP_DIR", v),
-            None => std::env::remove_var("SHADI_TMP_DIR"),
+            Some(v) => std::env::set_var("AGENTBRIDGE_TMP_DIR", v),
+            None => std::env::remove_var("AGENTBRIDGE_TMP_DIR"),
         }
         assert!(
             err.starts_with("NEXT handoff to ghost: open admission"),
@@ -3343,7 +3343,7 @@ test push ... FAILED
                 let _env = crate::commands::AdmissionEnv::set(Some(bad), members);
                 let err = listener_admission().unwrap_err();
                 assert!(err.starts_with("SLIM admission error: "), "{bad}: {err}");
-                assert!(err.contains("SHADI_SLIM_ADMISSION must be"), "{bad}: {err}");
+                assert!(err.contains("AGENTBRIDGE_SLIM_ADMISSION must be"), "{bad}: {err}");
             }
         }
 
@@ -3383,16 +3383,16 @@ test push ... FAILED
         let _guard = HUMAN_DIDS_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let prev = std::env::var_os("SHADI_MEMBER_HUMAN_DIDS");
-        std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS");
+        let prev = std::env::var_os("AGENTBRIDGE_MEMBER_HUMAN_DIDS");
+        std::env::remove_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS");
 
-        // The call site's inputs: no --admission-policy, no SHADI_MEMBER_HUMAN_DIDS.
+        // The call site's inputs: no --admission-policy, no AGENTBRIDGE_MEMBER_HUMAN_DIDS.
         let no_humans = allowed_human_dids().len();
         let err = open_admission_gate_check(SlimAdmission::Open, false, no_humans)
             .expect_err("open admission with no gate must not start");
         assert_eq!(err, no_message_gate_refusal());
         assert!(err.contains("--admission-policy"), "{err}");
-        assert!(err.contains("SHADI_MEMBER_HUMAN_DIDS"), "{err}");
+        assert!(err.contains("AGENTBRIDGE_MEMBER_HUMAN_DIDS"), "{err}");
 
         // Either gate is enough.
         assert!(open_admission_gate_check(SlimAdmission::Open, true, 0).is_ok());
@@ -3402,8 +3402,8 @@ test push ... FAILED
         assert!(open_admission_gate_check(SlimAdmission::Closed, false, 0).is_ok());
 
         match prev {
-            Some(v) => std::env::set_var("SHADI_MEMBER_HUMAN_DIDS", v),
-            None => std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS"),
+            Some(v) => std::env::set_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS", v),
+            None => std::env::remove_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS"),
         }
     }
 
@@ -5474,7 +5474,7 @@ test push ... FAILED
         assert!(err.is_some());
     }
 
-    /// `SHADI_MEMBER_HUMAN_DIDS` is process-global and `credential_gate` reads
+    /// `AGENTBRIDGE_MEMBER_HUMAN_DIDS` is process-global and `credential_gate` reads
     /// it inside the call under test, so these tests hold this lock across
     /// both the mutation and the call.
     static HUMAN_DIDS_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -5484,16 +5484,16 @@ test push ... FAILED
         let _guard = HUMAN_DIDS_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let prev = std::env::var_os("SHADI_MEMBER_HUMAN_DIDS");
-        std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS");
+        let prev = std::env::var_os("AGENTBRIDGE_MEMBER_HUMAN_DIDS");
+        std::env::remove_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS");
         let err = match credential_gate(None, LISTENER_DID, true) {
             Err(err) => err,
             Ok(_) => panic!("open admission must be refused"),
         };
-        assert!(err.contains("SHADI_MEMBER_HUMAN_DIDS"), "{err}");
+        assert!(err.contains("AGENTBRIDGE_MEMBER_HUMAN_DIDS"), "{err}");
         match prev {
-            Some(v) => std::env::set_var("SHADI_MEMBER_HUMAN_DIDS", v),
-            None => std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS"),
+            Some(v) => std::env::set_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS", v),
+            None => std::env::remove_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS"),
         }
     }
 
@@ -5502,13 +5502,13 @@ test push ... FAILED
         let _guard = HUMAN_DIDS_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let prev = std::env::var_os("SHADI_MEMBER_HUMAN_DIDS");
-        std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS");
+        let prev = std::env::var_os("AGENTBRIDGE_MEMBER_HUMAN_DIDS");
+        std::env::remove_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS");
         let gate = credential_gate(None, LISTENER_DID, false).unwrap();
         assert!(gate.is_none());
         match prev {
-            Some(v) => std::env::set_var("SHADI_MEMBER_HUMAN_DIDS", v),
-            None => std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS"),
+            Some(v) => std::env::set_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS", v),
+            None => std::env::remove_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS"),
         }
     }
 
@@ -5517,13 +5517,13 @@ test push ... FAILED
         let _guard = HUMAN_DIDS_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let prev = std::env::var_os("SHADI_MEMBER_HUMAN_DIDS");
-        std::env::set_var("SHADI_MEMBER_HUMAN_DIDS", "did:key:human");
+        let prev = std::env::var_os("AGENTBRIDGE_MEMBER_HUMAN_DIDS");
+        std::env::set_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS", "did:key:human");
         let gate = credential_gate(None, LISTENER_DID, true).unwrap();
         assert!(gate.is_none());
         match prev {
-            Some(v) => std::env::set_var("SHADI_MEMBER_HUMAN_DIDS", v),
-            None => std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS"),
+            Some(v) => std::env::set_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS", v),
+            None => std::env::remove_var("AGENTBRIDGE_MEMBER_HUMAN_DIDS"),
         }
     }
 
@@ -5915,7 +5915,7 @@ test push ... FAILED
         let _guard = super::super::test_env_lock();
         let prev_cert = std::env::var_os("A2A_TLS_CERT");
         let prev_key = std::env::var_os("A2A_TLS_KEY");
-        let prev_tmp = std::env::var_os("SHADI_TMP_DIR");
+        let prev_tmp = std::env::var_os("AGENTBRIDGE_TMP_DIR");
         std::env::remove_var("A2A_TLS_CERT");
         std::env::remove_var("A2A_TLS_KEY");
         let tmp = std::env::temp_dir().join(format!(
@@ -5927,7 +5927,7 @@ test push ... FAILED
                 .unwrap_or(0)
         ));
         let _ = fs::create_dir_all(&tmp);
-        std::env::set_var("SHADI_TMP_DIR", &tmp);
+        std::env::set_var("AGENTBRIDGE_TMP_DIR", &tmp);
         let addr: SocketAddr = "0.0.0.0:9443".parse().unwrap();
         let err = grpc_server_tls_config(&addr).expect_err("non-loopback needs cert files");
         assert!(err.contains("TLS 1.3"), "{err}");
@@ -5942,8 +5942,8 @@ test push ... FAILED
             None => std::env::remove_var("A2A_TLS_KEY"),
         }
         match prev_tmp {
-            Some(v) => std::env::set_var("SHADI_TMP_DIR", v),
-            None => std::env::remove_var("SHADI_TMP_DIR"),
+            Some(v) => std::env::set_var("AGENTBRIDGE_TMP_DIR", v),
+            None => std::env::remove_var("AGENTBRIDGE_TMP_DIR"),
         }
         let _ = fs::remove_dir_all(&tmp);
     }
@@ -6268,7 +6268,7 @@ test push ... FAILED
         let human = polis_identity::AgentIdentity::generate().unwrap();
         let mut env = mtls_mesh_env(&tls, dir.path(), seed, Some("open"), None);
         for (key, value) in &mut env {
-            if *key == "SHADI_MEMBER_HUMAN_DIDS" {
+            if *key == "AGENTBRIDGE_MEMBER_HUMAN_DIDS" {
                 *value = Some(human.did());
             }
         }
@@ -6415,7 +6415,7 @@ test push ... FAILED
     ) -> Vec<(&'static str, Option<String>)> {
         vec![
             ("SHADI_SLIM_AUTH", Some("did".to_string())),
-            ("SHADI_SLIM_ADMISSION", admission.map(str::to_string)),
+            ("AGENTBRIDGE_SLIM_ADMISSION", admission.map(str::to_string)),
             ("SLIM_HUMAN_SEED", Some(seed.to_string())),
             ("SLIM_MEMBER_DIDS", members),
             (
@@ -6430,9 +6430,9 @@ test push ... FAILED
                 "SLIM_TLS_CA",
                 Some(tls.join("ca.crt").display().to_string()),
             ),
-            ("SHADI_TMP_DIR", Some(tmp.display().to_string())),
+            ("AGENTBRIDGE_TMP_DIR", Some(tmp.display().to_string())),
             ("SLIM_AUTH_TOKEN_FILE", None),
-            ("SHADI_MEMBER_HUMAN_DIDS", None),
+            ("AGENTBRIDGE_MEMBER_HUMAN_DIDS", None),
         ]
     }
 

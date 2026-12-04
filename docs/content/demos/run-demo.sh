@@ -28,17 +28,17 @@ source docs/content/demos/demo-bin.sh
 # matches exactly what the sandbox's --read/--write policy resolves to —
 # Seatbelt's subpath rules don't match a path accessed through the /tmp
 # symlink if the rule was generated for the canonicalized /private/tmp form.
-SHADI_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-did-demo.XXXXXX)"
-export SHADI_TMP_DIR="$(cd "$SHADI_TMP_DIR_RAW" && pwd -P)"
+AGENTBRIDGE_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-did-demo.XXXXXX)"
+export AGENTBRIDGE_TMP_DIR="$(cd "$AGENTBRIDGE_TMP_DIR_RAW" && pwd -P)"
 export SLIM_ENDPOINT="127.0.0.1:47590"
 lsof -t -a -c agentbridge -iTCP:"${SLIM_ENDPOINT##*:}" -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null; sleep 1
 # shellcheck source=/dev/null
 source docs/content/demos/demo-env.sh
-bash tools/generate_slim_mtls_certs.sh "$SHADI_TMP_DIR/shadi-slim-mtls" >/dev/null 2>&1 \
+bash tools/generate_slim_mtls_certs.sh "$AGENTBRIDGE_TMP_DIR/shadi-slim-mtls" >/dev/null 2>&1 \
   || { echo "mTLS generation failed"; exit 1; }
 
 CH="agntcy/shadi/dev-room"
-LOG="$SHADI_TMP_DIR/logs"; mkdir -p "$LOG"
+LOG="$AGENTBRIDGE_TMP_DIR/logs"; mkdir -p "$LOG"
 ALL_AGENTS=(avatar claude-code codex copilot cursor-agent)
 
 step() { echo "[$(date +%H:%M:%S)] $*"; }
@@ -104,7 +104,7 @@ step "Part 2 done."
 # claude-code, codex, copilot, and cursor-agent register as live A2A/SLIM
 # adapters. The same DID identity from Part 1 carries over (SHADI_SLIM_AUTH=did).
 # Outbound A2A text is DID-signed; unsigned inbound parks as AUTH_REQUIRED.
-# `list --local` reads the leases those listeners write under $SHADI_TMP_DIR.
+# `list --local` reads the leases those listeners write under $AGENTBRIDGE_TMP_DIR.
 # codex checks real disk usage, copilot ranks real processes by CPU, and
 # claude-code is given both real outputs and asked to synthesize a report — each
 # step depends on the previous agent's real result, not a canned reply.
@@ -133,8 +133,8 @@ for a in claude-code codex copilot cursor-agent; do
   # sandbox with network blocked by default — Seatbelt/Landlock/AppContainer
   # policies are inherited by child processes, so wrapping it in a sandbox is
   # enough to confine whatever CLI tool the adapter spawns to run a task.
-  env SHADI_AGENT_ID="$a" TMPDIR="$SHADI_TMP_DIR" "$SHADICTL" --net-block --net-allow "$SLIM_ENDPOINT" \
-    --write "$SHADI_TMP_DIR" \
+  env SHADI_AGENT_ID="$a" TMPDIR="$AGENTBRIDGE_TMP_DIR" "$SHADICTL" --net-block --net-allow "$SLIM_ENDPOINT" \
+    --write "$AGENTBRIDGE_TMP_DIR" \
     --read "$HOME" \
     --write "$HOME/.cursor" --write "$HOME/.codex" --write "$HOME/.claude" \
     --write "$HOME/.copilot" "${GRANTS[@]}" \

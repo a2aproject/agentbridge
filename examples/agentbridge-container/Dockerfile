@@ -33,11 +33,11 @@ ENV AGENTBRIDGE_PROFILES_DIR=/opt/agentbridge/profiles
 # The entrypoint starts as root to install the firewall, then drops to this
 # user with setpriv before exec'ing agentbridge — the harness never runs
 # privileged, and without NET_ADMIN it cannot undo the rules.
-# The local lease lives in SHADI_TMP_DIR, so `docker exec <container>
+# The local lease lives in AGENTBRIDGE_TMP_DIR, so `docker exec <container>
 # agentbridge list --local` shows the agent and its DID.
 RUN useradd --create-home --uid 10001 agent \
  && mkdir /home/agent/work /home/agent/tmp && chown agent: /home/agent/work /home/agent/tmp
-ENV SHADI_TMP_DIR=/home/agent/tmp HOME=/home/agent
+ENV AGENTBRIDGE_TMP_DIR=/home/agent/tmp HOME=/home/agent
 WORKDIR /home/agent/work
 EXPOSE 8443 8081
 ENTRYPOINT ["entrypoint.sh"]

@@ -286,8 +286,8 @@ mod tests {
     fn resolve_peer_did_finds_a_locally_registered_agent() {
         let _guard = super::super::test_env_lock();
         let tmp = tempfile::tempdir().unwrap();
-        let prev = std::env::var_os("SHADI_TMP_DIR");
-        std::env::set_var("SHADI_TMP_DIR", tmp.path());
+        let prev = std::env::var_os("AGENTBRIDGE_TMP_DIR");
+        std::env::set_var("AGENTBRIDGE_TMP_DIR", tmp.path());
 
         let _lease = LocalAdapterRegistry::from_env()
             .publish(&agentbridge::local_registry::LocalAdapterRecord {
@@ -308,8 +308,8 @@ mod tests {
         assert_eq!(resolve_peer_did("unregistered-agent"), None);
 
         match prev {
-            Some(value) => std::env::set_var("SHADI_TMP_DIR", value),
-            None => std::env::remove_var("SHADI_TMP_DIR"),
+            Some(value) => std::env::set_var("AGENTBRIDGE_TMP_DIR", value),
+            None => std::env::remove_var("AGENTBRIDGE_TMP_DIR"),
         }
     }
 
@@ -350,7 +350,7 @@ mod tests {
         assert!(open_peer("claude-code", "127.0.0.1:47357").is_ok());
 
         // Closed: the switch unset, the allow-list set (open + a list would conflict).
-        std::env::remove_var("SHADI_SLIM_ADMISSION");
+        std::env::remove_var("AGENTBRIDGE_SLIM_ADMISSION");
         std::env::set_var("SLIM_MEMBER_DIDS", "did:key:zMember");
         match open_peer("slim:peer@10.0.0.1:9", "127.0.0.1:47357").expect("closed") {
             HandoffPeer::Slim { agent_id, .. } => assert_eq!(agent_id, "peer"),

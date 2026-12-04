@@ -19,15 +19,15 @@ On Windows PowerShell:
 These scripts default to local paths and can be overridden per terminal.
 
 ### Shared
-- SHADI_TMP_DIR: Base directory for per-agent data (default: ./\.tmp).
+- AGENTBRIDGE_TMP_DIR: Base directory for per-agent data (default: ./\.tmp).
 - SHADI_AGENT_ID: Agent-specific suffix used for isolation.
 - SHADI_OPERATOR_PRESENTATION: Required to access secrets in SHADI.
 - SHADI_SECRET_BACKEND: Secret store backend (`onepassword` or `keychain`, default: `keychain`).
 - SHADI_OP_VAULT: 1Password vault name (default: `shadi`). Only used when backend is `onepassword`.
 - SHADI_OP_ACCOUNT: 1Password account for multi-account setups. Only used when backend is `onepassword`.
-- SLIM_TLS_CERT: Client cert (default: ${SHADI_TMP_DIR}/shadi-slim-mtls/client.crt).
-- SLIM_TLS_KEY: Client key (default: ${SHADI_TMP_DIR}/shadi-slim-mtls/client.key).
-- SLIM_TLS_CA: CA cert (default: ${SHADI_TMP_DIR}/shadi-slim-mtls/ca.crt).
+- SLIM_TLS_CERT: Client cert (default: ${AGENTBRIDGE_TMP_DIR}/shadi-slim-mtls/client.crt).
+- SLIM_TLS_KEY: Client key (default: ${AGENTBRIDGE_TMP_DIR}/shadi-slim-mtls/client.key).
+- SLIM_TLS_CA: CA cert (default: ${AGENTBRIDGE_TMP_DIR}/shadi-slim-mtls/ca.crt).
 
 ### SLIM node
 - SLIM_ENDPOINT: Host:port for the node (default: 127.0.0.1:47357).
@@ -37,7 +37,7 @@ These scripts default to local paths and can be overridden per terminal.
 Terminal 1 (SLIM):
 
 ```bash
-export SHADI_TMP_DIR="./.tmp"
+export AGENTBRIDGE_TMP_DIR="./.tmp"
 export SLIM_ENDPOINT="127.0.0.1:47357"
 ./scripts/launch_slim.sh
 ```
@@ -45,7 +45,7 @@ export SLIM_ENDPOINT="127.0.0.1:47357"
 Windows PowerShell:
 
 ```powershell
-$env:SHADI_TMP_DIR = "./.tmp"
+$env:AGENTBRIDGE_TMP_DIR = "./.tmp"
 $env:SLIM_ENDPOINT = "127.0.0.1:47357"
 .\scripts\launch_slim.ps1
 ```

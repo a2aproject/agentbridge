@@ -126,13 +126,13 @@ that repository, it is not part of agentbridge.
 source docs/content/demos/demo-env-dir.sh
 export SLIM_MEMBER_DIDS="did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76"
 SHADI_AGENT_ID=copilot shadictl --net-block \
-  --net-allow "$SLIM_ENDPOINT" --net-allow "$SHADI_DIR_SERVER" \
+  --net-allow "$SLIM_ENDPOINT" --net-allow "$DEMO_DIR_SERVER" \
   --net-allow schema.oasf.outshift.com:443 \
-  --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
+  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool copilot \
   --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
   --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination \
-  --dir-publish --dir-server "$SHADI_DIR_SERVER"
+  --dir-publish --dir-server "$DEMO_DIR_SERVER"
 ```
 
 ```text
@@ -143,8 +143,8 @@ Published. CID: baeareiccmurazht4fdrmlcl3optjab7qvybnejojjappzfgjhmgqx6dd5u
 [agentbridge] ready — listening on agntcy/shadi/copilot-a2a
 ```
 
-`--allow "$SHADI_TMP_DIR/agentbridge-local"` lets each listener write its
-lease there for `agentbridge list --local`; the rest of `$SHADI_TMP_DIR` (the
+`--allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local"` lets each listener write its
+lease there for `agentbridge list --local`; the rest of `$AGENTBRIDGE_TMP_DIR` (the
 mTLS material) stays read-only.
 
 Repeat in **Terminal codex** with `--tool codex`. An agent advertises only the
@@ -161,7 +161,7 @@ searches for.
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-agentbridge list --published --dir-server "$SHADI_DIR_SERVER"
+agentbridge list --published --dir-server "$DEMO_DIR_SERVER"
 ```
 
 ```text
@@ -179,7 +179,7 @@ pulled and parsed — not raw `dirctl` stdout.
 with any of those skills:
 
 ```bash
-agentbridge list --published --dir-server "$SHADI_DIR_SERVER" \
+agentbridge list --published --dir-server "$DEMO_DIR_SERVER" \
   --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination
 ```
 
@@ -206,7 +206,7 @@ candidate, and then stays attached as moderator until interrupted:
 SHADI_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/shadi/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
-  --dir-server "$SHADI_DIR_SERVER"
+  --dir-server "$DEMO_DIR_SERVER"
 ```
 
 ```text
@@ -251,7 +251,7 @@ SHADI_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/shadi/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --invite agntcy/shadi/copilot \
-  --dir-server "$SHADI_DIR_SERVER"
+  --dir-server "$DEMO_DIR_SERVER"
 ```
 
 Since `slim group` invites as soon as the channel opens, start any `slim join`
@@ -267,13 +267,13 @@ Register one *more* matching adapter after the group already exists:
 source docs/content/demos/demo-env-dir.sh
 export SLIM_MEMBER_DIDS="did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76"
 SHADI_AGENT_ID=claude-code shadictl --net-block \
-  --net-allow "$SLIM_ENDPOINT" --net-allow "$SHADI_DIR_SERVER" \
+  --net-allow "$SLIM_ENDPOINT" --net-allow "$DEMO_DIR_SERVER" \
   --net-allow schema.oasf.outshift.com:443 \
-  --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
+  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool claude-code \
   --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
   --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination \
-  --dir-publish --dir-server "$SHADI_DIR_SERVER"
+  --dir-publish --dir-server "$DEMO_DIR_SERVER"
 ```
 
 `claude-code` now matches the same skill search — but its DID was never in the
@@ -292,7 +292,7 @@ SHADI_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/shadi/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --members "explicit:claude-code=did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \
-  --dir-server "$SHADI_DIR_SERVER"
+  --dir-server "$DEMO_DIR_SERVER"
 ```
 
 That puts the DID in the trust superset immediately, before `claude-code` exists
@@ -316,7 +316,7 @@ SHADI_AGENT_ID=avatar agentbridge slim group \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --members "did:did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \
   --members "explicit:trusted-bot=did:key:z6Mk...@10.0.0.5:47560" \
-  --dir-server "$SHADI_DIR_SERVER"
+  --dir-server "$DEMO_DIR_SERVER"
 ```
 
 ## Notes and limitations
