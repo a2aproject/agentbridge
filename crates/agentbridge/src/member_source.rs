@@ -190,7 +190,7 @@ impl MemberSource for RunningAgentSource {
         if stderr.contains("unknown command \"runtime\"") {
             return Err(format!(
                 "{} has no `runtime` command; runtime discovery needs dirctl 1.8.0 or later \
-                 (set SHADI_DIRCTL_BINARY to point at one)",
+                 (set AGENTBRIDGE_DIRCTL_BINARY to point at one)",
                 dirctl_binary()
             ));
         }
@@ -1499,7 +1499,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         wait_until_executable(&path);
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
         std::env::set_var("DIRECTORY_CLIENT_AUTH_MODE", "github");
         std::env::set_var("DIRECTORY_CLIENT_GITHUB_TOKEN", "dir-token");
         std::env::set_var("DIRECTORY_CLIENT_AUTH_TOKEN", "oidc-token");
@@ -1514,7 +1514,7 @@ mod tests {
         .resolve();
 
         for name in [
-            "SHADI_DIRCTL_BINARY",
+            "AGENTBRIDGE_DIRCTL_BINARY",
             "DIRECTORY_CLIENT_AUTH_MODE",
             "DIRECTORY_CLIENT_GITHUB_TOKEN",
             "DIRECTORY_CLIENT_AUTH_TOKEN",
@@ -1544,7 +1544,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         wait_until_executable(&path);
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
         std::env::set_var("SHADI_AGENT_KEY", "agent-key");
         std::env::set_var("SLIM_HUMAN_SEED", "seed");
 
@@ -1556,7 +1556,7 @@ mod tests {
         .resolve();
         let pulled = pull_record_json("cid", &test_dir());
 
-        for name in ["SHADI_DIRCTL_BINARY", "SHADI_AGENT_KEY", "SLIM_HUMAN_SEED"] {
+        for name in ["AGENTBRIDGE_DIRCTL_BINARY", "SHADI_AGENT_KEY", "SLIM_HUMAN_SEED"] {
             std::env::remove_var(name);
         }
         assert!(searched.is_ok() && listed.is_ok() && pulled.is_ok());
@@ -1598,7 +1598,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         wait_until_executable(&path);
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
 
         let resolved = RunningAgentSource {
             skills: Vec::new(),
@@ -1608,7 +1608,7 @@ mod tests {
             },
         }
         .resolve();
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         let names: Vec<String> = resolved
             .expect("resolve")
@@ -1636,13 +1636,13 @@ mod tests {
         let _guard = crate::dir_registry::dirctl_env_lock().lock().expect("lock");
         let record = a2a_record("copilot", "did:key:z6Mk...", "127.0.0.1:47357");
         let (script, _dir) = fake_dirctl_script("bafkreitest", &record.to_string());
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let source =
             parse_member_spec("skill:code_generation/implementation", &test_dir()).expect("parse");
         let candidates = source.resolve().expect("resolve");
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].name, "copilot");
@@ -1654,12 +1654,12 @@ mod tests {
         let _guard = crate::dir_registry::dirctl_env_lock().lock().expect("lock");
         let record = a2a_record("claude-code", "did:key:z6Mkagent", "127.0.0.1:47560");
         let (script, _dir) = fake_dirctl_script("bafkreiagent", &record.to_string());
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let source = parse_member_spec("did:did:key:z6Mkagent", &test_dir()).expect("parse");
         let candidates = source.resolve().expect("resolve");
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].did, "did:key:z6Mkagent");
@@ -1766,7 +1766,7 @@ mod tests {
 
     // ── dirctl-backed sources against a fake dirctl script ────────────────────
     //
-    // These tests mutate the process-global SHADI_DIRCTL_BINARY env var, so
+    // These tests mutate the process-global AGENTBRIDGE_DIRCTL_BINARY env var, so
     // they share a crate-wide lock with dir_registry's own dirctl-faking tests
     // rather than a module-local one — two different locks guarding the same
     // global would race under parallel test execution.
@@ -1865,7 +1865,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         wait_until_executable(&path);
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
 
         let result = A2AAgentSearchSource {
             skills: vec![
@@ -1876,7 +1876,7 @@ mod tests {
         }
         .resolve();
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert!(result.expect("no records").is_empty());
         let args: Vec<String> = std::fs::read_to_string(&log)
@@ -1963,7 +1963,7 @@ esac
         let _guard = env_lock().lock().expect("lock");
         let record = a2a_record("copilot", "did:key:z6Mk...", "127.0.0.1:47357");
         let (script, _dir) = fake_dirctl_script("bafkreitest", &record.to_string());
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let source = SkillSearchSource {
             skill: "code_generation/implementation".to_string(),
@@ -1975,7 +1975,7 @@ esac
         };
         let candidates = source.resolve().expect("resolve");
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].name, "copilot");
@@ -1987,11 +1987,11 @@ esac
     fn search_cids_returns_err_when_search_exits_nonzero() {
         let _guard = env_lock().lock().expect("lock");
         let (script, _dir) = fake_dirctl_script_search_fails();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let result = search_cids(&["--skill", "x"], &test_dir());
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         let err = result.unwrap_err();
         assert!(err.contains("boom"));
@@ -2005,11 +2005,11 @@ esac
         // `integration/a2a` module — extract_candidate returns None, so
         // this CID is skipped rather than producing a bogus candidate.
         let (script, _dir) = fake_dirctl_script_pull_behavior("bafkreiempty", 0, "{}");
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let candidates = resolve_via_dirctl_query(&["--skill", "x"], &test_dir()).expect("resolve");
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert!(candidates.is_empty());
     }
@@ -2019,11 +2019,11 @@ esac
     fn resolve_via_dirctl_query_skips_a_cid_whose_pull_fails() {
         let _guard = env_lock().lock().expect("lock");
         let (script, _dir) = fake_dirctl_script_pull_behavior("bafkreifail", 1, "pull boom");
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let candidates = resolve_via_dirctl_query(&["--skill", "x"], &test_dir()).expect("resolve");
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert!(candidates.is_empty());
     }
@@ -2034,7 +2034,7 @@ esac
         let _guard = env_lock().lock().expect("lock");
         let record = a2a_record("claude-code", "did:key:z6Mkagent", "127.0.0.1:47560");
         let (script, _dir) = fake_dirctl_script("bafkreiagent", &record.to_string());
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let source = DidLookupSource {
             did: "did:key:z6Mkagent".to_string(),
@@ -2046,7 +2046,7 @@ esac
         };
         let candidates = source.resolve().expect("resolve");
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].name, "claude-code");
@@ -2062,10 +2062,10 @@ esac
         let _guard = env_lock().lock().expect("lock");
         let record = a2a_record("copilot", "did:key:zOther", "127.0.0.1:47357");
         let (script, _dir) = fake_dirctl_script("bafkreiother", &record.to_string());
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let (_tmp, registry) = temp_registry();
         let err = resolve_adapter_peer("did:key:zWanted", &registry, Some(&test_dir())).unwrap_err();
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert!(err.contains("was not found"), "{err}");
         assert!(err.contains("did:key:zWanted"), "{err}");
     }
@@ -2075,10 +2075,10 @@ esac
     fn an_unreadable_dir_record_isnt_reported_as_missing() {
         let _guard = env_lock().lock().expect("lock");
         let (script, _dir) = fake_dirctl_script_pull_behavior("bafkreiwanted", 1, "pull failed");
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let (_tmp, registry) = temp_registry();
         let err = resolve_adapter_peer("did:key:zWanted", &registry, Some(&test_dir())).unwrap_err();
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert!(err.contains("could not be read"), "{err}");
         assert!(!not_in_directory(&err), "{err}");
     }
@@ -2086,7 +2086,7 @@ esac
     #[test]
     fn search_cids_returns_dirctl_not_found_when_missing() {
         let _guard = env_lock().lock().expect("lock");
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let result = search_cids(
             &["--skill", "x"],
             &DirLookupOptions {
@@ -2095,7 +2095,7 @@ esac
                 limit: 10,
             },
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert!(result.is_err());
     }
 
@@ -2258,7 +2258,7 @@ esac
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         wait_until_executable(&path);
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
 
         let dir_opts = DirLookupOptions {
             server_addr: "prod.example:443".to_string(),
@@ -2269,7 +2269,7 @@ esac
             .expect("parse")
             .resolve();
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert!(result.expect("resolve").is_empty());
         let logged = std::fs::read_to_string(&log).expect("dirctl was called");
         let args: Vec<&str> = logged.lines().skip_while(|a| *a != "runtime").collect();
@@ -2323,7 +2323,7 @@ esac
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         wait_until_executable(&script);
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let by_name = find_running_peer("copilot", &test_dir()).unwrap().unwrap();
         let by_did = find_running_peer("did:key:zCopilot", &test_dir())
@@ -2346,7 +2346,7 @@ esac
         let elsewhere = A2ALocator::parse("http://127.0.0.1:3").unwrap();
         let still_ambiguous =
             find_running_peer_at("copilot", &test_dir(), Some(&elsewhere)).unwrap_err();
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         // Picked by URL, with its announced name and binding.
         assert_eq!(picked.name, "copilot");

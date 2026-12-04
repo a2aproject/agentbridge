@@ -20,7 +20,7 @@ export SHADI_TMP_DIR="$(cd "$SHADI_TMP_DIR" && pwd -P)"
 
 # dirctl with runtime discovery, for you and for agentbridge inside the sandbox
 export DIRCTL="${DIRCTL:-$HOME/go/bin/dirctl-dev}"
-export SHADI_DIRCTL_BINARY="$DIRCTL"
+export AGENTBRIDGE_DIRCTL_BINARY="$DIRCTL"
 export DIRECTORY_CLIENT_SERVER_ADDRESS=localhost:8888
 
 # What the agent terminals grant to the sandbox (--read ~/.dir

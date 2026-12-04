@@ -490,7 +490,7 @@ fn rebuild_dir(dir: &Path) -> anyhow::Result<()> {
 }
 
 fn dirctl() -> String {
-    std::env::var("SHADI_DIRCTL_BINARY").unwrap_or_else(|_| "dirctl".to_string())
+    agentbridge::dir_registry::dirctl_binary()
 }
 
 /// Run `dirctl <command> --server-addr <server> --output json -- <operands>`
@@ -520,7 +520,7 @@ fn dirctl_json_with(args: &[&str], flags: &[&str], server: &str) -> anyhow::Resu
                 )
             } else {
                 anyhow::anyhow!(
-                    "could not run dirctl ({binary}): {e}; install it or set SHADI_DIRCTL_BINARY. \
+                    "could not run dirctl ({binary}): {e}; install it or set AGENTBRIDGE_DIRCTL_BINARY. \
                      brew tap agntcy/dir https://github.com/agntcy/dir/ && brew install dirctl"
                 )
             }
@@ -1221,7 +1221,7 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let signer = Signer {
             issuer: "https://issuer".into(),
             subject: "me@example.com".into(),
@@ -1229,7 +1229,7 @@ mod tests {
 
         let label = check_signature("bafytestcid", "localhost:1", Some(&signer));
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert!(label.unwrap().starts_with("verified"));
         let args = std::fs::read_to_string(&log).unwrap();
         let args: Vec<&str> = args.lines().collect();
@@ -1260,11 +1260,11 @@ mod tests {
         let script = bin.path().join("dirctl");
         std::fs::write(&script, "#!/bin/sh\necho 'connection refused' >&2\nexit 1\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let result = check_signature("bafytestcid", "localhost:1", None);
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         let err = result.unwrap_err().to_string();
         assert!(err.contains("could not check record bafytestcid's signature"), "{err}");
     }
@@ -1272,11 +1272,11 @@ mod tests {
     #[test]
     fn a_missing_dirctl_is_explained() {
         let _guard = dirctl_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/dirctl");
         let err = resolve_cid("code-review", "localhost:1")
             .unwrap_err()
             .to_string();
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert!(err.contains("could not run dirctl"), "{err}");
     }
 
@@ -1316,7 +1316,7 @@ mod tests {
         let stale = root.path().join("stale.txt");
         std::fs::write(&stale, "from a previous run").unwrap();
 
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let result = provision(
             "code-review",
             "localhost:1",
@@ -1324,7 +1324,7 @@ mod tests {
             Some(root.path()),
             Path::new("/unused"), None
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         let source = result.unwrap();
         assert!(
@@ -1364,10 +1364,10 @@ mod tests {
         .unwrap();
         let work = tempfile::tempdir().unwrap();
 
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let first = provision("code-review", "localhost:1", &profile, None, work.path(), None);
         let again = provision("code-review", "localhost:1", &profile, None, work.path(), None);
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         first.unwrap();
         let skill = work.path().join(".claude/skills/code-review");
@@ -1407,9 +1407,9 @@ mod tests {
         let mine = work.path().join("skills/mine");
         std::fs::create_dir_all(&mine).unwrap();
 
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let err = provision("two", "localhost:1", &profile, None, work.path(), None).unwrap_err();
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert!(err.to_string().contains("has no SKILL.md"), "{err}");
         assert!(work.path().join("skills/first/SKILL.md").is_file());
@@ -1439,7 +1439,7 @@ mod tests {
         .unwrap();
         let root = tempfile::tempdir().unwrap();
 
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let err = provision(
             "dup",
             "localhost:1",
@@ -1449,7 +1449,7 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert!(err.contains("already exists"), "{err}");
         cleanup();
@@ -1631,7 +1631,7 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         std::env::set_var("SLIM_HUMAN_SEED", "secret-seed");
         std::env::set_var("OP_SERVICE_ACCOUNT_TOKEN", "ops-token");
         std::env::set_var("A2A_TLS_KEY", "/keys/a2a.key");
@@ -1641,7 +1641,7 @@ mod tests {
         for name in ["SLIM_HUMAN_SEED", "OP_SERVICE_ACCOUNT_TOKEN", "A2A_TLS_KEY"] {
             std::env::remove_var(name);
         }
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         result.unwrap();
         let lines: Vec<String> = std::fs::read_to_string(&log)
             .unwrap()
@@ -1685,7 +1685,7 @@ mod tests {
         (script, bin)
     }
 
-    /// `SHADI_DIRCTL_BINARY` and friends are process-global, and
+    /// `AGENTBRIDGE_DIRCTL_BINARY` and friends are process-global, and
     /// `register`'s tests set some of the same variables.
     fn dirctl_env_lock() -> std::sync::MutexGuard<'static, ()> {
         super::super::test_env_lock()
@@ -1706,7 +1706,7 @@ mod tests {
         let (script, _bin) = fake_dirctl("code-review");
         let workdir = tempfile::tempdir().unwrap();
         std::env::set_var("AGENTBRIDGE_PROFILES_DIR", profiles.path());
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let opts = |reference: Option<&str>| RecordOptions {
             reference: reference.map(str::to_string),
             server: "localhost:1".to_string(),
@@ -1718,7 +1718,7 @@ mod tests {
         let source = prepare(&opts(Some("code-review")), "plain-skills", workdir.path());
 
         std::env::remove_var("AGENTBRIDGE_PROFILES_DIR");
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert!(none.is_none());
         assert!(no_profile.is_err());
         let source = source.unwrap().unwrap();
@@ -1742,9 +1742,9 @@ mod tests {
         let answer = |json: &str| {
             std::fs::write(&script, format!("#!/bin/sh\necho '{json}'\n")).unwrap();
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-            std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+            std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
             let result = resolve_cid("code-review", "localhost:1");
-            std::env::remove_var("SHADI_DIRCTL_BINARY");
+            std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
             result.unwrap_err().to_string()
         };
 
@@ -1772,13 +1772,13 @@ mod tests {
         let script = bin.path().join("dirctl");
         std::fs::write(&script, format!("#!/bin/sh\necho '{{\"cid\":\"{other}\"}}'\n")).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
 
         let by_cid = resolve_cid(pinned, "localhost:1");
         let by_digest = resolve_cid(&format!("code-review:1.0.0@{pinned}"), "localhost:1");
         let by_name = resolve_cid("code-review", "localhost:1");
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         for result in [by_cid, by_digest] {
             let err = result.unwrap_err().to_string();
             assert!(err.contains(&format!("not the pinned {pinned}")), "{err}");
@@ -1819,7 +1819,7 @@ mod tests {
         let script = bin.path().join("dirctl");
         std::fs::write(&script, "#!/bin/sh\necho 'connection refused' >&2\nexit 1\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let signer = Signer {
             issuer: "https://issuer".into(),
             subject: "me@example.com".into(),
@@ -1827,7 +1827,7 @@ mod tests {
 
         let result = check_signature("bafytestcid", "localhost:1", Some(&signer));
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         let err = result.unwrap_err().to_string();
         assert!(err.contains("against the pinned signer"), "{err}");
     }
@@ -1968,9 +1968,9 @@ mod tests {
         .unwrap();
         let root = tempfile::tempdir().unwrap();
 
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
         let result = provision("code-review", "localhost:1", &profile, Some(root.path()), Path::new("/unused"), None);
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         let err = result.unwrap_err().to_string();
         assert!(err.contains("is another record"), "{err}");

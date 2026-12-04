@@ -232,7 +232,7 @@ mod tests {
              --dir-announce aren't listed (start one with `dirctl daemon start`)."
         );
         let old = "/opt/homebrew/bin/dirctl has no `runtime` command; runtime discovery needs \
-                   dirctl 1.8.0 or later (set SHADI_DIRCTL_BINARY to point at one)";
+                   dirctl 1.8.0 or later (set AGENTBRIDGE_DIRCTL_BINARY to point at one)";
         assert!(runtime_note("localhost:8888", old).starts_with(
             "Agents announced to dir-runtime aren't listed: /opt/homebrew/bin/dirctl"
         ));

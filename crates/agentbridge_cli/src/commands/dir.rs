@@ -1066,9 +1066,9 @@ mod tests {
     #[test]
     fn run_dir_login_returns_exit_code_2_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run_dir_login(DirLoginArgs { no_browser: false, force: false }, "dir/test_login_nf");
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1077,9 +1077,9 @@ mod tests {
         // Ensures both optional flag branches are exercised in run_dir_login
         // even when the binary is missing.
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run_dir_login(DirLoginArgs { no_browser: true, force: true }, "dir/test_login_flags");
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1089,12 +1089,12 @@ mod tests {
         // Use /usr/bin/true as the fake dirctl — it exits 0 immediately.
         // The auth-token.json cache won't exist → ingestion warns but still returns 0.
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/usr/bin/true");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/usr/bin/true");
         let code = run_dir_login(
             DirLoginArgs { no_browser: false, force: false },
             "dir/test_login_success_warn",
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 0);
     }
 
@@ -1103,7 +1103,7 @@ mod tests {
     #[test]
     fn run_dir_pull_returns_exit_code_2_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run_dir_pull(
             DirPullArgs {
                 reference: "test-ref".to_string(),
@@ -1111,7 +1111,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1120,7 +1120,7 @@ mod tests {
     fn run_dir_pull_returns_nonzero_on_process_failure() {
         // /usr/bin/false exits with code 1 — exercises the !out.status.success() branch.
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/usr/bin/false");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/usr/bin/false");
         let code = run_dir_pull(
             DirPullArgs {
                 reference: "test-ref".to_string(),
@@ -1128,7 +1128,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_ne!(code, 0);
     }
 
@@ -1139,7 +1139,7 @@ mod tests {
         // sha256_hex, record_cache_dir, digest print, stdout write.
         // JSON parse of empty bytes fails silently (if let Ok skipped).
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/usr/bin/true");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/usr/bin/true");
         let code = run_dir_pull(
             DirPullArgs {
                 reference: "agent:v1.0".to_string(),
@@ -1147,7 +1147,7 @@ mod tests {
             },
             Some("gho_fake_token"),
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 0);
     }
 
@@ -1156,7 +1156,7 @@ mod tests {
     #[test]
     fn run_dir_info_returns_exit_code_2_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run_dir_info(
             DirInfoArgs {
                 reference: "test/agent".to_string(),
@@ -1164,7 +1164,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1172,7 +1172,7 @@ mod tests {
     #[cfg(unix)]
     fn run_dir_info_returns_zero_when_binary_succeeds() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/usr/bin/true");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/usr/bin/true");
         let code = run_dir_info(
             DirInfoArgs {
                 reference: "test/agent".to_string(),
@@ -1180,7 +1180,7 @@ mod tests {
             },
             Some("gho_token"),
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 0);
     }
 
@@ -1189,7 +1189,7 @@ mod tests {
     #[test]
     fn run_dir_search_returns_exit_code_2_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run_dir_search(
             DirSearchArgs {
                 skill: vec!["nlp".to_string()],
@@ -1198,7 +1198,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1206,7 +1206,7 @@ mod tests {
     #[cfg(unix)]
     fn run_dir_search_returns_zero_when_binary_succeeds() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/usr/bin/true");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/usr/bin/true");
         let code = run_dir_search(
             DirSearchArgs {
                 skill: vec![],
@@ -1215,7 +1215,7 @@ mod tests {
             },
             Some("gho_token"),
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 0);
     }
 
@@ -1225,7 +1225,7 @@ mod tests {
     fn run_dir_verify_returns_exit_code_2_when_dirctl_not_found() {
         // Exercises all optional flag branches in run_dir_verify argument assembly.
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run_dir_verify(
             DirVerifyArgs {
                 cid: "bafkreitest999".to_string(),
@@ -1239,7 +1239,7 @@ mod tests {
             },
             Some("gho_token"),
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1247,7 +1247,7 @@ mod tests {
     fn run_dir_verify_returns_exit_code_2_minimal_args_not_found() {
         // Exercises the None-arm branches for all optional fields.
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run_dir_verify(
             DirVerifyArgs {
                 cid: "bafkrei_minimal".to_string(),
@@ -1261,7 +1261,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1269,7 +1269,7 @@ mod tests {
     #[cfg(unix)]
     fn run_dir_verify_returns_zero_when_binary_succeeds() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/usr/bin/true");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/usr/bin/true");
         let code = run_dir_verify(
             DirVerifyArgs {
                 cid: "bafkrei_success".to_string(),
@@ -1283,7 +1283,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 0);
     }
 
@@ -1292,20 +1292,20 @@ mod tests {
     #[test]
     fn run_dir_command_dispatches_login_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run(DirCli {
             gh_token: None,
             token_key: "dir/dispatch_login".to_string(),
             command: DirCommand::Login(DirLoginArgs { no_browser: false, force: false }),
         });
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
     #[test]
     fn run_dir_command_dispatches_pull_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run(DirCli {
             gh_token: Some("gho_explicit".to_string()),
             token_key: "dir/dispatch_pull".to_string(),
@@ -1314,14 +1314,14 @@ mod tests {
                 server_addr: "localhost:9999".to_string(),
             }),
         });
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
     #[test]
     fn run_dir_command_dispatches_info_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run(DirCli {
             gh_token: None,
             token_key: "dir/dispatch_info_no_key".to_string(),
@@ -1330,14 +1330,14 @@ mod tests {
                 server_addr: "localhost:9999".to_string(),
             }),
         });
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
     #[test]
     fn run_dir_command_dispatches_search_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         // Pre-populate keychain so the keychain_token fallback path is exercised.
         super::super::slim::test_store_put("dir/dispatch_search_key", b"gho_keychain_token");
         let code = run(DirCli {
@@ -1349,14 +1349,14 @@ mod tests {
                 server_addr: "localhost:9999".to_string(),
             }),
         });
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
     #[test]
     fn run_dir_command_dispatches_verify_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
         let code = run(DirCli {
             gh_token: None,
             token_key: "dir/dispatch_verify_nokey".to_string(),
@@ -1371,7 +1371,7 @@ mod tests {
                 server_addr: "localhost:9999".to_string(),
             }),
         });
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1396,12 +1396,12 @@ mod tests {
     fn run_dir_login_generic_err_returns_exit_code_2() {
         let (path, _dir) = make_non_executable_binary();
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
         let code = run_dir_login(
             DirLoginArgs { no_browser: false, force: false },
             "dir/test_login_perm",
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1410,7 +1410,7 @@ mod tests {
     fn run_dir_pull_generic_err_returns_exit_code_2() {
         let (path, _dir) = make_non_executable_binary();
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
         let code = run_dir_pull(
             DirPullArgs {
                 reference: "test-ref".to_string(),
@@ -1418,7 +1418,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1427,7 +1427,7 @@ mod tests {
     fn run_dir_info_generic_err_returns_exit_code_2() {
         let (path, _dir) = make_non_executable_binary();
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
         let code = run_dir_info(
             DirInfoArgs {
                 reference: "test/agent".to_string(),
@@ -1435,7 +1435,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1444,7 +1444,7 @@ mod tests {
     fn run_dir_search_generic_err_returns_exit_code_2() {
         let (path, _dir) = make_non_executable_binary();
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
         let code = run_dir_search(
             DirSearchArgs {
                 skill: vec![],
@@ -1453,7 +1453,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1462,7 +1462,7 @@ mod tests {
     fn run_dir_verify_generic_err_returns_exit_code_2() {
         let (path, _dir) = make_non_executable_binary();
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", &path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
         let code = run_dir_verify(
             DirVerifyArgs {
                 cid: "bafkreiperm".to_string(),
@@ -1476,7 +1476,7 @@ mod tests {
             },
             None,
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
     }
 
@@ -1496,13 +1496,13 @@ mod tests {
             .expect("write bad json");
 
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/usr/bin/true");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/usr/bin/true");
         std::env::set_var("XDG_CONFIG_HOME", &tmp_cfg);
         let code = run_dir_login(
             DirLoginArgs { no_browser: false, force: false },
             "dir/test_ingest_err",
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         std::env::remove_var("XDG_CONFIG_HOME");
         let _ = std::fs::remove_dir_all(&tmp_cfg);
         assert_eq!(code, 0);
@@ -1532,7 +1532,7 @@ mod tests {
         let _guard = super::super::test_env_lock();
         let saved_home = std::env::var("HOME").ok();
         std::env::set_var("HOME", fake_home.path());
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script_path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script_path);
         let code = run_dir_pull(
             DirPullArgs {
                 reference: "test-agent:v1.0.0".to_string(),
@@ -1540,7 +1540,7 @@ mod tests {
             },
             Some("gho_fake_token"),
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         match saved_home {
             Some(h) => std::env::set_var("HOME", h),
             None => std::env::remove_var("HOME"),
@@ -1556,7 +1556,7 @@ mod tests {
     #[cfg(unix)]
     fn run_dir_login_warns_and_returns_zero_when_cache_path_unavailable() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/usr/bin/true");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/usr/bin/true");
 
         // Stash and remove all env vars that dirctl_token_cache_path() consults.
         let xdg = std::env::var("XDG_CONFIG_HOME").ok();
@@ -1575,7 +1575,7 @@ mod tests {
         if let Some(v) = xdg { std::env::set_var("XDG_CONFIG_HOME", v) }
         if let Some(v) = home { std::env::set_var("HOME", v) }
         if let Some(v) = userprofile { std::env::set_var("USERPROFILE", v) }
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         assert_eq!(code, 0);
     }
@@ -1584,12 +1584,12 @@ mod tests {
     #[test]
     fn run_dir_login_returns_nonzero_when_binary_exits_nonzero() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/usr/bin/false");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/usr/bin/false");
         let code = run_dir_login(
             DirLoginArgs { no_browser: false, force: false },
             "dir/test_login_nonzero",
         );
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_ne!(code, 0);
     }
 
@@ -1620,7 +1620,7 @@ mod tests {
         let _guard = super::super::test_env_lock();
         let saved_home = std::env::var("HOME").ok();
         std::env::set_var("HOME", fake_home_file.path());
-        std::env::set_var("SHADI_DIRCTL_BINARY", &script_path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script_path);
 
         let code = run_dir_pull(
             DirPullArgs {
@@ -1630,7 +1630,7 @@ mod tests {
             None,
         );
 
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         match saved_home {
             Some(h) => std::env::set_var("HOME", h),
             None => std::env::remove_var("HOME"),
