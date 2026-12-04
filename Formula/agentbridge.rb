@@ -1,36 +1,34 @@
 # Copyright AGNTCY Contributors (https://github.com/agntcy)
 # SPDX-License-Identifier: Apache-2.0
 
-# The 0.4.0 assets are still on agntcy/shadi; the first agentbridge release
-# regenerates this file against agntcy/agentbridge.
 class Agentbridge < Formula
   desc "CLI binary for the agentbridge general-purpose agent interconnect."
-  homepage "https://github.com/agntcy/shadi"
-  version "0.4.0"
+  homepage "https://github.com/agntcy/agentbridge"
+  version "0.5.0"
   license "Apache-2.0"
-  head "https://github.com/agntcy/shadi.git", branch: "main"
+  head "https://github.com/agntcy/agentbridge.git", branch: "main"
 
   on_macos do
     on_arm do
-      url "https://github.com/agntcy/shadi/releases/download/agntcy-agentbridge-cli-v0.4.0/agentbridge-v0.4.0-aarch64-apple-darwin.tar.gz"
-      sha256 "ae642db68e6a1a3aae92d005dd963699fdbde07e8285744f84f204e13f5e6f3a"
+      url "https://github.com/agntcy/agentbridge/releases/download/agntcy-agentbridge-cli-v0.5.0/agentbridge-v0.5.0-aarch64-apple-darwin.tar.gz"
+      sha256 "0e5f87d9290c4ad567edbcf2d54182b1490c61d8a98e4bf1f715f337c0f6929e"
     end
 
     on_intel do
-      url "https://github.com/agntcy/shadi/releases/download/agntcy-agentbridge-cli-v0.4.0/agentbridge-v0.4.0-x86_64-apple-darwin.tar.gz"
-      sha256 "3b975ce012447ba64273cbc8dd766b1b2bd5ae577d36b5a1bc01d0159203487c"
+      url "https://github.com/agntcy/agentbridge/releases/download/agntcy-agentbridge-cli-v0.5.0/agentbridge-v0.5.0-x86_64-apple-darwin.tar.gz"
+      sha256 "ddea232f71cf421430f9e4b2a7884f203e526b606ad25d248cc82b77ded9887e"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/agntcy/shadi/releases/download/agntcy-agentbridge-cli-v0.4.0/agentbridge-v0.4.0-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "f699281c0f7303452f52115d6ccd6727d13b4b507e2da8d6541ad2f5b31af81c"
+      url "https://github.com/agntcy/agentbridge/releases/download/agntcy-agentbridge-cli-v0.5.0/agentbridge-v0.5.0-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "fd050e864217392c5b46a4255884800129aeac930ed3f198dffcd4d9fc7d5b7c"
     end
 
     on_intel do
-      url "https://github.com/agntcy/shadi/releases/download/agntcy-agentbridge-cli-v0.4.0/agentbridge-v0.4.0-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "413f23d7944d4b46cfd45d962053424a5f4ee7272d609fdeb0a167d7cf19ca3b"
+      url "https://github.com/agntcy/agentbridge/releases/download/agntcy-agentbridge-cli-v0.5.0/agentbridge-v0.5.0-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "158c23fbf5965681957c9e6f31f859a6d0966e5405d6ebf5cf01ffcc7682f6b4"
     end
   end
 
