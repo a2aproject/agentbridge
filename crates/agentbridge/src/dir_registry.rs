@@ -171,11 +171,19 @@ pub fn publish_record(
 
 // --- Helpers -----------------------------------------------------------------
 
-pub(crate) fn dirctl_binary() -> String {
-    std::env::var("SHADI_DIRCTL_BINARY").unwrap_or_else(|_| "dirctl".to_string())
+/// The environment variable that names the `dirctl` to run.
+pub const DIRCTL_BINARY_ENV: &str = "AGENTBRIDGE_DIRCTL_BINARY";
+
+/// The name `DIRCTL_BINARY_ENV` replaced; still read when the new one is unset.
+const LEGACY_DIRCTL_BINARY_ENV: &str = "SHADI_DIRCTL_BINARY";
+
+pub fn dirctl_binary() -> String {
+    std::env::var(DIRCTL_BINARY_ENV)
+        .or_else(|_| std::env::var(LEGACY_DIRCTL_BINARY_ENV))
+        .unwrap_or_else(|_| "dirctl".to_string())
 }
 
-/// Lock serializing `SHADI_DIRCTL_BINARY` mutation. Aliases the crate-wide
+/// Lock serializing `AGENTBRIDGE_DIRCTL_BINARY` mutation. Aliases the crate-wide
 /// [`crate::env_lock`], so these tests also exclude the modules that fake
 /// out `HOME` and `AGENTBRIDGE_PROFILES_DIR`.
 #[cfg(test)]
@@ -288,10 +296,27 @@ mod tests {
     #[test]
     fn publish_record_returns_dirctl_not_found_when_missing() {
         let _g = env_lock().lock().expect("lock");
-        std::env::set_var("SHADI_DIRCTL_BINARY", "/nonexistent/dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/dirctl");
         let record = wrap_agent_card(&serde_json::json!({"name": "test"}), None);
         let result = publish_record(&record, "localhost:9999", None);
-        std::env::remove_var("SHADI_DIRCTL_BINARY");
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert!(matches!(result, Err(DirError::DirctlNotFound)));
+    }
+
+    #[test]
+    fn dirctl_binary_prefers_the_new_name_and_still_reads_the_old_one() {
+        let _g = env_lock().lock().expect("lock");
+        std::env::remove_var(DIRCTL_BINARY_ENV);
+        std::env::remove_var(LEGACY_DIRCTL_BINARY_ENV);
+        assert_eq!(dirctl_binary(), "dirctl");
+
+        std::env::set_var(LEGACY_DIRCTL_BINARY_ENV, "/old/dirctl");
+        assert_eq!(dirctl_binary(), "/old/dirctl");
+
+        std::env::set_var(DIRCTL_BINARY_ENV, "/new/dirctl");
+        assert_eq!(dirctl_binary(), "/new/dirctl");
+
+        std::env::remove_var(DIRCTL_BINARY_ENV);
+        std::env::remove_var(LEGACY_DIRCTL_BINARY_ENV);
     }
 }

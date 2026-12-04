@@ -10,6 +10,7 @@ agentbridge <COMMAND>
   request-invite  Ask a channel's owner over A2A to let someone into the channel
   coordinate      Run autonomous multi-round coordination toward a programming goal
   slim            Native SLIM helpers and the A2A-over-SLIMRPC surface
+  dir             Log in to, pull from, search and verify records in the Agent Directory
 ```
 
 ## `agentbridge register`
@@ -122,6 +123,28 @@ agentbridge request-invite --owner agntcy/agentbridge/owner \
 `--owner-did` is sealed into the signed request so it cannot be redirected to
 a different agent. No discovery for it exists yet — the caller must already
 know it.
+
+## `agentbridge dir`
+
+Wraps `dirctl`, which must be on the `PATH` (`brew tap agntcy/dir && brew install dirctl`).
+
+```bash
+agentbridge dir login
+agentbridge dir pull acme/reviewer:v1.0.0
+agentbridge dir verify bafkrei... --oidc-issuer https://token.actions.githubusercontent.com
+```
+
+| Command | Meaning |
+| --- | --- |
+| `login` | Authenticate with the Agent Directory and keep the token in the secret store |
+| `pull <REF>` | Fetch an OASF record and cache it in `~/.shadi/records/` |
+| `info <REF>` | Summarise a record |
+| `search --skill <SKILL>` | Search records by OASF skill |
+| `verify <CID>` | Verify a record's Sigstore signature |
+
+The token is `--gh-token` (or `DIRECTORY_CLIENT_GITHUB_TOKEN`), else the secret
+store key `--token-key` (default `dir/gh_token`), else `dirctl`'s own cached
+login. `--server-addr` defaults to `prod.gateway.ads.outshift.io:443`.
 
 ## `agentbridge slim`
 

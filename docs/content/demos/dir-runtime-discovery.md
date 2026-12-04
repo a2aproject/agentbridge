@@ -110,7 +110,7 @@ In fish, start a shell that inherits it with
   listeners (`agentbridge-local/`) and the harnesses' work directory
   (`work/`). Agent terminals grant it to the sandbox with
   `--allow "$SHADI_TMP_DIR"`, and every terminal must use the same one.
-- **`DIRCTL`** and **`SHADI_DIRCTL_BINARY`**: the `dirctl` you run and the one
+- **`DIRCTL`** and **`AGENTBRIDGE_DIRCTL_BINARY`**: the `dirctl` you run and the one
   agentbridge runs inside the sandbox; `DIRECTORY_CLIENT_SERVER_ADDRESS` points
   `dirctl` at the local daemon.
 - **`PATH`** and **`AGENTBRIDGE_PROFILES_DIR`** for the stand-in harness and
@@ -121,7 +121,7 @@ sandbox and a fresh install may not have yet (`~/.dir`, `~/.config/dirctl`,
 `~/.agntcy/dir-runtime/workloads.d`): `shadictl` refuses a grant on a path
 that doesn't exist.
 
-`SHADI_DIRCTL_BINARY` picks the `dirctl` agentbridge runs inside the sandbox,
+`AGENTBRIDGE_DIRCTL_BINARY` picks the `dirctl` agentbridge runs inside the sandbox,
 where an older one (e.g. from Homebrew) can come first on `PATH`.
 
 ### Start a local Agent Directory node with runtime discovery
@@ -184,7 +184,7 @@ source docs/content/demos/demo-env-runtime.sh
 shadictl --net-block \
   --net-allow 127.0.0.1:19960 --net-allow schema.oasf.outshift.com:443 \
   --net-allow localhost:8888 --read ~/.dir --read ~/.config/dirctl \
-  --read "$SHADI_DIRCTL_BINARY" \
+  --read "$AGENTBRIDGE_DIRCTL_BINARY" \
   --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
   -- target/debug/agentbridge register --tool fake-harness-isolated \
      --a2a-listen 127.0.0.1:19960 --a2a-binding http+json \
@@ -237,7 +237,7 @@ What happened before the listener started:
 The sandbox flags grant exactly that: the listener and the OASF server
 (`--net-allow`), the Directory node and `dirctl`'s own files for `--record`
 (`--net-allow localhost:8888 --read ~/.dir --read ~/.config/dirctl`), the
-`dirctl` binary itself (`--read "$SHADI_DIRCTL_BINARY"`; on Linux, Landlock
+`dirctl` binary itself (`--read "$AGENTBRIDGE_DIRCTL_BINARY"`; on Linux, Landlock
 only runs programs under a granted path, and `~/go/bin` isn't one), the
 demo's working state (`--allow "$SHADI_TMP_DIR"`), and the descriptor
 directory (`--write`).
@@ -308,7 +308,7 @@ No dir-runtime is running at localhost:8888, so agents announced with --dir-anno
 ```
 
 `agentbridge` runs `dirctl runtime list` itself, with the `dirctl` that
-`SHADI_DIRCTL_BINARY` names, or else the first one on `PATH`; it needs 1.8.0 or
+`AGENTBRIDGE_DIRCTL_BINARY` names, or else the first one on `PATH`; it needs 1.8.0 or
 later, and with an older one it says so and lists only local listeners.
 
 ## 5. Send it a task
@@ -402,7 +402,7 @@ export ANTHROPIC_API_KEY=…            # or CLAUDE_CODE_OAUTH_TOKEN=…
 shadictl --net-block \
   --net-allow 127.0.0.1:19970 --net-allow schema.oasf.outshift.com:443 \
   --net-allow localhost:8888 --net-allow api.anthropic.com:443 \
-  --read ~/.dir --read ~/.config/dirctl --read "$SHADI_DIRCTL_BINARY" \
+  --read ~/.dir --read ~/.config/dirctl --read "$AGENTBRIDGE_DIRCTL_BINARY" \
   --read ~/.local/bin --read ~/.local/share/claude \
   --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
   -- target/debug/agentbridge register --tool claude-code-isolated \
@@ -419,7 +419,7 @@ export CODEX_API_KEY=…
 shadictl --net-block \
   --net-allow 127.0.0.1:19971 --net-allow schema.oasf.outshift.com:443 \
   --net-allow localhost:8888 --net-allow api.openai.com:443 \
-  --read ~/.dir --read ~/.config/dirctl --read "$SHADI_DIRCTL_BINARY" \
+  --read ~/.dir --read ~/.config/dirctl --read "$AGENTBRIDGE_DIRCTL_BINARY" \
   --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
   -- target/debug/agentbridge register --tool codex-isolated \
      --command "$SHADI_TMP_DIR/work" \
@@ -512,7 +512,7 @@ environment and SLIM setup, not `demo-env-runtime.sh`: in each terminal
 mTLS material) and start the node with `agentbridge slim start-node`. That script
 clears `SLIM_MEMBER_DIDS` and doesn't pick a `dirctl`, so after sourcing it, put
 the moderator's DID (from `agentbridge slim whoami`, as that demo shows) in each agent's
-`SLIM_MEMBER_DIDS`, and point `SHADI_DIRCTL_BINARY` at the `dirctl` built in the
+`SLIM_MEMBER_DIDS`, and point `AGENTBRIDGE_DIRCTL_BINARY` at the `dirctl` built in the
 prerequisites. Then announce each agent with a skill and a SLIM endpoint:
 
 ```bash
@@ -541,7 +541,7 @@ Then the moderator resolves the group from running agents:
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-export SHADI_DIRCTL_BINARY="$HOME/go/bin/dirctl-dev"
+export AGENTBRIDGE_DIRCTL_BINARY="$HOME/go/bin/dirctl-dev"
 SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
   --channel agntcy/shadi/runtime-room \
   --members "running:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
@@ -586,7 +586,7 @@ step 3 unless noted.
 | Announce without a listener | `agentbridge register --tool fake-harness --dir-announce` | `--dir-announce needs an A2A listener: pass --slim-endpoint or --a2a-listen` |
 | Unknown record | `register … --record no-such-skill …` | `could not find record 'no-such-skill' on localhost:8888: … no record found with name "no-such-skill"` |
 | `dirctl` blocked by the sandbox | Step 3 without `--read ~/.dir --read ~/.config/dirctl` | `dirctl info code-review failed: panic: mkdir …/.dir: file exists`, with the flags to add |
-| `dirctl` under `/tmp` | `SHADI_DIRCTL_BINARY=/tmp/dirctl …` | `could not run dirctl (/tmp/dirctl): Operation not permitted …` |
+| `dirctl` under `/tmp` | `AGENTBRIDGE_DIRCTL_BINARY=/tmp/dirctl …` | `could not run dirctl (/tmp/dirctl): Operation not permitted …` |
 | A record without an agent skill | An A2A-card record (`dirctl import --type=a2a`) as `--record` | `record '…' has no agent skill (core/language_model/agentskills module); only agent-skill records can be run` |
 | `$SHADI_TMP_DIR` not allowed | Step 3 without `--allow "$SHADI_TMP_DIR"` | `could not create …/agentbridge-record: Operation not permitted … Under shadictl, allow its parent with --allow` |
 | A harness that isn't isolated | `register --tool claude-code … --record code-review …` | Starts, with `warning: profile 'claude-code' isn't isolated. The harness also reads your own configuration …`; the skill goes into `<workdir>/.claude/skills` |
