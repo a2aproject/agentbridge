@@ -9,14 +9,14 @@ hide:
 
 <div class="agentbridge-hero__title">
 
-<svg class="agentbridge-hero__mark" viewBox="0 10 240 72" role="img" aria-label="A stone bridge like the Pont Neuf: a long deck whose parapet rises gently to the centre, and five round arches over the water" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-  <path fill="currentColor" fill-opacity="0.1" stroke="none" fill-rule="evenodd" d="M6 28 L120 22 L234 28 V70 H6 Z M14 70 V52.6 A18 18 0 0 1 50 52.6 V70 Z M58 70 V50.3 A18 18 0 0 1 94 50.3 V70 Z M102 70 V48.0 A18 18 0 0 1 138 48.0 V70 Z M146 70 V50.3 A18 18 0 0 1 182 50.3 V70 Z M190 70 V52.6 A18 18 0 0 1 226 52.6 V70 Z"/>
-  <path d="M14 70 V52.6 A18 18 0 0 1 50 52.6 V70 M58 70 V50.3 A18 18 0 0 1 94 50.3 V70 M102 70 V48.0 A18 18 0 0 1 138 48.0 V70 M146 70 V50.3 A18 18 0 0 1 182 50.3 V70 M190 70 V52.6 A18 18 0 0 1 226 52.6 V70" stroke-width="2.5"/>
+<svg class="agentbridge-hero__mark" viewBox="0 10 240 64" role="img" aria-label="A stone bridge like the Pont Neuf: a long deck whose parapet rises gently to the centre, carried on three thick-set round arches over the water" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+  <path fill="currentColor" fill-opacity="0.1" stroke="none" fill-rule="evenodd" d="M6 28 L120 22 L234 28 V61.6 H6 Z M27 61.6 V57.63 A24 24 0 0 1 75 57.63 V61.6 Z M96 61.6 V54.0 A24 24 0 0 1 144 54.0 V61.6 Z M165 61.6 V57.63 A24 24 0 0 1 213 57.63 V61.6 Z"/>
+  <path d="M27 61.6 V57.63 A24 24 0 0 1 75 57.63 V61.6 M96 61.6 V54.0 A24 24 0 0 1 144 54.0 V61.6 M165 61.6 V57.63 A24 24 0 0 1 213 57.63 V61.6" stroke-width="2.5"/>
   <path d="M4 28 L120 22 L236 28" stroke-width="3"/>
-  <path d="M6 20 L120 14 L234 20 M6 20 V70 M234 20 V70" stroke-width="2.5"/>
-  <path d="M6 70 H234" stroke-width="3"/>
-  <path d="M12 76 H228" stroke-width="1.5" stroke-dasharray="14 7"/>
-  <path d="M24 80 H216" stroke-width="1.5" stroke-dasharray="10 9"/>
+  <path d="M6 20 L120 14 L234 20 M6 20 V61.6 M234 20 V61.6" stroke-width="2.5"/>
+  <path d="M6 61.6 H234" stroke-width="3"/>
+  <path d="M12 67.6 H228" stroke-width="1.5" stroke-dasharray="14 7"/>
+  <path d="M24 71.6 H216" stroke-width="1.5" stroke-dasharray="10 9"/>
 </svg>
 
 <h1>AgentBridge</h1>
