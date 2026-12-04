@@ -47,7 +47,7 @@ theme:
         icon: material/brightness-4
         name: Switch to light mode
   logo: assets/img/agentbridge-icon-white.svg
-  favicon: assets/img/agentbridge-icon-color.svg
+  favicon: assets/img/agentbridge-favicon.svg
   features:
     - navigation.tabs
     - navigation.tabs.sticky
