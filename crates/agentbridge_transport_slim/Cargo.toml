@@ -19,7 +19,7 @@ coverage = ["polis_secrets/coverage"]
 serde_json = "1.0"
 base64 = "0.23"
 zeroize = "1.8"
-polis_secrets = { package = "agntcy-polis-secrets", version = "0.5.0" }
+polis_secrets = { package = "agntcy-polis-secrets", version = "0.5.2" }
 polis_identity = { package = "agntcy-polis-identity", version = "0.5.0" }
 slim_bindings = { package = "agntcy-slim-bindings", version = "3.5.1" }
 # SLIM's token/verifier traits, implemented here for the DID identity.
