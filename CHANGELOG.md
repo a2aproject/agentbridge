@@ -7,6 +7,12 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.5.2](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.5.1...agntcy-agentbridge-cli-v0.5.2) - 2026-12-04
+
+### Fixed
+
+- *(register)* start a SLIM listener under closed admission without a message gate ([#120](https://github.com/agntcy/agentbridge/pull/120))
+
 ## [0.5.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.5.0...agntcy-agentbridge-cli-v0.5.1) - 2026-12-04
 
 ### Added
