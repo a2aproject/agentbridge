@@ -599,15 +599,20 @@ impl CredentialGate {
     }
 }
 
+/// `gate_required` is false only for a SLIM listener under closed admission,
+/// where the `SLIM_MEMBER_DIDS` allow-list already decides who may connect.
+/// Open admission and the unicast listeners admit any `did:key` that proves its
+/// key, so without a gate they refuse to start.
 fn credential_gate(
     policy: Option<&Path>,
     listener_did: &str,
+    gate_required: bool,
 ) -> Result<Option<Arc<CredentialGate>>, String> {
     let Some(path) = policy else {
         // With neither gate, admission is "prove the DID you claim" and
         // nothing else — anyone can mint one for free. Refuse to start
         // rather than let that pass for an unconfigured listener.
-        if allowed_human_dids().is_empty() {
+        if gate_required && allowed_human_dids().is_empty() {
             return Err(no_message_gate_refusal());
         }
         return Ok(None);
@@ -1552,7 +1557,7 @@ fn no_message_gate_refusal() -> String {
 /// Open admission admits any `did:key` at the transport, so the message-level gate
 /// is the only admission check. Refuse before SLIM is connected, and before the
 /// listener announces itself, when neither gate is configured. Closed admission is
-/// not checked here: [`credential_gate`] still runs after the app exists, as before.
+/// not checked here: its allow-list is the gate.
 fn open_admission_gate_check(
     admission: agentbridge_transport_slim::auth::SlimAdmission,
     has_policy: bool,
@@ -1658,7 +1663,7 @@ fn run_slim_listener(
     // connect, so the transport admits anyone and the message-level check below is
     // the only gate. That check is the OID4VP gate when --admission-policy is given
     // (built by credential_gate), and SHADI_MEMBER_HUMAN_DIDS, which startup requires
-    // when there is no gate. Under open admission a message must also come from the
+    // when there is no gate under open admission. Under open admission a message must also come from the
     // verified peer of its SLIM session (session-bound, see listener_session_bound).
     // Only expose this listener to trusted SLIM peers.
     eprintln!(
@@ -1715,7 +1720,11 @@ fn run_slim_listener(
         app.notification_receiver(),
         Some(slim_bindings::get_runtime()),
     ));
-    let gate = credential_gate(admission_policy, &did)?;
+    let gate = credential_gate(
+        admission_policy,
+        &did,
+        admission == agentbridge_transport_slim::auth::SlimAdmission::Open,
+    )?;
     let ready = Arc::new(Notify::new());
     // Cloned before the move below so shutdown can still reach the adapter
     // to kill whatever child process its current message is running.
@@ -2501,7 +2510,7 @@ fn run_unicast_listener(
         }
     }
 
-    let gate = credential_gate(admission_policy, &did)?;
+    let gate = credential_gate(admission_policy, &did, true)?;
     let ready = Arc::new(Notify::new());
     let adapter_for_shutdown = Arc::clone(&adapter);
     // Never session-bound: HTTP, JSON-RPC and gRPC callers name their peer in
@@ -3389,7 +3398,7 @@ test push ... FAILED
         assert!(open_admission_gate_check(SlimAdmission::Open, true, 0).is_ok());
         assert!(open_admission_gate_check(SlimAdmission::Open, false, 1).is_ok());
 
-        // Closed admission keeps its existing order: credential_gate decides later.
+        // Closed admission is not checked: the SLIM_MEMBER_DIDS allow-list is its gate.
         assert!(open_admission_gate_check(SlimAdmission::Closed, false, 0).is_ok());
 
         match prev {
@@ -5461,7 +5470,7 @@ test push ... FAILED
     #[test]
     fn a_gate_needs_the_listener_to_have_a_did() {
         let (dir, _) = gate_fixture();
-        let err = credential_gate(Some(&dir.path().join("policy.json")), "").err();
+        let err = credential_gate(Some(&dir.path().join("policy.json")), "", true).err();
         assert!(err.is_some());
     }
 
@@ -5477,11 +5486,26 @@ test push ... FAILED
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let prev = std::env::var_os("SHADI_MEMBER_HUMAN_DIDS");
         std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS");
-        let err = match credential_gate(None, LISTENER_DID) {
+        let err = match credential_gate(None, LISTENER_DID, true) {
             Err(err) => err,
             Ok(_) => panic!("open admission must be refused"),
         };
         assert!(err.contains("SHADI_MEMBER_HUMAN_DIDS"), "{err}");
+        match prev {
+            Some(v) => std::env::set_var("SHADI_MEMBER_HUMAN_DIDS", v),
+            None => std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS"),
+        }
+    }
+
+    #[test]
+    fn closed_admission_starts_without_a_message_gate() {
+        let _guard = HUMAN_DIDS_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let prev = std::env::var_os("SHADI_MEMBER_HUMAN_DIDS");
+        std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS");
+        let gate = credential_gate(None, LISTENER_DID, false).unwrap();
+        assert!(gate.is_none());
         match prev {
             Some(v) => std::env::set_var("SHADI_MEMBER_HUMAN_DIDS", v),
             None => std::env::remove_var("SHADI_MEMBER_HUMAN_DIDS"),
@@ -5495,7 +5519,7 @@ test push ... FAILED
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let prev = std::env::var_os("SHADI_MEMBER_HUMAN_DIDS");
         std::env::set_var("SHADI_MEMBER_HUMAN_DIDS", "did:key:human");
-        let gate = credential_gate(None, LISTENER_DID).unwrap();
+        let gate = credential_gate(None, LISTENER_DID, true).unwrap();
         assert!(gate.is_none());
         match prev {
             Some(v) => std::env::set_var("SHADI_MEMBER_HUMAN_DIDS", v),

@@ -40,6 +40,11 @@ docker run --network=none ... agentbridge register \
 Each distinct `--name` is its own identity, which is what lets one host run
 several agents that peers can tell apart.
 
+A listener also needs a gate on who may send it tasks. `--slim-endpoint` under
+the default closed admission is gated by the `SLIM_MEMBER_DIDS` allow-list.
+`--a2a-listen`, and SLIM under open admission (`SHADI_SLIM_ADMISSION=open`),
+refuse to start unless `--admission-policy` or `SHADI_MEMBER_HUMAN_DIDS` is set.
+
 ## `agentbridge list`
 
 ```bash
