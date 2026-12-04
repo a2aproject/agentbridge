@@ -9,7 +9,7 @@ hide:
 
 <div class="agentbridge-hero__title">
 
-<svg class="agentbridge-hero__mark" viewBox="0 10 240 64" role="img" aria-label="A stone bridge like the Pont Neuf: a long deck whose parapet rises gently to the centre, carried on three thick-set round arches over the water" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+<svg class="agentbridge-hero__mark" viewBox="0 10 240 64" role="img" aria-label="A classical stone bridge: a long deck whose parapet rises gently to the centre, carried on three thick-set round arches over the water" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
   <path fill="currentColor" fill-opacity="0.1" stroke="none" fill-rule="evenodd" d="M6 28 L120 22 L234 28 V61.6 H6 Z M27 61.6 V57.63 A24 24 0 0 1 75 57.63 V61.6 Z M96 61.6 V54.0 A24 24 0 0 1 144 54.0 V61.6 Z M165 61.6 V57.63 A24 24 0 0 1 213 57.63 V61.6 Z"/>
   <path d="M27 61.6 V57.63 A24 24 0 0 1 75 57.63 V61.6 M96 61.6 V54.0 A24 24 0 0 1 144 54.0 V61.6 M165 61.6 V57.63 A24 24 0 0 1 213 57.63 V61.6" stroke-width="2.5"/>
   <path d="M4 28 L120 22 L236 28" stroke-width="3"/>
