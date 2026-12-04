@@ -29,8 +29,8 @@ the skills it was given, so nothing here spends tokens.
 
     `register --record <ref>` pulls an
     agent-skill record from a Directory node, writes its skills into a harness that
-    starts without your own configuration, and serves it over A2A inside the
-    SHADI sandbox.
+    starts without your own configuration, and serves it over A2A inside a
+    sandbox.
 
 - Skills from the record and the command line, nothing else
 
@@ -85,7 +85,7 @@ are on `main` but not in a release yet, so build `dirctl` from `main` as above.
     `Unimplemented`. Everything below uses a local `dirctl daemon`.
 
 !!! note "Build dirctl outside /tmp"
-    The SHADI sandbox refuses to run programs through the `/tmp` symlink, so a
+    `shadictl`'s sandbox refuses to run programs through the `/tmp` symlink, so a
     `dirctl` there fails inside `shadictl` with `Operation not permitted`. Use
     a path under `$HOME` (as above) or `/private/tmp/…`.
 
@@ -388,7 +388,7 @@ login, so give it a credential it reads from its environment:
 | `goose-isolated` | [goose](https://goose-docs.ai/) (`brew install block-goose-cli`) | `GOOSE_PROVIDER` and `GOOSE_MODEL` (passed as `--provider` / `--model`) and that provider's key: one of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (with `OPENAI_HOST`, `OPENAI_BASE_PATH`), `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY` | The provider's API, e.g. `api.anthropic.com:443` |
 | `opencode-isolated` | [opencode](https://opencode.ai) (`brew install opencode`) | The provider's key: one of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`; the model via `OPENCODE_ARGS="--model anthropic/<model>"` | The provider's API, plus `models.dev:443` |
 
-!!! warning "opencode doesn't run inside the SHADI sandbox yet"
+!!! warning "opencode doesn't run inside the shadictl sandbox yet"
     opencode 2.x starts a local server on a random port for every run, and
     `shadictl --net-block` only allows the ports it is given, so the task
     fails with `Failed to start server`. This applies to the plain `opencode`
@@ -474,8 +474,8 @@ the keychain or their own configuration. They run a `--record` as plain
 profiles (above), and as agents from flags (step 7's command with
 `--tool <name>`): the sandbox then has to allow the harness's configuration
 and wherever its login is stored. For a login kept in the macOS keychain, that means
-`--allow ~/Library/Keychains`, which exposes every keychain item, SHADI's
-own included ([shadi#320](https://github.com/agntcy/shadi/issues/320)).
+`--allow ~/Library/Keychains`, which exposes every keychain item, the
+secret store's own included ([shadi#320](https://github.com/agntcy/shadi/issues/320)).
 
 ## 7. An agent from the command line
 

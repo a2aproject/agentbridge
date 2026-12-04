@@ -5,7 +5,7 @@
 //!
 //! A request is a `SHADI-CHANNEL-REQUEST/1` body, signed by the requesting
 //! agent like any task, optionally behind the agent's human binding. The
-//! owner's SHADI serves [`OwnerExecutor`] at [`owner_service_name`], decides
+//! owner serves [`OwnerExecutor`] at [`owner_service_name`], decides
 //! each request by its standing rules (see [`crate::owner`]), and answers
 //! with one line. A granted request becomes an invite.
 

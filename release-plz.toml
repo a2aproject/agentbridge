@@ -13,8 +13,7 @@ git_release_enable = true
 # The root CHANGELOG is the workspace-wide view, so release-plz owns it rather
 # than anyone maintaining it by hand — the hand-written one had drifted twelve
 # days and two releases behind. Paths are relative to the root Cargo.toml, so
-# no crate keeps a crate-local changelog. This role was shadictl's before the
-# split; agentbridge_cli is this workspace's binary crate.
+# no crate keeps a crate-local changelog.
 changelog_path = "CHANGELOG.md"
 changelog_include = [
   "agntcy-agentbridge",

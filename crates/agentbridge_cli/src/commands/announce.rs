@@ -394,7 +394,7 @@ fn write_descriptor(dir: &Path, workload_id: &str, descriptor: &Value) -> anyhow
     let refused = |e: std::io::Error| {
         let hint = if e.kind() == std::io::ErrorKind::PermissionDenied {
             format!(
-                "; under shadictl, allow it with `--write {}`",
+                "; the sandbox must allow writing it (for shadictl, `--write {}`)",
                 dir.display()
             )
         } else {
@@ -472,7 +472,7 @@ fn create_private_dir_once(dir: &Path, create_parents: bool) -> anyhow::Result<(
             create_private_dir_once(dir, false)
         }
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(anyhow::anyhow!(
-            "create descriptor directory {}: {e}; under shadictl, allow it with `--write {}`",
+            "create descriptor directory {}: {e}; the sandbox must allow writing it (for shadictl, `--write {}`)",
             dir.display(),
             dir.display()
         )),
@@ -603,10 +603,11 @@ fn serve_card(
     let std_listener = bind_reusable(listen).map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
             let hint = if chosen {
-                format!("allow it with `shadictl --net-allow {listen}`")
+                format!("the sandbox must allow {listen} (for shadictl, `--net-allow {listen}`)")
             } else {
-                "the SHADI sandbox only allows listed ports, so pick one: \
-                 `--card-listen 127.0.0.1:<port>` and `shadictl --net-allow 127.0.0.1:<port>`"
+                "a sandbox that blocks the network allows only listed ports, so pick one with \
+                 `--card-listen 127.0.0.1:<port>` and allow it (for shadictl, \
+                 `--net-allow 127.0.0.1:<port>`)"
                     .to_string()
             };
             anyhow::anyhow!("binding the card listener {listen} is not permitted; {hint}")

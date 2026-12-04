@@ -120,8 +120,8 @@ enum Cmd {
         /// dir-runtime read the extension only for schema servers they accept,
         /// so a private schema is found only where it is accepted. To test
         /// offline, use --skip-oasf-validation rather than a local copy of the
-        /// public schema; under `shadictl --net-block` it also keeps the server
-        /// off the allowlist.
+        /// public schema; in a sandbox that blocks the network it also keeps the
+        /// server off the allow-list.
         #[arg(long, env = "OASF_SCHEMA_URL", default_value = commands::card::DEFAULT_OASF_SCHEMA_URL,
               value_parser = parse_validator_url)]
         oasf_schema_url: String,
@@ -151,7 +151,7 @@ enum Cmd {
         /// Address for an HTTP listener serving only the agent card at
         /// /.well-known/agent-card.json, so runtime discovery can read it. With
         /// --dir-announce and a SLIM or gRPC binding, a free loopback port is used
-        /// when unset (under `shadictl --net-block`, set one and allow it). Set it
+        /// when unset (in a sandbox that blocks the network, set one and allow it). Set it
         /// to publish the card from a container (e.g. 0.0.0.0:8081) labelled
         /// `org.agntcy/discover=true` and `org.agntcy/agent-type=a2a`; it works
         /// without --dir-announce too, but needs --slim-endpoint or --a2a-listen.
@@ -534,7 +534,7 @@ fn publishable(dir_publish: bool, skills: &[String]) -> anyhow::Result<()> {
 
 fn main() {
     subscriber().init();
-    // Same as shadictl: a2a-grpc enables rustls `ring` beside SLIM aws-lc-rs.
+    // a2a-grpc enables rustls `ring` beside SLIM aws-lc-rs.
     slim_config::tls::provider::initialize_crypto_provider();
 
     let cli = Cli::parse();

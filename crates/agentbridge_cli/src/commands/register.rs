@@ -1473,8 +1473,8 @@ fn agent_card_with(
 }
 
 /// What `run` would refuse anyway, checked before anything is contacted: an
-/// unknown tool, `generic-stdio` without a command, a listener outside the
-/// SHADI sandbox.
+/// unknown tool, `generic-stdio` without a command, a listener outside a
+/// sandbox.
 pub fn preflight(
     tool: &str,
     command: Option<&str>,
@@ -1655,7 +1655,7 @@ fn run_slim_listener(
     } = open_listener_app(&service, agent_id, connection_id, admission)?;
 
     // Security posture: incoming A2A tasks are executed by the local CLI tool,
-    // constrained by whatever SHADI sandbox policy wraps this process (required
+    // constrained by whatever sandbox policy wraps this process (required
     // above). Sandboxing bounds what a task CAN do. Which DIDs may open a SLIM
     // session depends on the admission mode. Closed (the default): SLIM_MEMBER_DIDS
     // is the transport allow-list passed to SLIM's create_app (see
@@ -2643,8 +2643,8 @@ fn bind_error(addr: SocketAddr, e: &std::io::Error) -> String {
              agent) on it? Pick another --a2a-listen port"
         ),
         std::io::ErrorKind::PermissionDenied => format!(
-            "binding {addr} is not permitted. Under `shadictl --net-block`, allow it with \
-             `--net-allow {addr}`: it must match --a2a-listen"
+            "binding {addr} is not permitted. The sandbox must allow {addr} (for shadictl, \
+             `--net-allow {addr}`); it must match --a2a-listen"
         ),
         _ => format!("bind A2A listener {addr}: {e}"),
     }
@@ -2953,7 +2953,7 @@ mod tests {
         assert!(err.contains("--tool copilot"));
         assert!(err.contains("127.0.0.1:47357"));
 
-        // The gate asks the kernel, so SHADI's own flags carry no authority:
+        // The gate asks the kernel, so the `SHADI_SANDBOX_*` variables carry no authority:
         // exporting them by hand must change nothing.
         std::env::set_var("SHADI_SANDBOX_ACTIVE", "1");
         std::env::set_var("SHADI_SANDBOX_NET_BLOCKED", "1");

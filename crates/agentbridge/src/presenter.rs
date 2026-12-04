@@ -29,7 +29,7 @@ fn release_claims() -> Vec<String> {
 
 /// An explicit `SHADI_CREDENTIAL_BACKEND` is obeyed. Without one, an exported
 /// `SHADI_CREDENTIAL_DB` or `SHADI_CREDENTIAL_KEY` selects sqlcipher, as in
-/// `shadictl credential issue`: a vault opened differently would look like
+/// `polisctl credential`: a vault opened differently would look like
 /// "no credential found".
 fn open_vault() -> Result<Box<dyn polis_credential::CredentialVault>, String> {
     let db = std::env::var_os("SHADI_CREDENTIAL_DB").map(std::path::PathBuf::from);

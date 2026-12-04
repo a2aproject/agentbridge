@@ -37,7 +37,7 @@ pub enum PatternKind {
     Cascade,
     Resource,
     Development,
-    /// ASSEMBLY named a class SHADI does not implement. CONVERGE must not pretend it solved it.
+    /// ASSEMBLY named a class agentbridge does not implement. CONVERGE must not pretend it solved it.
     Unmapped,
 }
 

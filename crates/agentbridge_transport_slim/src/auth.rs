@@ -51,7 +51,7 @@ pub enum DidTokens {
     /// [`DidKeyVerifier`] refuses its tokens, which carry no `aud`, so it suits
     /// only a mesh of stock SLIM apps.
     SlimJwt,
-    /// shadi's [`DidKeyProvider`] and [`DidKeyVerifier`].
+    /// polis's [`DidKeyProvider`] and [`DidKeyVerifier`].
     DidKey,
 }
 
@@ -399,7 +399,7 @@ pub(crate) fn lock_slim_auth_env() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// Build DID-JWT auth for `agent_id`: derive the agent key from `human_seed` (via
-/// SHADI's HKDF agent derivation) and trust the comma-separated `member_dids` as the
+/// polis's HKDF agent derivation) and trust the comma-separated `member_dids` as the
 /// allow-list. Pure (no environment access) so it is easy to unit-test.
 pub fn build_did_auth(
     human_seed: &[u8],
@@ -429,7 +429,7 @@ fn did_auth_for(agent: &AgentIdentity, member_dids: &str) -> Result<SlimAuth, Id
 /// derived from `SLIM_HUMAN_SEED` (or read from `SHADI_AGENT_KEY`) and the
 /// allow-list is `SLIM_MEMBER_DIDS` (comma-separated `did:key`s). Returns `None` for any other mode, signalling the
 /// caller to fall back to its own shared secret. This is the single env contract
-/// shared by every SHADI `create_app` site.
+/// shared by every `create_app` site.
 ///
 /// This builds the `SLIM_MEMBER_DIDS` allow-list, so it supports only
 /// [`SlimAdmission::Closed`]: under `SHADI_SLIM_ADMISSION=open` it returns
@@ -593,7 +593,7 @@ pub fn require_did_auth_for_peer(
 }
 
 /// Like [`require_did_auth_for_peer`], with the key derived from `human_seed` (via
-/// SHADI's HKDF agent derivation). Pure (no environment access) for unit tests.
+/// polis's HKDF agent derivation). Pure (no environment access) for unit tests.
 pub fn build_did_auth_for_peer(
     human_seed: &[u8],
     agent_id: &str,

@@ -418,7 +418,7 @@ pub(crate) fn parse_shell_a2a_send_args(args: &[&str]) -> Result<SlimA2ASendArgs
         agent_id: "avatar".to_string(),
         peer_agent_id: "secops-a".to_string(),
         destination: None,
-        message: "hello from SHADI A2A".to_string(),
+        message: "hello from agentbridge A2A".to_string(),
         stream: false,
         timeout_seconds: 20,
         session_id: "shadictl-a2a-session".to_string(),
@@ -480,7 +480,7 @@ pub(crate) fn parse_shell_a2a_collaborate_args(
         endpoint: None,
         agent_id: "avatar".to_string(),
         peer_agent_ids: peer_agent_ids.to_string(),
-        message: "hello from SHADI A2A".to_string(),
+        message: "hello from agentbridge A2A".to_string(),
         timeout_seconds: 20,
     };
 

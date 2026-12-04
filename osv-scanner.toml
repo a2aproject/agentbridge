@@ -18,4 +18,4 @@
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0071"
 ignoreUntil = 2027-03-04
-reason = "Marvin Attack, a timing sidechannel in RSA private-key operations, with no fixed release published. Reaches us through sequoia-openpgp's crypto-rust backend, behind shadi_identity's opt-in openpgp feature, whose one entry point (openpgp::ed25519_public_key) parses a certificate and returns Ed25519 public key bytes; no RSA private-key operation is ever performed, so the vulnerable path is not entered."
+reason = "Marvin Attack, a timing sidechannel in RSA private-key operations, with no fixed release published. Reaches us through sequoia-openpgp's crypto-rust backend, behind polis_identity's opt-in openpgp feature, whose one entry point (openpgp::ed25519_public_key) parses a certificate and returns Ed25519 public key bytes; no RSA private-key operation is ever performed, so the vulnerable path is not entered."

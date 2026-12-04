@@ -17,10 +17,10 @@ use std::io;
 use std::process::{Command, Output};
 use std::sync::Mutex;
 
-/// Environment variables holding SHADI's own secrets, or paths to its private
-/// keys. agentbridge needs them; the harness it starts does not, and a harness
-/// runs prompts from remote peers and replies to them, so it must not inherit
-/// them (#484).
+/// Environment variables holding secrets, or paths to private keys, that
+/// agentbridge or the tools beside it (polis, shadi) read. The harness it
+/// starts needs none of them, and a harness runs prompts from remote peers and
+/// replies to them, so it must not inherit them (#484).
 pub const WITHHELD_FROM_HARNESS: &[&str] = &[
     // The human root secret every agent key is derived from.
     "SLIM_HUMAN_SEED",
@@ -37,13 +37,13 @@ pub const WITHHELD_FROM_HARNESS: &[&str] = &[
     "SLIM_AUTH_TOKEN_FILE",
     // The channel manager's API token, as a path.
     "SHADI_CHANNEL_MANAGER_TOKEN_FILE",
-    // The GitHub token SHADI publishes to and looks up in the Agent
+    // The GitHub token agentbridge publishes to and looks up in the Agent
     // Directory with; agentbridge sets it only on the `dirctl` it runs.
     "DIRECTORY_CLIENT_GITHUB_TOKEN",
-    // The 1Password service account token SHADI's 1Password backend uses:
+    // The 1Password service account token polis's 1Password backend uses:
     // it can read the whole vault.
     "OP_SERVICE_ACCOUNT_TOKEN",
-    // The key of SHADI's credential vault (#474).
+    // The key of polis's credential vault (#474).
     "SHADI_CREDENTIAL_KEY",
 ];
 
@@ -57,7 +57,7 @@ pub fn withhold_shadi_secrets(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// For `dirctl`, which needs none of SHADI's or SLIM's settings: removes every
+/// For `dirctl`, which needs none of the `SHADI_*` or `SLIM_*` settings: removes every
 /// `SHADI_*` and `SLIM_*` variable, whether inherited or set on `cmd`, and the
 /// rest of [`WITHHELD_FROM_HARNESS`] except the DIR token, which is dirctl's
 /// own. Call it before setting dirctl's `DIRECTORY_CLIENT_*` variables.

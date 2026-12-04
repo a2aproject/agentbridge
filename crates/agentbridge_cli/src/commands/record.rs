@@ -341,7 +341,7 @@ fn fits(root: &Path, max: Option<usize>, tool: &str) -> anyhow::Result<()> {
 }
 
 /// Per run: a fresh, private (0700) directory with a short random name under
-/// `$SHADI_TMP_DIR/agentbridge-record` (writable in the SHADI sandbox), or
+/// `$SHADI_TMP_DIR/agentbridge-record` (writable in a sandbox that grants it), or
 /// `agentbridge-record-<uid>` in the temp dir, which on Linux is the shared
 /// `/tmp`: one parent for every user would belong to whoever came first. The
 /// parent must be this user's own real directory, so nobody else can plant
@@ -367,8 +367,8 @@ fn config_root_for() -> anyhow::Result<PathBuf> {
         .tempdir_in(&parent)
         .map_err(|e| {
             anyhow::anyhow!(
-                "could not create a config root in {}: {e}. Under `shadictl`, allow it with \
-                 `--allow {}`, or leave SHADI_TMP_DIR unset to use the temp dir",
+                "could not create a config root in {}: {e}. The sandbox must allow writing it (for shadictl, \
+                 `--allow {}`), or leave SHADI_TMP_DIR unset to use the temp dir",
                 parent.display(),
                 base.display()
             )
@@ -405,7 +405,7 @@ fn private_parent(dir: &Path) -> anyhow::Result<()> {
         Ok(()) => return Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(e) => anyhow::bail!(
-            "could not create {}: {e}. Under `shadictl`, allow its parent with `--allow`",
+            "could not create {}: {e}. The sandbox must allow writing its parent",
             dir.display()
         ),
     }
@@ -478,8 +478,8 @@ fn rebuild_dir(dir: &Path) -> anyhow::Result<()> {
         let hint = if e.kind() == std::io::ErrorKind::PermissionDenied {
             let parent = dir.parent().unwrap_or(dir);
             format!(
-                ". Under `shadictl`, allow it with `--allow {}`, or leave SHADI_TMP_DIR unset \
-                 to use the temp dir",
+                ". The sandbox must allow writing it (for shadictl, `--allow {}`), or leave \
+                 SHADI_TMP_DIR unset to use the temp dir",
                 parent.display()
             )
         } else {
@@ -514,7 +514,7 @@ fn dirctl_json_with(args: &[&str], flags: &[&str], server: &str) -> anyhow::Resu
             let binary = dirctl();
             if e.kind() == std::io::ErrorKind::PermissionDenied {
                 anyhow::anyhow!(
-                    "could not run dirctl ({binary}): {e}. The SHADI sandbox may not allow \
+                    "could not run dirctl ({binary}): {e}. The sandbox may not allow \
                      running programs from that path (paths through the /tmp symlink are \
                      refused); put it under $HOME or use the real path (/private/tmp/…)"
                 )
@@ -553,8 +553,9 @@ fn resolve_cid(reference: &str, server: &str) -> anyhow::Result<String> {
     let info = dirctl_json(&["info", reference], server).map_err(|e| {
         anyhow::anyhow!(
             "could not find record '{reference}' on {server}: {e}\n\
-             Under `shadictl --net-block`, dirctl needs `--net-allow {server}` and \
-             `--read ~/.dir --read ~/.config/dirctl`."
+             In a sandbox that blocks the network, dirctl needs {server} allowed and \
+             read access to ~/.dir and ~/.config/dirctl (for shadictl, `--net-allow {server} \
+             --read ~/.dir --read ~/.config/dirctl`)."
         )
     })?;
 
@@ -1651,7 +1652,7 @@ mod tests {
         assert_eq!(
             lines,
             ["pull", "--server-addr", "localhost:1", "--output", "json", "--", "bafytestcid", "0"],
-            "the last line counts SHADI's secrets in dirctl's environment"
+            "the last line counts the secrets in dirctl's environment"
         );
     }
 
@@ -1890,7 +1891,7 @@ mod tests {
 
         // Nor a directory to rebuild inside it.
         let err = rebuild_dir(&parent.join("skills")).unwrap_err().to_string();
-        assert!(err.contains("Under `shadictl`, allow it"), "{err}");
+        assert!(err.contains("sandbox must allow writing"), "{err}");
 
         // A skill directory that can't be made.
         let module = SkillModule {

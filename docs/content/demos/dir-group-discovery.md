@@ -61,7 +61,7 @@ dirctl daemon status   # "Daemon is running"
     The daemon's embedded content store defaults to `localhost:5000` for its
     OCI-compatible registry, which on macOS is claimed by AirPlay Receiver by
     default — pushes fail with a `403 Forbidden` that has nothing to do with
-    SHADI or DIR permissions. Either turn off AirPlay Receiver (System
+    agentbridge or DIR permissions. Either turn off AirPlay Receiver (System
     Settings → General → AirDrop & Handoff), or point the daemon at a
     different port with a custom config:
 

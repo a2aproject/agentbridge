@@ -2,10 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Native SLIM helpers and the A2A-over-SLIMRPC surface.
-//!
-//! These moved here from `shadictl`, which keeps only sandboxing after the
-//! split (agntcy/shadi#649). `shadictl slim create-group` did not come with
-//! them: it hands off into shadictl's interactive shell, which stays there.
 
 use clap::Subcommand;
 use std::path::PathBuf;
@@ -84,7 +80,7 @@ pub struct SlimA2ASendArgs {
     #[arg(long)]
     pub destination: Option<String>,
 
-    #[arg(long, default_value = "hello from SHADI A2A")]
+    #[arg(long, default_value = "hello from agentbridge A2A")]
     pub message: String,
 
     #[arg(long, default_value_t = false)]
@@ -109,7 +105,7 @@ pub struct SlimA2ACollaborateArgs {
     #[arg(long, value_name = "ID1,ID2,...")]
     pub peer_agent_ids: String,
 
-    #[arg(long, default_value = "hello from SHADI A2A")]
+    #[arg(long, default_value = "hello from agentbridge A2A")]
     pub message: String,
 
     #[arg(long, default_value_t = 20)]
@@ -127,8 +123,6 @@ pub struct SlimGroupArgs {
     /// | did:<did> | explicit:<name>=<did>[@<endpoint>]. Resolved DIDs form
     /// this group's trust set, and every candidate is invited at the listener
     /// its DID implies — not at its own name, which is what --invite is for.
-    /// shadictl's create-group only built the trust set and left inviting to
-    /// the shell; without a shell there is nothing to leave it to.
     #[arg(long = "members", value_name = "SPEC")]
     pub members: Vec<String>,
 
@@ -170,7 +164,7 @@ pub struct SlimJoinArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum SlimCmd {
-    /// Run a native SLIM node in the foreground with SHADI's mTLS defaults.
+    /// Run a native SLIM node in the foreground with mTLS.
     #[command(name = "start-node")]
     StartNode,
     /// Serve one task-backed A2A request over SLIMRPC.
@@ -208,8 +202,8 @@ pub enum ControllerCmd {
     ListConnections(SlimControllerListArgs),
 }
 
-/// The lifted modules report `String` errors, as they did in shadictl; the
-/// rest of this CLI uses `anyhow`, so convert at the boundary.
+/// The slim modules report `String` errors; the rest of this CLI uses
+/// `anyhow`, so convert at the boundary.
 pub fn run(command: SlimCmd) -> anyhow::Result<()> {
     let result = match command {
         SlimCmd::StartNode => node::run_foreground_node(),

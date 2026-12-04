@@ -168,7 +168,7 @@ pub struct CliProfile {
     /// Copy every host env var whose name ends with one of these suffixes.
     #[serde(default)]
     pub pass_env_suffixes: Vec<String>,
-    /// Refuse to run outside an enforced SHADI sandbox: a harness run without
+    /// Refuse to run outside an enforced sandbox: a harness run without
     /// its own approvals or sandbox, and every isolated profile, which runs a
     /// DIR record's skills.
     #[serde(default)]

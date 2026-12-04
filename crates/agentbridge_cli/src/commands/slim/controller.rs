@@ -1,14 +1,14 @@
 // Copyright AGNTCY Contributors (https://github.com/agntcy)
 // SPDX-License-Identifier: Apache-2.0
 
-//! `shadictl slim controller` — a client for a SLIM node's controller
-//! endpoint (`ControllerService.OpenControlChannel`), letting SHADI securely
+//! `agentbridge slim controller` — a client for a SLIM node's controller
+//! endpoint (`ControllerService.OpenControlChannel`), letting agentbridge securely
 //! push connections/routes (== subscriptions, see below) to a local node, or
 //! introspect what's already configured.
 //!
 //! This is local-operator infrastructure, not a coding-agent identity: only
 //! node access is used here (mTLS or a bearer token, the same conventions as
-//! everywhere else in shadictl), no DID/JWT `auth_provider` — the DID-only policy governs agent
+//! everywhere else in agentbridge), no DID/JWT `auth_provider` — the DID-only policy governs agent
 //! identities (claude-code/codex/copilot/cursor-agent), not this channel.
 //!
 //! "Routes" and "subscriptions" are the same concept at two layers: setting a

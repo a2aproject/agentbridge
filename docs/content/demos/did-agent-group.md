@@ -335,7 +335,7 @@ agentbridge handoff --from copilot --to claude-code
 
 `codex`'s success depends on your local `codex` CLI/model configuration (an
 unsupported default model returns a `400` from the OpenAI backend, unrelated to
-SHADI); that's an environment issue, not a bug in this wiring.
+agentbridge); that's an environment issue, not a bug in this wiring.
 
 ## How admission works (under the hood)
 

@@ -133,8 +133,9 @@ What the agent card advertises:
   `<url>/<version>/objects/discovery`, and that server checks them once at
   startup (plain http only on loopback). Consumers such as dir-runtime read the
   extension only for schema servers they accept, so a private schema is found
-  only where it is accepted. Under `shadictl --net-block` validation needs
-  `--net-allow schema.oasf.outshift.com:443` for the listener's lifetime;
+  only where it is accepted. In a sandbox that blocks the network, validation needs
+  schema.oasf.outshift.com:443 allowed for the listener's lifetime (for shadictl,
+  `--net-allow schema.oasf.outshift.com:443`);
   `--skip-oasf-validation` advertises them unchecked instead, which is also the
   way to test offline.
 
@@ -143,16 +144,16 @@ Supported `--tool` values: `generic-stdio`, `claude-code`, `copilot`, `codex`,
 `copilot-isolated` / `cursor-agent-isolated` / `goose-isolated` / `opencode-isolated`
 (the same harnesses started with a fresh
 `HOME` and configuration per run, so they read none of your own skills or
-settings, for `--record`). They only run under `shadictl --net-block`, where
-`opencode-isolated` can't run yet (shadi#496).
+settings, for `--record`). They only run in a sandbox that blocks the network, and
+`opencode-isolated` can't run in `shadictl` yet (shadi#496).
 
 Four of them turn off the harness's own approvals, which a fresh `HOME` has
 none saved for and a headless run can't ask: `codex-isolated` passes
 `--dangerously-bypass-approvals-and-sandbox`, `copilot-isolated` passes
 `--allow-all-tools --allow-all-paths`, `cursor-agent-isolated` passes `--force
 --trust --sandbox disabled`, and `opencode-isolated` passes `--auto`. Codex's
-and Cursor's flags also turn off the harness's own sandbox, so `shadictl` is
-the only one left. Within the paths `shadictl` grants, a task, or a skill from
+and Cursor's flags also turn off the harness's own sandbox, so the sandbox is
+the only one left. Within the paths the sandbox grants, a task, or a skill from
 the `--record` it runs, can then do anything the harness can, with nothing
 asking first.
 
@@ -160,8 +161,8 @@ What it may touch is only what you grant, so give `--read` where it should
 only read: a reviewer needs `--read <repo>`, while `--allow <repo>` lets it
 change the repo. A read grant only adds access. It doesn't take back a write
 from a wider grant, such as the read and write every `shadictl` profile gives
-the directory it starts in, and `shadictl` warns when a `--read` path stays
-writable. So start `shadictl` outside the repo and not above it, and pass the
+the directory it starts in (`shadictl` warns when a `--read` path stays
+writable). So start the sandbox outside the repo and not above it, and pass the
 repo as `--command`:
 
 ```bash
