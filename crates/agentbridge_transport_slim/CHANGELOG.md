@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.6.0...agntcy-agentbridge-transport-slim-v0.6.1) - 2026-12-04
+
+### Fixed
+
+- *(transport-slim)* test SLIM shared-secret resolution without a keystore ([#117](https://github.com/agntcy/agentbridge/pull/117))
+- *(deps)* require agntcy-polis-secrets 0.5.2 ([#116](https://github.com/agntcy/agentbridge/pull/116))
+
 ## [0.6.0](https://github.com/agntcy/shadi/compare/agntcy-shadi-agent-transport-slim-v0.5.0...agntcy-shadi-agent-transport-slim-v0.6.0) - 2026-11-30
 
 ### Added

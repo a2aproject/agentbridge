@@ -7,6 +7,21 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.5.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.5.0...agntcy-agentbridge-cli-v0.5.1) - 2026-12-04
+
+### Added
+
+- *(cli)* add agentbridge dir, moved from shadictl ([#112](https://github.com/agntcy/agentbridge/pull/112))
+
+### Fixed
+
+- *(deps)* require agntcy-polis-secrets 0.5.2 ([#116](https://github.com/agntcy/agentbridge/pull/116))
+- *(transport-slim)* test SLIM shared-secret resolution without a keystore ([#117](https://github.com/agntcy/agentbridge/pull/117))
+
+### Other
+
+- docs site updates ([#79](https://github.com/agntcy/agentbridge/pull/79))
+
 ## [0.5.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.4.0...agntcy-agentbridge-cli-v0.5.0) - 2026-12-03
 
 ### Added
