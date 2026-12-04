@@ -2,38 +2,41 @@
 
 Build the CLI first — see [Install the CLI](install.md).
 
-## 1. See it work with no infrastructure
+## 1. See it work
 
-The bundled demo runs every scenario against an in-process SLIM node. Nothing
-to install, no node to start:
+Install `agentbridge` ([Install the CLI](install.md)), then run the one-command
+demo from a clone of the repository. It starts its own SLIM node:
 
 ```bash
-cargo run -p agentbridge_demo -- --scenario handoff
+git clone https://github.com/agntcy/agentbridge && cd agentbridge
+bash docs/content/demos/run-demo.sh
 ```
 
 ```text
-===================================================
- SCENARIO 1: Context Handoff Chain
- claude-code -> copilot -> codex -> cursor-agent
-===================================================
+[18:18:52] starting SLIM node...
+[18:18:54] Part 1: agents joining, moderator creating channel + inviting...
+[18:19:06] Part 1 done.
+[18:19:06] Part 2: roll call — every member broadcasting via slim a2a-collaborate...
+[18:19:24] Part 2 done.
 
-[claude-code] snapshotted context: id=ba84a635 msgs=2 files=1 artifacts=1
-
-[transport] serialized -> 866 bytes
-[transport] deserialized at destination
-
-  [copilot] <- receiving handoff from 'claude-code': 2 messages, 1 files, 1 artifacts
-  [codex] <- receiving handoff from 'claude-code': 2 messages, 1 files, 1 artifacts
-  [cursor-agent] <- receiving handoff from 'claude-code': 2 messages, 1 files, 1 artifacts
-
-[OK] Handoff chain complete: all 3 successors received the claude-code context.
+================ MODERATOR (avatar) ================
+created channel agntcy/shadi/dev-room as moderator agntcy/shadi/avatar (did:key:z6Mkix7t…) — human did:key:z6MkhVTm…
+invited agntcy/shadi/claude-code to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/shadi/codex to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/shadi/copilot to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/shadi/cursor-agent to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+broadcast "Hi, I am avatar — reporting in" to 4 peer(s); received:
+  Hi, I am cursor-agent — reporting in
+  Hi, I am codex — reporting in
+  Hi, I am claude-code — reporting in
+  Hi, I am copilot — reporting in
 ```
 
-That is the whole idea in one run: one agent's session state becomes a
-`ContextPacket`, crosses a transport, and is injected into three others.
-
-The other scenarios are `--scenario coordination`, `--scenario bridge`, or no
-flag at all for all of them.
+That is the whole idea in one run: a moderator opens a channel, four agents are
+invited by DID, and every member hears every other. With
+[`shadictl`](https://github.com/agntcy/shadi) installed the script goes on to
+delegate real tasks to the coding CLIs on your machine; without it that part is
+skipped.
 
 ## 2. Find out who you are
 

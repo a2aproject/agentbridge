@@ -42,10 +42,15 @@ It uses only `agentbridge slim` commands. You can run it two ways:
 ## Prerequisites
 
 ```bash
-# 1. Build the CLI
-cargo build -p agntcy-agentbridge-cli   # produces target/debug/agentbridge
+# 1. Install the released CLI (docs/content/install.md); `agentbridge` must be on PATH
+brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
+brew install agntcy/agentbridge/agentbridge
 
-# 2. Generate mTLS material for the SLIM transport (one CA + client/server certs)
+# 2. Optional, for step 7 (real coding-agent CLIs): the released sandbox CLI
+brew tap agntcy/shadi https://github.com/agntcy/shadi
+brew install agntcy/shadi/shadictl
+
+# 3. Generate mTLS material for the SLIM transport (one CA + client/server certs)
 export DEMO=/tmp/shadi-did-demo
 bash tools/generate_slim_mtls_certs.sh "$DEMO/shadi-slim-mtls"
 ```
@@ -80,7 +85,7 @@ You don't have to precompute the table — any agent prints its own DID with `wh
 In a fresh terminal, `source demo-env.sh`, then:
 
 ```bash
-SHADI_AGENT_ID=claude-code target/debug/agentbridge slim whoami
+SHADI_AGENT_ID=claude-code agentbridge slim whoami
 ```
 
 ```text
@@ -99,7 +104,7 @@ Collect each agent's `did:` line to build `SLIM_MEMBER_DIDS`.
 the whole demo:
 
 ```bash
-SHADI_AGENT_ID=avatar target/debug/agentbridge slim start-node
+SHADI_AGENT_ID=avatar agentbridge slim start-node
 ```
 
 ```text
@@ -115,7 +120,7 @@ these *before* step 5. Subscribing does not require the channel to exist yet.
 **Terminal claude-code:**
 
 ```bash
-SHADI_AGENT_ID=claude-code target/debug/agentbridge slim join \
+SHADI_AGENT_ID=claude-code agentbridge slim join \
   --channel agntcy/shadi/dev-room --timeout-seconds 120
 ```
 
@@ -139,7 +144,7 @@ the first. `slim group` creates the channel, invites every member, and then stay
 attached as moderator until you interrupt it:
 
 ```bash
-SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+SHADI_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/shadi/dev-room \
   --invite agntcy/shadi/claude-code \
   --invite agntcy/shadi/codex \
@@ -187,7 +192,7 @@ session from steps 3–5 above).
 **Each terminal — moderator and all four agents — runs the same shape (e.g. claude-code):**
 
 ```bash
-SHADI_AGENT_ID=claude-code target/debug/agentbridge slim a2a-collaborate \
+SHADI_AGENT_ID=claude-code agentbridge slim a2a-collaborate \
   --peer-agent-ids codex,copilot,cursor-agent,avatar \
   --message "Hi, I am claude-code — reporting in" --timeout-seconds 15
 ```
@@ -229,13 +234,13 @@ docker run --network=none ... agentbridge register --tool claude-code \
 ```
 
 Or under [SHADI](https://github.com/agntcy/shadi)'s `shadictl`, whose Seatbelt /
-Landlock / AppContainer policies give the same guarantee — build it from that
-repository, it is not part of agentbridge:
+Landlock / AppContainer policies give the same guarantee — install the released
+`shadictl` (see Prerequisites); it is not part of agentbridge:
 
 ```bash
 SHADI_AGENT_ID=claude-code shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
   --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
-  target/debug/agentbridge register --tool claude-code \
+  agentbridge register --tool claude-code \
   --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT"
 ```
 
@@ -250,10 +255,18 @@ Repeat for `codex`, `copilot`, and `cursor-agent` (same shape, `--tool <name>`).
 there, which `agentbridge list --local` reads; the rest of `$SHADI_TMP_DIR`
 (the mTLS material) stays read-only.
 
+That policy only lets the listener itself run, and the wrapped CLI inherits it.
+To have the CLI do real work, also grant what it needs: its API host
+(`--net-allow api.anthropic.com:443` for claude-code, `chatgpt.com:443` for
+codex) and write access to its config directory (`~/.claude`, `~/.codex`,
+`~/.copilot`, `~/.cursor`). [`run-demo.sh`](run-demo.sh) grants these;
+set `DEMO_NET_ALLOW="host:443,..."` or `DEMO_WRITE="/path,..."` to add more, for
+example a different Copilot API host for an organization account.
+
 Then, from any terminal, list the listeners this machine just started:
 
 ```bash
-target/debug/agentbridge list --local
+agentbridge list --local
 ```
 
 ```text
@@ -268,7 +281,7 @@ cursor-agent  did=did:key:z6MktdzQ…  slim://127.0.0.1:47560
 `cursor-agent`):
 
 ```bash
-target/debug/agentbridge delegate "Reply with exactly the single word: PONG" \
+agentbridge delegate "Reply with exactly the single word: PONG" \
   --to claude-code --agent-id avatar --endpoint "$SLIM_ENDPOINT"
 ```
 
@@ -297,13 +310,13 @@ not a canned reply. By hand, that's three `delegate` calls chained through shell
 variables:
 
 ```bash
-DISK=$(target/debug/agentbridge delegate \
+DISK=$(agentbridge delegate \
   "Run a disk usage check on this machine (e.g. df -h) and report the real output." \
   --to codex --agent-id avatar --endpoint "$SLIM_ENDPOINT")
-CPU=$(target/debug/agentbridge delegate \
+CPU=$(agentbridge delegate \
   "Rank the top 10 processes on this machine by CPU usage (e.g. ps aux) and report the real output." \
   --to copilot --agent-id avatar --endpoint "$SLIM_ENDPOINT")
-target/debug/agentbridge delegate \
+agentbridge delegate \
   "Summarize these two real system-health snippets into a short report, flagging anything concerning:\n\n$DISK\n\n$CPU" \
   --to claude-code --agent-id avatar --endpoint "$SLIM_ENDPOINT"
 ```
@@ -317,7 +330,7 @@ prompt — swap the message for any real coding task to see it delegated end to
 end. Native handoff uses the same specs as `coordinate`:
 
 ```bash
-target/debug/agentbridge handoff --from copilot --to claude-code
+agentbridge handoff --from copilot --to claude-code
 ```
 
 `codex`'s success depends on your local `codex` CLI/model configuration (an
@@ -353,9 +366,12 @@ SHADI); that's an environment issue, not a bug in this wiring.
   states the sender, which is enough for this demo).
 - `agentbridge register --tool claude-code|codex|copilot|cursor-agent` needs that
   CLI actually installed (and authenticated) on PATH. A `delegate` failure
-  usually means the target CLI itself errored (auth, unsupported model, etc.),
-  not the SLIM/A2A wiring — the response text includes the real error from that
-  CLI so it's easy to tell apart.
+  usually means the target CLI itself errored (auth, unsupported model, a
+  network host the sandbox blocks, etc.), not the SLIM/A2A wiring — the response
+  text includes the real error from that CLI so it's easy to tell apart.
+- Step 7 needs an `agentbridge` that includes the closed-admission fix
+  ([#87](https://github.com/agntcy/agentbridge/issues/87)); on 0.5.1 and earlier
+  the `register --slim-endpoint` listeners refuse to start without a message gate.
 
 ## Next steps
 

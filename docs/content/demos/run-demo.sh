@@ -17,13 +17,11 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.."   # repo root
 
-AB=target/debug/agentbridge
-[ -x "$AB" ] || { echo "building agentbridge…"; cargo build -p agntcy-agentbridge-cli || exit 1; }
 # Part 3 needs a sandbox that blocks network by default: `agentbridge register
 # --slim-endpoint` refuses to start without one. SHADI's shadictl is what this
 # demo uses; it lives in github.com/agntcy/shadi, so take it from PATH (or
 # $SHADICTL) and skip Part 3 when it isn't installed.
-SHADICTL="${SHADICTL:-$(command -v shadictl || true)}"
+source docs/content/demos/demo-bin.sh
 
 # Fresh, isolated run dir + endpoint; clear any stale shells holding the port.
 # Resolve to the real path (macOS /tmp is a symlink to /private/tmp) so it
@@ -33,7 +31,7 @@ SHADICTL="${SHADICTL:-$(command -v shadictl || true)}"
 SHADI_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-did-demo.XXXXXX)"
 export SHADI_TMP_DIR="$(cd "$SHADI_TMP_DIR_RAW" && pwd -P)"
 export SLIM_ENDPOINT="127.0.0.1:47590"
-pkill -f "$AB slim" 2>/dev/null; sleep 1
+lsof -t -a -c agentbridge -iTCP:"${SLIM_ENDPOINT##*:}" -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null; sleep 1
 # shellcheck source=/dev/null
 source docs/content/demos/demo-env.sh
 bash tools/generate_slim_mtls_certs.sh "$SHADI_TMP_DIR/shadi-slim-mtls" >/dev/null 2>&1 \
@@ -110,14 +108,12 @@ step "Part 2 done."
 # codex checks real disk usage, copilot ranks real processes by CPU, and
 # claude-code is given both real outputs and asked to synthesize a report — each
 # step depends on the previous agent's real result, not a canned reply.
-# A failed delegate below usually means the CLI isn't installed/authenticated
-# on this machine, or that the sandbox --net-block/--read policy above is
-# narrower than what that CLI itself needs (its own API endpoints, install
-# path, or credential/config directory aren't in --net-allow/--read) — not a
-# SHADI bug. The policy here only grants what agentbridge's own SLIM listener
-# needs; add tool-specific --read and --net-allow HOST:443 entries if you want the wrapped
-# CLI's own network/filesystem calls to succeed too. The script continues
-# regardless.
+# Each wrapped CLI must be installed and signed in on this machine, and the
+# sandbox must let it reach its own API. Defaults cover claude-code
+# (api.anthropic.com) and codex (chatgpt.com); for another account type or CLI
+# add hosts with DEMO_NET_ALLOW="host:443,host:443" and directories with
+# DEMO_WRITE="/path,/path". A delegate that fails with no output usually means
+# a missing grant. The script continues regardless.
 
 RAN_PART3=0
 if [ -z "$SHADICTL" ]; then
@@ -127,7 +123,10 @@ if [ -z "$SHADICTL" ]; then
 else
 RAN_PART3=1
 step "Part 3: registering claude-code/codex/copilot/cursor-agent as real agentbridge adapters..."
-mkdir -p "$HOME/.cursor/projects" "$HOME/.cursor/chats" "$HOME/.codex" "$HOME/.claude"
+mkdir -p "$HOME/.cursor/projects" "$HOME/.cursor/chats" "$HOME/.codex" "$HOME/.claude" "$HOME/.copilot"
+GRANTS=()
+for h in api.anthropic.com:443 chatgpt.com:443 ${DEMO_NET_ALLOW//,/ }; do GRANTS+=(--net-allow "$h"); done
+for d in ${DEMO_WRITE//,/ }; do GRANTS+=(--write "$d"); done
 REGISTER_PIDS=()
 for a in claude-code codex copilot cursor-agent; do
   # register --slim-endpoint refuses to start unless it's running under a SHADI
@@ -135,9 +134,10 @@ for a in claude-code codex copilot cursor-agent; do
   # policies are inherited by child processes, so wrapping it in a sandbox is
   # enough to confine whatever CLI tool the adapter spawns to run a task.
   env SHADI_AGENT_ID="$a" TMPDIR="$SHADI_TMP_DIR" "$SHADICTL" --net-block --net-allow "$SLIM_ENDPOINT" \
-    --read "$SHADI_TMP_DIR" --write "$SHADI_TMP_DIR" \
+    --write "$SHADI_TMP_DIR" \
     --read "$HOME" \
     --write "$HOME/.cursor" --write "$HOME/.codex" --write "$HOME/.claude" \
+    --write "$HOME/.copilot" "${GRANTS[@]}" \
     --write "$HOME/Library/Keychains" --read /opt/homebrew -- \
     "$AB" register --tool "$a" --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
     >"$LOG/$a-agent.log" 2>&1 &
@@ -150,6 +150,14 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   [ "${n:-0}" -ge 4 ] && break
   sleep 1
 done
+
+if [ "${n:-0}" -lt 4 ]; then
+  FAILED=1
+  step "Part 3 FAILED: ${n:-0} of 4 listeners came up. Last line of each agent log:"
+  for a in claude-code codex copilot cursor-agent; do
+    echo "  $a: $(sed 's/\x1b\[[0-9;]*m//g' "$LOG/$a-agent.log" | tail -n 1)"
+  done
+fi
 
 step "Part 3: listing local listeners (agentbridge list --local)..."
 env SHADI_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1
@@ -189,7 +197,7 @@ fi
 
 # Every process this script spawned is already tracked and reaped above (JOIN_PIDS,
 # GROUP_PID, COLLAB_PIDS, REGISTER_PIDS, NODE_PID) — deliberately NOT using a blanket
-# `pkill -f target/debug/agentbridge` here, since that would also kill any
+# `pkill -f agentbridge` here, since that would also kill any
 # other run-demo.sh instance running concurrently on this machine.
 kill "$NODE_PID" 2>/dev/null
 wait "$NODE_PID" 2>/dev/null
@@ -224,3 +232,4 @@ strip <"$LOG/claude-code-delegate.log" | sed -n '/^Response from/,$p'
 fi
 echo
 echo "logs: $LOG"
+exit "${FAILED:-0}"

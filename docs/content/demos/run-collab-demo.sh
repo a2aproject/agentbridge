@@ -25,12 +25,12 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.."   # repo root
 
-BIN="${CARGO_TARGET_DIR:-target}/debug/shadictl"
-[ -x "$BIN" ] || { echo "building shadictl…"; cargo build -p agntcy-shadi-cli || exit 1; }
-AB="${CARGO_TARGET_DIR:-target}/debug/agentbridge"
-[ -x "$AB" ] || { echo "building agentbridge…"; cargo build -p agntcy-agentbridge-cli || exit 1; }
-BIN="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")"
-AB="$(cd "$(dirname "$AB")" && pwd)/$(basename "$AB")"
+source docs/content/demos/demo-bin.sh
+[ -n "$SHADICTL" ] && [ -x "$SHADICTL" ] || {
+  echo "shadictl not found: install a release (github.com/agntcy/shadi) or set SHADICTL=/path/to/shadictl" >&2
+  exit 1
+}
+BIN="$(cd "$(dirname "$SHADICTL")" && pwd)/$(basename "$SHADICTL")"
 APPLY=docs/content/demos/collab-apply.py
 [ -f "$APPLY" ] || { echo "missing $APPLY"; exit 1; }
 

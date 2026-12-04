@@ -558,7 +558,6 @@ NEXT codex
 ## Reproduce
 
 ```bash
-cargo build -p agntcy-shadi-cli -p agntcy-agentbridge-cli
 bash docs/content/demos/run-collab-demo.sh
 ```
 

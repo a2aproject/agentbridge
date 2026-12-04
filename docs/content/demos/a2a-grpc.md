@@ -6,6 +6,13 @@ peers by **DID**, and treats `{binding, url}` as a locator that can change.
 Token-passing `NEXT` and the fifo `cargo test` outcome are the same as the
 [round-robin Rust demo](collab-rust.md) on SLIM.
 
+!!! warning "Does not run on a released binary yet"
+    `--a2a-listen` listeners refuse to start without `--admission-policy` or
+    `SHADI_MEMBER_HUMAN_DIDS` ([#82](https://github.com/agntcy/agentbridge/issues/82)).
+    With the variable set, `agentbridge delegate` cannot send the human binding
+    the listener then requires, so every task comes back `AUTH_REQUIRED`
+    ([#72](https://github.com/agntcy/agentbridge/issues/72)).
+
 It does **not** use paid coding CLIs. `copilot` and `codex` are the same
 demo-env DIDs as the SLIM run; the profile `bin` is a scripted
 [`a2a-grpc-stdio.py`](a2a-grpc-stdio.py)
@@ -13,7 +20,7 @@ that emits one two-line `REPLACE` per hop.
 
 ## One command
 
-From the repo root:
+With the released `agentbridge` and `shadictl` on your `PATH` ([install them](../install.md); `AGENTBRIDGE` and `SHADICTL` point the script at another build), from the repo root:
 
 ```bash
 bash docs/content/demos/run-a2a-grpc-demo.sh

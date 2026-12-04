@@ -21,7 +21,7 @@ smoke-test the token path.
 
 ## One command
 
-From the repo root:
+With the released `agentbridge` and `shadictl` on your `PATH` ([install them](../install.md); `AGENTBRIDGE` and `SHADICTL` point the script at another build), from the repo root:
 
 ```bash
 bash docs/content/demos/run-collab-demo.sh

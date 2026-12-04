@@ -2,7 +2,6 @@
 members = [
   "crates/agentbridge_transport_slim",
   "crates/agentbridge_a2a",
-  "examples/agentbridge_demo",
   "crates/agentbridge_mas",
   "crates/agentbridge",
   "crates/agentbridge_cli",
@@ -10,7 +9,6 @@ members = [
 default-members = [
   "crates/agentbridge_transport_slim",
   "crates/agentbridge_a2a",
-  "examples/agentbridge_demo",
   "crates/agentbridge_mas",
   "crates/agentbridge",
   "crates/agentbridge_cli",

@@ -214,7 +214,6 @@ for this page.
 ## Reproduce
 
 ```bash
-cargo build -p agntcy-shadi-cli -p agntcy-agentbridge-cli
 bash docs/content/demos/run-a2a-grpc-demo.sh
 TRANSPORT=jsonrpc bash docs/content/demos/run-a2a-grpc-demo.sh
 TRANSPORT=http+json bash docs/content/demos/run-a2a-grpc-demo.sh

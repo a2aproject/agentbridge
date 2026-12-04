@@ -34,8 +34,9 @@ inviting, and `slim join`, are untouched by any of this.
 ## Prerequisites
 
 ```bash
-# 1. Build the CLI
-cargo build -p agntcy-agentbridge-cli
+# 1. Install the released CLI (docs/content/install.md); `agentbridge` must be on PATH
+brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
+brew install agntcy/agentbridge/agentbridge
 
 # 2. Generate mTLS material for the SLIM transport (one CA + client/server certs)
 export DEMO=/tmp/shadi-dir-demo
@@ -92,7 +93,7 @@ hand-written list.
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-target/debug/agentbridge slim start-node
+agentbridge slim start-node
 ```
 
 ```text
@@ -108,7 +109,7 @@ Each agent terminal needs the moderator's DID in its own `SLIM_MEMBER_DIDS`
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-SHADI_AGENT_ID=avatar target/debug/agentbridge slim whoami | grep did:
+SHADI_AGENT_ID=avatar agentbridge slim whoami | grep did:
 #   did:   did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76
 ```
 
@@ -128,7 +129,7 @@ SHADI_AGENT_ID=copilot shadictl --net-block \
   --net-allow "$SLIM_ENDPOINT" --net-allow "$SHADI_DIR_SERVER" \
   --net-allow schema.oasf.outshift.com:443 \
   --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
-  target/debug/agentbridge register --tool copilot \
+  agentbridge register --tool copilot \
   --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
   --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination \
   --dir-publish --dir-server "$SHADI_DIR_SERVER"
@@ -160,7 +161,7 @@ searches for.
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-target/debug/agentbridge list --published --dir-server "$SHADI_DIR_SERVER"
+agentbridge list --published --dir-server "$SHADI_DIR_SERVER"
 ```
 
 ```text
@@ -178,7 +179,7 @@ pulled and parsed — not raw `dirctl` stdout.
 with any of those skills:
 
 ```bash
-target/debug/agentbridge list --published --dir-server "$SHADI_DIR_SERVER" \
+agentbridge list --published --dir-server "$SHADI_DIR_SERVER" \
   --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination
 ```
 
@@ -190,7 +191,7 @@ Listeners on this host (no DIR) are listed the same way after
 `register --slim-endpoint`:
 
 ```bash
-target/debug/agentbridge list --local
+agentbridge list --local
 ```
 
 `register --tool cursor-agent` works the same as copilot/codex.
@@ -202,7 +203,7 @@ resolved DIDs into this process's trust set, creates the channel, invites each
 candidate, and then stays attached as moderator until interrupted:
 
 ```bash
-SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+SHADI_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/shadi/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --dir-server "$SHADI_DIR_SERVER"
@@ -237,7 +238,7 @@ rather than `copilot`.
 A peer that instead joins by hand registers under **its own** name:
 
 ```bash
-SHADI_AGENT_ID=copilot target/debug/agentbridge slim join \
+SHADI_AGENT_ID=copilot agentbridge slim join \
   --channel agntcy/shadi/dir-room --timeout-seconds 120
 ```
 
@@ -246,7 +247,7 @@ literally — which is what `--invite` is for, and it combines freely with
 `--members`:
 
 ```bash
-SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+SHADI_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/shadi/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --invite agntcy/shadi/copilot \
@@ -269,7 +270,7 @@ SHADI_AGENT_ID=claude-code shadictl --net-block \
   --net-allow "$SLIM_ENDPOINT" --net-allow "$SHADI_DIR_SERVER" \
   --net-allow schema.oasf.outshift.com:443 \
   --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
-  target/debug/agentbridge register --tool claude-code \
+  agentbridge register --tool claude-code \
   --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
   --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination \
   --dir-publish --dir-server "$SHADI_DIR_SERVER"
@@ -287,7 +288,7 @@ Directory search to find — but `explicit:` can, since it names a DID directly
 with no Directory round trip:
 
 ```bash
-SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+SHADI_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/shadi/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --members "explicit:claude-code=did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \
@@ -310,7 +311,7 @@ invocation:
 | `explicit:<name>=<did>[@<endpoint>]` | Fully manual, no Directory round-trip |
 
 ```bash
-SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+SHADI_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/shadi/multi-source-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --members "did:did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \

@@ -6,6 +6,13 @@ running A2A agent with `agentbridge register --record`, and finds it again by
 skill through runtime discovery: the registry of running workloads that
 `dirctl daemon` keeps next to Directory's registry of records.
 
+!!! warning "Does not run on a released binary yet"
+    `--a2a-listen` listeners refuse to start without `--admission-policy` or
+    `SHADI_MEMBER_HUMAN_DIDS` ([#82](https://github.com/agntcy/agentbridge/issues/82)).
+    With the variable set, `agentbridge delegate` cannot send the human binding
+    the listener then requires, so every task comes back `AUTH_REQUIRED`
+    ([#72](https://github.com/agntcy/agentbridge/issues/72)).
+
 It complements the [Agent Directory Discovery Demo](dir-group-discovery.md),
 which publishes agent cards as Directory records and forms a group from them.
 This demo keeps Directory for what is built once (the skill record) and
@@ -49,15 +56,11 @@ the skills it was given, so nothing here spends tokens.
 
 ## Prerequisites
 
-1. Build the CLI
-
-    ```bash
-    cargo build -p agntcy-agentbridge-cli
-    ```
+1. Install the released CLI ([install](../install.md)); `agentbridge` must be on `PATH`.
 
     This demo also sandboxes each listener with `shadictl`, from
-    [SHADI](https://github.com/agntcy/shadi) — build it from that repository, it
-    is not part of agentbridge. `agentbridge register` only requires *some*
+    [SHADI](https://github.com/agntcy/shadi) — install it from that repository's
+    releases, it is not part of agentbridge. `agentbridge register` only requires *some*
     sandbox that blocks network by default, so `docker run --network=none` works
     too; the `--net-allow` grants below then become published ports.
 
@@ -100,11 +103,10 @@ In fish, start a shell that inherits it with
 
 - **DID auth** (`SHADI_SLIM_AUTH=did`, `SLIM_HUMAN_SEED`), and
   `SLIM_MEMBER_DIDS` with the `avatar` DID `agentbridge delegate` signs as.
-  It restricts SLIM sessions only: an `--a2a-listen` listener checks just the
-  DID proof on a message, so it runs a task from any self-signed `did:key`
-  ([shadi#500](https://github.com/agntcy/shadi/issues/500)). Keep unicast
-  listeners on loopback, as here, or set `SHADI_MEMBER_HUMAN_DIDS` to require a
-  binding from a listed human.
+  It restricts SLIM sessions only. An `--a2a-listen` listener needs
+  `--admission-policy` or `SHADI_MEMBER_HUMAN_DIDS` to start at all, and the
+  variable makes it require a binding from a listed human (see the note at the
+  top).
 - **`SHADI_TMP_DIR`**, the demo's working state, as a real path: each run's
   harness configuration (`agentbridge-record/`), the registry of local
   listeners (`agentbridge-local/`) and the harnesses' work directory
@@ -186,7 +188,7 @@ shadictl --net-block \
   --net-allow localhost:8888 --read ~/.dir --read ~/.config/dirctl \
   --read "$AGENTBRIDGE_DIRCTL_BINARY" \
   --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
-  -- target/debug/agentbridge register --tool fake-harness-isolated \
+  -- agentbridge register --tool fake-harness-isolated \
      --a2a-listen 127.0.0.1:19960 --a2a-binding http+json \
      --record code-review --record-server localhost:8888 --dir-announce
 ```
@@ -288,8 +290,8 @@ announced (their leases), and every agent the dir-runtime at `--runtime`
 (default `localhost:8888`) reports:
 
 ```bash
-target/debug/agentbridge list
-target/debug/agentbridge list --skill "software_engineering/*"   # only announced agents carry skills
+agentbridge list
+agentbridge list --skill "software_engineering/*"   # only announced agents carry skills
 ```
 
 ```text
@@ -316,7 +318,7 @@ later, and with an older one it says so and lists only local listeners.
 **Terminal C:**
 
 ```bash
-target/debug/agentbridge delegate --to code-review-fake-harness-isolated "Review: return a / b"
+agentbridge delegate --to code-review-fake-harness-isolated "Review: return a / b"
 ```
 
 ```text
@@ -405,7 +407,7 @@ shadictl --net-block \
   --read ~/.dir --read ~/.config/dirctl --read "$AGENTBRIDGE_DIRCTL_BINARY" \
   --read ~/.local/bin --read ~/.local/share/claude \
   --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
-  -- target/debug/agentbridge register --tool claude-code-isolated \
+  -- agentbridge register --tool claude-code-isolated \
      --command "$SHADI_TMP_DIR/work" \
      --a2a-listen 127.0.0.1:19970 --a2a-binding http+json \
      --record code-review --record-server localhost:8888 --dir-announce
@@ -421,7 +423,7 @@ shadictl --net-block \
   --net-allow localhost:8888 --net-allow api.openai.com:443 \
   --read ~/.dir --read ~/.config/dirctl --read "$AGENTBRIDGE_DIRCTL_BINARY" \
   --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
-  -- target/debug/agentbridge register --tool codex-isolated \
+  -- agentbridge register --tool codex-isolated \
      --command "$SHADI_TMP_DIR/work" \
      --a2a-listen 127.0.0.1:19971 --a2a-binding http+json \
      --record code-review --record-server localhost:8888 --dir-announce
@@ -430,7 +432,7 @@ shadictl --net-block \
 **Terminal C:**
 
 ```bash
-target/debug/agentbridge delegate --to code-review-claude-code-isolated \
+agentbridge delegate --to code-review-claude-code-isolated \
   "Review this function: def div(a, b): return a / b"
 ```
 
@@ -453,9 +455,8 @@ Both agents run the same record, so each is named after its harness:
     passes only its tool's credential variables; a plain profile still
     inherits agentbridge's whole environment. Use a key you can revoke,
     ideally with a spending limit.
-    `SLIM_MEMBER_DIDS` limits who can send over SLIM; on unicast only the DID
-    proof is checked ([shadi#500](https://github.com/agntcy/shadi/issues/500)),
-    so bind to loopback or set `SHADI_MEMBER_HUMAN_DIDS`. Keeping the credential
+    `SLIM_MEMBER_DIDS` limits who can send over SLIM; a unicast listener starts
+    only with `--admission-policy` or `SHADI_MEMBER_HUMAN_DIDS`. Keeping the credential
     out of the harness is [shadi#486](https://github.com/agntcy/shadi/issues/486); SHADI's own secrets (such as
     `SLIM_HUMAN_SEED`) are kept out of its environment by [shadi#487](https://github.com/agntcy/shadi/issues/487).
 
@@ -485,7 +486,7 @@ source docs/content/demos/demo-env-runtime.sh
 shadictl --net-block \
   --net-allow 127.0.0.1:19950 --net-allow schema.oasf.outshift.com:443 \
   --allow "$SHADI_TMP_DIR" --write ~/.agntcy/dir-runtime/workloads.d \
-  -- target/debug/agentbridge register --tool fake-harness \
+  -- agentbridge register --tool fake-harness \
      --a2a-listen 127.0.0.1:19950 --a2a-binding http+json \
      --skill software_engineering/code_debugging/error_handling \
      --domain technology/networking/network_security \
@@ -523,7 +524,7 @@ shadictl --net-block \
   --net-allow 127.0.0.1:19953 \
   --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" \
   --write ~/.agntcy/dir-runtime/workloads.d \
-  -- target/debug/agentbridge register --tool codex \
+  -- agentbridge register --tool codex \
      --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
      --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination \
      --card-listen 127.0.0.1:19953 --dir-announce
@@ -542,7 +543,7 @@ Then the moderator resolves the group from running agents:
 ```bash
 source docs/content/demos/demo-env-dir.sh
 export AGENTBRIDGE_DIRCTL_BINARY="$HOME/go/bin/dirctl-dev"
-SHADI_AGENT_ID=avatar target/debug/agentbridge slim group \
+SHADI_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/shadi/runtime-room \
   --members "running:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --runtime localhost:8888

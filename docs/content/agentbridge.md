@@ -37,26 +37,16 @@ of agent, applied here to coding tools first. Identity comes from
 
 ## Quick start
 
-The self-contained demo needs no infrastructure — it runs all scenarios
-against an in-process SLIM node:
+Install the CLI ([Install the CLI](install.md)), then run the
+[DID agent-group demo](demos/did-agent-group.md) from a clone of the repository:
 
 ```bash
-# Run the self-contained demo (all scenarios, no infrastructure required)
-cargo run -p agentbridge_demo
-
-# Run the 4-agent coordination scenario
-cargo run -p agentbridge_demo -- --scenario coordination
-
-# Run the context handoff scenario
-cargo run -p agentbridge_demo -- --scenario handoff
-
-# Run the CliAdapter → ToolAdapter bridge scenario
-cargo run -p agentbridge_demo -- --scenario bridge
+bash docs/content/demos/run-demo.sh
 ```
 
-See [examples/agentbridge_demo/README.md](https://github.com/agntcy/agentbridge/blob/main/examples/agentbridge_demo/README.md)
-for the in-process scenarios, and [scripts/agentbridge_shell*.sh](https://github.com/agntcy/agentbridge/blob/main/scripts/)
-or [the DID agent-group demo](demos/did-agent-group.md) for a live SLIM run.
+It forms a SLIM group of DID-identified agents, has them exchange an A2A roll
+call and, with `shadictl` installed, delegates real tasks to the coding CLIs on
+your machine. [Getting Started](getting_started.md) walks through the rest.
 
 ## Architecture
 
@@ -692,8 +682,6 @@ corrupting the state machine.
             delegate.rs        ← single-shot A2A dispatch
             coordinate.rs      ← MasRuntime driver (ASSEMBLY / CONVERGE)
       agentbridge_mas/         ← coordination runtime (AgentBridge MAS)
-    examples/
-      agentbridge_demo/         ← self-contained demo (no infrastructure needed)
     ```
 
 ## Next steps
