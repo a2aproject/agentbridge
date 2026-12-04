@@ -8,7 +8,7 @@ description: >-
 
 # CONVERGE — solve together
 
-You are one peer on a SHADI mesh. MCP is off. CONVERGE is the group
+You are one peer on an AgentBridge mesh. MCP is off. CONVERGE is the group
 phase: the team exchanges local state and stops together.
 
 The hop prints your update rule, the one you gave in ASSEMBLY, and your

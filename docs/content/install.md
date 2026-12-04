@@ -1,10 +1,7 @@
 # Install the CLI
 
 This repository builds, signs and publishes the `agentbridge` archives, the
-Homebrew formula and the WinGet manifest. The 0.4.0 assets the formula points
-at are still hosted on [shadi](https://github.com/agntcy/shadi), which
-published this CLI before the split; the next `agntcy-agentbridge-cli` release
-moves them here.
+Homebrew formula and the WinGet manifest.
 
 ## macOS
 

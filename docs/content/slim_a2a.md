@@ -53,7 +53,7 @@ gRPC Collaborate is the same API with unicast fan-out (`A2AGroupChannel::grpc`);
 it does not create a SLIM channel or run MLS.
 
 ```bash
-cargo run -p agntcy-shadi-cli -- slim a2a-collaborate \
+cargo run -p agntcy-agentbridge-cli -- slim a2a-collaborate \
   --agent-id claude-code \
   --peer-agent-ids codex,copilot,cursor-agent,avatar \
   --message "Hi, I am claude-code — reporting in" \

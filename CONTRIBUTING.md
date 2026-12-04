@@ -142,8 +142,11 @@ Rust crate releases are driven by `.github/workflows/release-rust.yml` using
 - `agentbridge_demo` and the four `agntcy-shadi-*` identity crates are excluded
    in `release-plz.toml`. The latter belong to agntcy/polis and only live here
    until it publishes them, so this workspace must not race it for a version.
-- No binaries are built or attached to a release. `agentbridge` is installed
-   with `cargo install agntcy-agentbridge-cli`.
+- Only `agntcy-agentbridge-cli` gets a GitHub release. It carries the signed
+   `agentbridge` archives, built by `.github/workflows/agentbridge-binaries.yml`.
+   Publishing that release also updates the Homebrew formula and the WinGet
+   manifest (`homebrew-formula.yml`, `winget-manifests.yml`). The library crates
+   publish to crates.io only. See [Install the CLI](docs/content/install.md).
 
 ## Developer's Certificate of Origin
 

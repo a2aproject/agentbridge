@@ -8,7 +8,7 @@ description: >-
 
 # ASSEMBLY — model the problem together
 
-You are one peer on a SHADI mesh. MCP is off. This phase is **group
+You are one peer on an AgentBridge mesh. MCP is off. This phase is **group
 modeling**, not a single agent solving.
 
 Understand the problem with your peers. Propose a system model: who the

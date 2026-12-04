@@ -288,7 +288,7 @@ agentbridge coordinate \
 
 ## Asking a channel's owner
 
-A channel's owner is a human DID, and the owner's SHADI decides who may join
+A channel's owner is a human DID, and the owner's policy decides who may join
 (agntcy/shadi#420). An agent asks it over A2A:
 
 ```bash
@@ -521,7 +521,7 @@ so it can act non-interactively.
 Controls:
 
 - **Enforced**: `register --slim-endpoint` refuses to start unless the process is
-  running under a SHADI sandbox with network blocked by default
+  running under a sandbox with network blocked by default
   (`shadi_sandbox::sandbox_enforced`, which checks that the kernel refuses
   outbound connections rather than trusting environment variables).
   Seatbelt (macOS), Landlock (Linux), and AppContainer + Job Objects (Windows) sandboxes are all
@@ -641,7 +641,7 @@ corrupting the state machine.
     | CLI binary | ✅ | `agentbridge register \| list \| handoff \| delegate \| coordinate` |
     | Live A2A transport | ✅ | `LiveA2ATaskAdapter` wired into `register`, `delegate`, `handoff --from/--to slim:…`, and `coordinate` |
     | Quorum-vote finalization | ✅ | `DevelopmentEngine` — autonomous, no human required |
-    | SLIM group relay | ✅ | `shadictl slim a2a-collaborate` (SLIMRPC `Collaborate` RPC via `agentbridge_a2a::A2AGroupChannel`) — see [SLIM and A2A](slim_a2a.md) |
+    | SLIM group relay | ✅ | `agentbridge slim a2a-collaborate` (SLIMRPC `Collaborate` RPC via `agentbridge_a2a::A2AGroupChannel`) — see [SLIM and A2A](slim_a2a.md) |
     | DID-identified secure groups | ✅ | Moderator-invited channels admitted against a per-agent DID allow-list — see the [Secure Agent Group Demo](demos/did-agent-group.md) |
     | Application-layer DID proof | ✅ | Send/recv bound to `did:key`; forged DID rejected; `AUTH_REQUIRED` re-prove/ask/deny |
     | Native `handoff` specs | ✅ | Same `--from`/`--to` as `coordinate`, including `cursor-agent` and `slim:<id>` |
@@ -658,7 +658,7 @@ corrupting the state machine.
     ### Does the existing middleware help?
 
     **Yes — substantially.** Every component of the target architecture existed or
-    was extended from existing SHADI infrastructure:
+    was extended from existing infrastructure:
 
     - **A2A**: `agentbridge_a2a::A2AChannel` / `A2AChannelBuilder` provide identity-verified A2A over SLIMRPC or gRPC. `LiveA2ATaskAdapter` in `agentbridge_mas` is a ready-made task dispatcher.
     - **SLIM**: `agentbridge_transport_slim::NativeSlimSession` and `LiveSlimMessagingAdapter` provide group and point-to-point messaging. The `LiveSlimGroupSender` handles multi-agent broadcast with receipt acknowledgements.
