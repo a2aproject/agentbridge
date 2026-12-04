@@ -146,6 +146,10 @@ The token is `--gh-token` (or `DIRECTORY_CLIENT_GITHUB_TOKEN`), else the secret
 store key `--token-key` (default `dir/gh_token`), else `dirctl`'s own cached
 login. `--server-addr` defaults to `prod.gateway.ads.outshift.io:443`.
 
+The `dirctl` it runs is the one on the `PATH`, or the one `AGENTBRIDGE_DIRCTL_BINARY`
+names (`SHADI_DIRCTL_BINARY` still works). `register --record`, `list` and the
+member lookups use the same variable.
+
 ## `agentbridge slim`
 
 ```text
