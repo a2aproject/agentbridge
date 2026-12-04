@@ -43,6 +43,7 @@ than ad-hoc pipes.
 | `coordinate` | Run autonomous multi-round coordination toward a goal. |
 | `request-invite` | Ask a channel's owner for admission to the channel. |
 | `slim` | Run a native SLIM node and drive its controller API. |
+| `dir` | Log in to, pull from, search and verify records in the Agent Directory. |
 
 The crates behind it:
 
