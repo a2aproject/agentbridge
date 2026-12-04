@@ -260,6 +260,14 @@ fn resolve_local_name_value(
 }
 
 fn resolve_shared_secret() -> Result<String, String> {
+    resolve_shared_secret_with(|key| polis_secrets::default_store().get(key))
+}
+
+/// `read_secret` runs only when `SLIM_SHARED_SECRET` is unset, so a set
+/// variable never opens the platform keystore.
+fn resolve_shared_secret_with(
+    read_secret: impl FnOnce(&str) -> SecretResult<polis_secrets::SecretBytes>,
+) -> Result<String, String> {
     if let Ok(shared_secret) = std::env::var("SLIM_SHARED_SECRET") {
         if !shared_secret.trim().is_empty() {
             return Ok(shared_secret);
@@ -268,8 +276,7 @@ fn resolve_shared_secret() -> Result<String, String> {
 
     let key_name = std::env::var("SHADI_SLIM_SHARED_SECRET_KEY")
         .unwrap_or_else(|_| DEFAULT_SHARED_SECRET_KEY.to_string());
-    let store = polis_secrets::default_store();
-    let secret = store.get(&key_name).map_err(|err| {
+    let secret = read_secret(&key_name).map_err(|err| {
         format!(
             "failed to read SLIM shared secret from {}: {}",
             key_name, err
@@ -551,6 +558,84 @@ mod tests {
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", "shared-secret");
 
         assert_eq!(resolve_shared_secret().expect("shared secret"), "shared-secret");
+    }
+
+    fn secret_bytes(bytes: &[u8]) -> SecretResult<polis_secrets::SecretBytes> {
+        Ok(polis_secrets::SecretBytes::new(bytes.to_vec()))
+    }
+
+    #[test]
+    fn given_shared_secret_env_when_resolving_then_the_keystore_is_never_read() {
+        let _guard = lock_env();
+        let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", "shared-secret");
+
+        let resolved = resolve_shared_secret_with(|_| panic!("the keystore was read"));
+
+        assert_eq!(resolved.expect("shared secret"), "shared-secret");
+    }
+
+    #[test]
+    fn given_no_env_secret_when_resolving_then_it_is_read_from_the_store_under_the_default_key() {
+        let _guard = lock_env();
+        let _secret = ScopedEnvVar::unset("SLIM_SHARED_SECRET");
+        let _key = ScopedEnvVar::unset("SHADI_SLIM_SHARED_SECRET_KEY");
+        let mut asked = Vec::new();
+
+        let resolved = resolve_shared_secret_with(|key| {
+            asked.push(key.to_string());
+            secret_bytes(b"from-the-store")
+        });
+
+        assert_eq!(resolved.expect("shared secret"), "from-the-store");
+        assert_eq!(asked, [DEFAULT_SHARED_SECRET_KEY]);
+    }
+
+    #[test]
+    fn given_a_blank_env_secret_and_a_key_override_when_resolving_then_the_store_is_read_under_that_key() {
+        let _guard = lock_env();
+        let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", "   ");
+        let _key = ScopedEnvVar::set("SHADI_SLIM_SHARED_SECRET_KEY", "ops/custom-key");
+        let mut asked = Vec::new();
+
+        let resolved = resolve_shared_secret_with(|key| {
+            asked.push(key.to_string());
+            secret_bytes(b"from-the-store")
+        });
+
+        assert_eq!(resolved.expect("shared secret"), "from-the-store");
+        assert_eq!(asked, ["ops/custom-key"]);
+    }
+
+    #[test]
+    fn given_a_failing_store_when_resolving_then_the_error_names_the_key() {
+        let _guard = lock_env();
+        let _secret = ScopedEnvVar::unset("SLIM_SHARED_SECRET");
+        let _key = ScopedEnvVar::unset("SHADI_SLIM_SHARED_SECRET_KEY");
+
+        let err = resolve_shared_secret_with(|_| Err(SecretError::StorageFailure))
+            .expect_err("a failed read is an error");
+
+        assert!(
+            err.starts_with(&format!(
+                "failed to read SLIM shared secret from {DEFAULT_SHARED_SECRET_KEY}:"
+            )),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn given_a_non_utf8_secret_when_resolving_then_it_is_rejected() {
+        let _guard = lock_env();
+        let _secret = ScopedEnvVar::unset("SLIM_SHARED_SECRET");
+        let _key = ScopedEnvVar::unset("SHADI_SLIM_SHARED_SECRET_KEY");
+
+        let err = resolve_shared_secret_with(|_| secret_bytes(&[0xff, 0xfe, 0x00]))
+            .expect_err("non-UTF-8 bytes are an error");
+
+        assert_eq!(
+            err,
+            format!("SLIM shared secret {DEFAULT_SHARED_SECRET_KEY} is not valid UTF-8")
+        );
     }
 
     #[test]
