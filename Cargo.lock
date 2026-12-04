@@ -177,14 +177,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "agentbridge_demo"
-version = "0.1.0"
-dependencies = [
- "agntcy-agentbridge",
- "agntcy-agentbridge-mas",
-]
-
-[[package]]
 name = "agntcy-agentbridge"
 version = "0.7.0"
 dependencies = [

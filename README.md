@@ -80,27 +80,31 @@ winget install --id AGNTCY.agentbridge -e
 winget upgrade --id AGNTCY.agentbridge -e
 ```
 
-The formula builds from the published `agntcy-agentbridge-cli` release tag,
-which also carries prebuilt archives for Linux (`x86_64` and `aarch64`), macOS
+The formula installs the signed archive from the published `agntcy-agentbridge-cli`
+release, which also carries prebuilt archives for Linux (`x86_64` and `aarch64`), macOS
 (`arm64` and `x86_64`) and Windows (`x86_64`), each with a SHA-256 checksum, a
 Sigstore bundle and a build-provenance attestation. There is no install script:
 on Linux take the archive from the release or build from source.
 
-For unreleased changes or any other host, use the source build below.
+For unreleased changes or any other host, build from source with
+`cargo build --release -p agntcy-agentbridge-cli`; the binary lands at
+`target/release/agentbridge`.
 
 ## Quick start
 
+With the released `agentbridge` on your `PATH`, run the one-command demo from a
+clone of this repository:
+
 ```bash
-cargo build
-cargo test
-cargo run -p agentbridge_demo
+git clone https://github.com/agntcy/agentbridge && cd agentbridge
+bash docs/content/demos/run-demo.sh
 ```
 
-The demo is self-contained: it exercises registration, handoff, coordination
-and the bridge across the four supported coding agents, with no SLIM node and
-no LLM API key. See
-[`examples/agentbridge_demo`](examples/agentbridge_demo/README.md) for the
-individual scenarios.
+It starts a local SLIM node, forms a group of five DID-identified members and
+has them exchange an A2A roll call. With `shadictl` installed it then
+delegates real tasks to the claude-code, codex, copilot and cursor-agent CLIs
+on your machine, so those must be installed and signed in. See the
+[walkthrough](docs/content/demos/did-agent-group.md).
 
 ## Learn more
 

@@ -8,11 +8,6 @@ publish_no_verify = true
 publish_timeout = "30m"
 
 [[package]]
-name = "agentbridge_demo"
-publish = false
-release = false
-
-[[package]]
 name = "agntcy-agentbridge-cli"
 git_release_enable = true
 # The root CHANGELOG is the workspace-wide view, so release-plz owns it rather
