@@ -63,7 +63,7 @@ impl TestDir {
             .expect("system time")
             .as_nanos();
         let path = std::env::temp_dir().join(format!(
-            "shadi-stdio-bridge-flow-{label}-{}-{unique}",
+            "agentbridge-stdio-bridge-flow-{label}-{}-{unique}",
             std::process::id()
         ));
         std::fs::create_dir_all(&path).expect("create temp dir");

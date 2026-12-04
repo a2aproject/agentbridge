@@ -239,7 +239,7 @@ mod tests {
     impl Dir {
         fn new(name: &str) -> Self {
             let path = std::env::temp_dir()
-                .join(format!("shadi-client-access-{name}-{}", std::process::id()));
+                .join(format!("agentbridge-client-access-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(path.join("shadi-slim-mtls")).expect("create dir");
             Self(path)

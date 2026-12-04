@@ -478,11 +478,11 @@ pub(crate) fn run_foreground_node() -> Result<(), String> {
 }
 
 fn node_service_name() -> String {
-    format!("shadictl-node-{}", std::process::id())
+    format!("agentbridge-node-{}", std::process::id())
 }
 
 fn client_service_name() -> String {
-    format!("shadictl-client-{}", std::process::id())
+    format!("agentbridge-client-{}", std::process::id())
 }
 
 #[cfg(unix)]
@@ -964,7 +964,7 @@ mod tests {
                 .expect("system time")
                 .as_nanos();
             let path = std::env::temp_dir().join(format!(
-                "shadi-slim-shell-{label}-{}-{unique}",
+                "agentbridge-slim-shell-{label}-{}-{unique}",
                 std::process::id()
             ));
             fs::create_dir_all(&path).expect("create temp dir");
@@ -1161,8 +1161,8 @@ mod tests {
 
     #[test]
     fn given_node_and_client_service_names_when_generated_then_prefixes_match() {
-        assert!(node_service_name().starts_with("shadictl-node-"));
-        assert!(client_service_name().starts_with("shadictl-client-"));
+        assert!(node_service_name().starts_with("agentbridge-node-"));
+        assert!(client_service_name().starts_with("agentbridge-client-"));
     }
 
     #[test]
@@ -1308,7 +1308,7 @@ mod tests {
         let channel_name_for_thread = channel_name.clone();
         let moderator_handle = thread::spawn(move || -> Result<(u32, String), String> {
             let moderator_service =
-                Service::new(format!("shadictl-test-moderator-{}", std::process::id()));
+                Service::new(format!("agentbridge-test-moderator-{}", std::process::id()));
             let moderator_name = Arc::new(parse_name("agntcy/shadi/avatar").expect("moderator name"));
             let connection_id = moderator_service
                 .connect(moderator_tls.client_config(&endpoint_for_moderator))
@@ -1413,7 +1413,7 @@ mod tests {
         let channel_name_for_thread = channel_name.clone();
         let participant_handle = thread::spawn(move || -> Result<u32, String> {
             let participant_service =
-                Service::new(format!("shadictl-test-participant-{}", std::process::id()));
+                Service::new(format!("agentbridge-test-participant-{}", std::process::id()));
             let connection_id = participant_service
                 .connect(participant_tls.client_config(&endpoint_for_participant))
                 .map_err(format_slim_error)?;

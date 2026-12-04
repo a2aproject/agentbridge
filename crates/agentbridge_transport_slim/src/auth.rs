@@ -758,7 +758,7 @@ mod tests {
         let listener = AgentIdentity::derive(b"seed", "listener").unwrap();
         let listener_name =
             Arc::new(Name::from_string("org/ns/open-listener".to_string()).unwrap());
-        let service = Service::new("shadi-identity-open-listener-test".to_string());
+        let service = Service::new("agentbridge-identity-open-listener-test".to_string());
         let app = create_app(
             &service,
             listener_name,
@@ -786,7 +786,7 @@ mod tests {
             tokens: DidTokens::DidKey,
         };
         let name = Arc::new(Name::from_string("org/ns/mismatch".to_string()).unwrap());
-        let service = Service::new("shadi-identity-mismatch-test".to_string());
+        let service = Service::new("agentbridge-identity-mismatch-test".to_string());
         match create_app(&service, name, &auth) {
             Err(IdentityError::Config(msg)) => assert!(msg.contains("not the DID"), "{msg}"),
             Err(e) => panic!("expected a config error, got {e:?}"),
@@ -1477,7 +1477,7 @@ mod tests {
             ));
         }
 
-        let service = Service::new("shadi-identity-closed-regression-test".to_string());
+        let service = Service::new("agentbridge-identity-closed-regression-test".to_string());
         let closed_name = Arc::new(name);
         create_app(&service, closed_name, &auths[0]).expect("closed app is created");
     }

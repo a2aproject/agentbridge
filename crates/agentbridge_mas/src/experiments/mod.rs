@@ -376,7 +376,7 @@ impl LiveA2ATaskAdapter {
         let mut last_error: Option<String> = None;
         for attempt in 0..=max_retries {
             let service = Service::new(format!(
-                "shadi-mas-a2a-client-{}-{}-{}",
+                "agentbridge-mas-a2a-client-{}-{}-{}",
                 std::process::id(),
                 task.task_id,
                 attempt

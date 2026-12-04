@@ -215,7 +215,7 @@ impl Drop for NativeSlimSession {
 }
 
 fn client_service_name() -> String {
-    format!("shadi-slim-bridge-{}", std::process::id())
+    format!("agentbridge-slim-bridge-{}", std::process::id())
 }
 
 fn point_to_point_session_config() -> SessionConfig {
@@ -369,7 +369,7 @@ mod tests {
                 .expect("system time")
                 .as_nanos();
             let path = std::env::temp_dir().join(format!(
-                "shadi-agent-transport-slim-{label}-{}-{unique}",
+                "agentbridge-transport-slim-{label}-{}-{unique}",
                 std::process::id()
             ));
             fs::create_dir_all(&path).expect("create temp dir");
@@ -530,7 +530,7 @@ mod tests {
     fn given_client_service_name_when_generated_then_it_uses_expected_prefix() {
         let service_name = client_service_name();
 
-        assert!(service_name.starts_with("shadi-slim-bridge-"));
+        assert!(service_name.starts_with("agentbridge-slim-bridge-"));
     }
 
     #[test]
