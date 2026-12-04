@@ -57,7 +57,7 @@ flowchart TD
 | ASSEMBLY | Every peer | Nobody. Each peer derives a rule; `AssemblySession` infers a class | A `PatternKind` and one rule per peer, or `Unmapped` |
 | CONVERGE | Every peer announces its next state and may vote | Each peer, with its own rule; the engine applies what is announced | That engine’s halt |
 
-A class is implemented when SHADI has an engine for it. Today that is
+A class is implemented when AgentBridge has an engine for it. Today that is
 `development` (code artifacts) and the three paper examples
 (`preference`, `cascade`, `resource`). Any other `CLASS` token is
 `Unmapped`. CONVERGE must not start on `Unmapped`.
@@ -73,7 +73,7 @@ is unmapped.
 ASSEMBLY is joint modeling. Peers debate in natural language: who the
 agents are, what they exchange, and what “better” means. Each derives
 the update rule it will apply in CONVERGE. They **may** name a class
-that SHADI does not implement.
+that AgentBridge does not implement.
 
 ### Line protocol
 
@@ -105,7 +105,7 @@ does not start.
 
 `<name>` is an implemented token (`development`, `preference`,
 `cascade`, `resource`) or another short token (`matching-markets`, …).
-A token SHADI does not implement becomes `PatternKind::Unmapped`.
+A token AgentBridge does not implement becomes `PatternKind::Unmapped`.
 
 ### Inference
 
@@ -323,7 +323,7 @@ uses the artifact driver.
 | A peer derived the rule | Its `UPDATE` verdict is `matches` | It derived rather than recalled it: these are textbook problems |
 | Hold equals Ideal | Every peer's rule matches and its execution gap is zero, on the intended class, for that class horizon | Every class has an Ideal |
 | ASSEMBLY mapped the intended class | `CLASS` / keywords inferred the intended label | The class set is closed, or the map is a proof |
-| Unmapped is success for modeling | The team named a class SHADI does not solve | A solver ran |
+| Unmapped is success for modeling | The team named a class AgentBridge does not solve | A solver ran |
 | Mesh is live | Peers admitted, every peer recvs, NEXT/HANDOFF on the ring, hops use `slim://` | Hold vs Ideal |
 
 Do not claim Gemma (or any other model) discovered Jacobi or proved

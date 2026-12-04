@@ -1,4 +1,4 @@
-# Changelog - AGNTCY SHADI
+# Changelog - AGNTCY AgentBridge
 
 All notable changes to this project will be documented in this file.
 

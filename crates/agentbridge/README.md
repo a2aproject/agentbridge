@@ -11,7 +11,7 @@ was the motivating use case this was first built for, and they remain the
 flagship example below — but nothing in `CliAdapter` or the coordination
 runtime is specific to coding tools.
 
-## How it fits into SHADI
+## How it fits into AgentBridge
 
 ```
 CLI tools          agentbridge adapters       agentbridge_mas engine
