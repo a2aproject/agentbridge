@@ -7,6 +7,17 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.6.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.5.2...agntcy-agentbridge-cli-v0.6.0) - 2026-12-05
+
+### Added
+
+- *(slim)* [**breaking**] name SLIM services and sessions agentbridge-*, not shadictl-* ([#127](https://github.com/agntcy/agentbridge/pull/127))
+- rename the SHADI_* variables only agentbridge reads to AGENTBRIDGE_* ([#125](https://github.com/agntcy/agentbridge/pull/125))
+
+### Other
+
+- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/agntcy/agentbridge/pull/123))
+
 ## [0.5.2](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.5.1...agntcy-agentbridge-cli-v0.5.2) - 2026-12-04
 
 ### Fixed

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.7.1...agntcy-agentbridge-v0.7.2) - 2026-12-05
+
+### Added
+
+- rename the SHADI_* variables only agentbridge reads to AGENTBRIDGE_* ([#125](https://github.com/agntcy/agentbridge/pull/125))
+
+### Other
+
+- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/agntcy/agentbridge/pull/123))
+
 ## [0.7.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.7.0...agntcy-agentbridge-v0.7.1) - 2026-12-04
 
 ### Added

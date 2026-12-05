@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-mas-v0.7.1...agntcy-agentbridge-mas-v0.8.0) - 2026-12-05
+
+### Added
+
+- *(slim)* [**breaking**] name SLIM services and sessions agentbridge-*, not shadictl-* ([#127](https://github.com/agntcy/agentbridge/pull/127))
+- rename the SHADI_* variables only agentbridge reads to AGENTBRIDGE_* ([#125](https://github.com/agntcy/agentbridge/pull/125))
+
+### Other
+
+- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/agntcy/agentbridge/pull/123))
+
 ## [0.7.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-mas-v0.7.0...agntcy-agentbridge-mas-v0.7.1) - 2026-12-04
 
 ### Fixed
