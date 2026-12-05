@@ -6,7 +6,7 @@
 //!
 //! A remote-reachable listener executes attacker-influenceable input, so it
 //! must refuse to start unconfined. It does not matter *which* sandbox is
-//! responsible: SHADI's `shadictl --net-block`, `docker --network=none`,
+//! responsible: `shadictl --net-block`, `docker --network=none`,
 //! `unshare -n`, `bwrap --unshare-net`, a systemd unit with `PrivateNetwork=`,
 //! gVisor and Firejail all satisfy it, whether they deny the connection or
 //! remove the network. Probing beats trusting an environment variable, which

@@ -38,7 +38,7 @@ pub const A2A_CHALLENGE_METADATA_KEY: &str = "a2a-challenge";
 pub const A2A_RETRY_AFTER_METADATA_KEY: &str = "a2a-retry-after";
 
 fn secret_err_to_a2a(err: SecretError) -> A2AError {
-    A2AError::internal(format!("SHADI auth error: {err}"))
+    A2AError::internal(format!("auth error: {err}"))
 }
 
 fn insert_metadata_str(mut message: Message, key: &str, value: &str) -> Message {
@@ -132,7 +132,7 @@ fn response_to_message(response: SendMessageResponse) -> Message {
     }
 }
 
-/// An A2A channel between two agentic apps, guarded by SHADI identity
+/// An A2A channel between two agentic apps, guarded by DID identity
 /// verification. The bytes may travel over SLIMRPC or gRPC; the verifier is
 /// the same on every binding.
 ///
@@ -197,7 +197,7 @@ impl A2AChannel {
             A2ABinding::Grpc => {
                 if locator.url.starts_with("https://") {
                     return Err(A2AError::internal(
-                        "https:// A2A gRPC needs origin TLS in a2a-grpc (see a2aproject/a2a-rs#162 / SHADI A2A_TLS_CA). Use http://127.0.0.1 for loopback experiments.",
+                        "https:// A2A gRPC needs origin TLS in a2a-grpc (see a2aproject/a2a-rs#162 / A2A_TLS_CA). Use http://127.0.0.1 for loopback experiments.",
                     ));
                 }
                 Box::new(GrpcTransport::connect(locator.url).await?)
@@ -271,7 +271,7 @@ enum GroupBinding {
     Grpc { members: Vec<GroupMember> },
 }
 
-/// Many-to-many A2A Collaborate, guarded by the same SHADI identity
+/// Many-to-many A2A Collaborate, guarded by the same DID identity
 /// verification as [`A2AChannel`].
 ///
 /// The group is an A2A extension (roster + Collaborate). SLIM may carry it as

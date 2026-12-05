@@ -248,7 +248,7 @@ fn validate(config: &CardConfig) -> anyhow::Result<()> {
 
 /// Run `ask`, turning a panic into an error. On macOS the TLS stack panics
 /// ("Attempted to create a NULL object", in security-framework) when the
-/// Security framework can't build an SSL policy, as under a SHADI sandbox
+/// Security framework can't build an SSL policy, as under a sandbox
 /// that doesn't let agentbridge read its own executable.
 fn without_tls_panics(
     url: &str,
@@ -264,8 +264,8 @@ fn without_tls_panics(
             .unwrap_or_else(|_| "<path to agentbridge>".to_string());
         Err(anyhow::anyhow!(
             "could not set up TLS to validate skills and domains with the OASF server ({url}). \
-             On macOS under shadictl, the sandbox must let agentbridge read its own executable: \
-             add `--read {exe}`, run it from a directory the sandbox grants, or pass \
+             On macOS a sandbox must let agentbridge read its own executable: \
+             allow reading {exe} (for shadictl, `--read {exe}`), run it from a directory the sandbox grants, or pass \
              --skip-oasf-validation to advertise them unchecked."
         ))
     })
@@ -288,7 +288,7 @@ fn ask_validator(config: &CardConfig, url: &str) -> anyhow::Result<()> {
         .map_err(|e| {
             anyhow::anyhow!(
                 "could not reach the OASF server to validate skills and domains ({url}): {e}.\n\
-                 Under `shadictl --net-block`, allow it with `--net-allow {host}`; \
+                 A sandbox that blocks the network must allow {host} (for shadictl, `--net-allow {host}`); \
                  or fix --oasf-schema-url, or pass --skip-oasf-validation to advertise them unchecked.",
                 host = net_allow_target(&config.schema_url)
             )
@@ -321,7 +321,7 @@ fn ask_validator(config: &CardConfig, url: &str) -> anyhow::Result<()> {
     )
 }
 
-/// `host:port` of a URL, as `shadictl --net-allow` takes it.
+/// `host:port` of a URL, the form a sandbox's network allow-list takes.
 fn net_allow_target(url: &str) -> String {
     let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
     let authority = rest.split('/').next().unwrap_or(rest);

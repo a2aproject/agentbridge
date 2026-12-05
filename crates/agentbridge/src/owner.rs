@@ -1,7 +1,7 @@
 // Copyright AGNTCY Contributors (https://github.com/agntcy)
 // SPDX-License-Identifier: Apache-2.0
 
-//! The owner's side of a channel: what its SHADI does when an agent asks to
+//! The owner's side of a channel: what the owner does when an agent asks to
 //! let someone in.
 //!
 //! Standing rules decide most requests, so agents stay autonomous: *allow*
@@ -239,7 +239,7 @@ pub struct AuditEntry {
     pub grant_not_after: Option<u64>,
 }
 
-/// The owner's SHADI for the channels it holds.
+/// The owner's side for the channels it holds.
 pub struct Owner {
     identity: AgentIdentity,
     policy: OwnerPolicy,

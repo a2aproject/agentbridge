@@ -45,7 +45,7 @@ pub(crate) struct DirCli {
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum DirCommand {
-    /// Authenticate with the Agent Directory and cache the token in the SHADI
+    /// Authenticate with the Agent Directory and cache the token in the
     /// secret store.  Run once before using pull / info / search.
     #[command(name = "login")]
     Login(DirLoginArgs),
@@ -195,7 +195,7 @@ fn dirctl_token_cache_path() -> Option<PathBuf> {
 }
 
 // ---------------------------------------------------------------------------
-// OASF record schema (subset — only the fields shadi needs to display)
+// OASF record schema (subset — only the fields agentbridge needs to display)
 // ---------------------------------------------------------------------------
 
 #[derive(Deserialize, Debug)]
@@ -364,7 +364,7 @@ fn run_dir_login(args: DirLoginArgs, token_key: &str) -> i32 {
             0
         }
         Err(e) => {
-            // Login succeeded; only the SHADI ingestion step failed — warn but
+            // Login succeeded; only the secret store ingestion step failed — warn but
             // don't surface a non-zero exit code so the user can still proceed.
             eprintln!("warning: login succeeded but secret store ingestion failed: {}", e);
             0
@@ -385,7 +385,7 @@ fn ingest_dirctl_token(cache_path: &PathBuf, token_key: &str) -> Result<(), Stri
 }
 
 
-/// A `dirctl` command that inherits none of SHADI's or SLIM's settings, seeds
+/// A `dirctl` command that inherits none of the `SHADI_*` or `SLIM_*` settings, seeds
 /// and agent keys included; only the DIR token is passed on.
 fn dirctl_command() -> Command {
     let mut cmd = Command::new(dirctl_binary());

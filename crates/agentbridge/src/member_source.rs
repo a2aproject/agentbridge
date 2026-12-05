@@ -542,7 +542,7 @@ impl MemberSource for ExplicitListSource {
 // ---------------------------------------------------------------------------
 // `--members <spec>` parsing — the CLI-facing surface shared by every call
 // site that lets a moderator name member sources on the command line
-// (`shadictl slim create-group --members ...`, `/slim invite-from <spec>`).
+// (`agentbridge slim group --members ...`, `/slim invite-from <spec>`).
 // ---------------------------------------------------------------------------
 
 /// Where `running:` asks by default: a local `dirctl daemon`.

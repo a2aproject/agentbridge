@@ -418,7 +418,7 @@ pub(crate) fn parse_shell_a2a_send_args(args: &[&str]) -> Result<SlimA2ASendArgs
         agent_id: "avatar".to_string(),
         peer_agent_id: "secops-a".to_string(),
         destination: None,
-        message: "hello from SHADI A2A".to_string(),
+        message: "hello from agentbridge A2A".to_string(),
         stream: false,
         timeout_seconds: 20,
         session_id: "shadictl-a2a-session".to_string(),
@@ -480,7 +480,7 @@ pub(crate) fn parse_shell_a2a_collaborate_args(
         endpoint: None,
         agent_id: "avatar".to_string(),
         peer_agent_ids: peer_agent_ids.to_string(),
-        message: "hello from SHADI A2A".to_string(),
+        message: "hello from agentbridge A2A".to_string(),
         timeout_seconds: 20,
     };
 
@@ -1043,6 +1043,16 @@ mod tests {
 
         std::env::remove_var("SLIM_ENDPOINT");
         assert_eq!(resolve_endpoint(None), DEFAULT_SLIM_ENDPOINT);
+    }
+
+    #[test]
+    fn collaborate_shell_args_default_to_a_greeting_from_avatar() {
+        let args = parse_shell_a2a_collaborate_args(&["peer-a,peer-b"]).expect("parse");
+
+        assert_eq!(args.peer_agent_ids, "peer-a,peer-b");
+        assert_eq!(args.agent_id, "avatar");
+        assert_eq!(args.message, "hello from agentbridge A2A");
+        assert_eq!(args.timeout_seconds, 20);
     }
 
     #[test]

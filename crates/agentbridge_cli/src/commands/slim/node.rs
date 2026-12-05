@@ -606,7 +606,7 @@ pub(crate) fn resolve_default_shared_secret() -> Result<String, String> {
 /// `SLIM_HUMAN_SEED` or injected as `SHADI_AGENT_KEY`, allow-list
 /// `SLIM_MEMBER_DIDS`); anything else uses the
 /// shared-secret mesh key. The DID env contract lives in
-/// [`agentbridge_transport_slim::auth::did_auth_from_env`], shared by every SHADI create_app site.
+/// [`agentbridge_transport_slim::auth::did_auth_from_env`], shared by every `create_app` site.
 pub(crate) fn resolve_slim_auth(agent_id: &str) -> Result<agentbridge_transport_slim::auth::SlimAuth, String> {
     match agentbridge_transport_slim::auth::did_auth_from_env(agent_id) {
         Some(result) => result.map_err(|e| e.to_string()),
