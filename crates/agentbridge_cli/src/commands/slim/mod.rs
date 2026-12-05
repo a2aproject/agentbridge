@@ -89,7 +89,7 @@ pub struct SlimA2ASendArgs {
     #[arg(long, default_value_t = 20)]
     pub timeout_seconds: u64,
 
-    #[arg(long, default_value = "shadictl-a2a-session")]
+    #[arg(long, default_value = "agentbridge-a2a-session")]
     pub session_id: String,
 }
 

@@ -253,7 +253,7 @@ pub(crate) fn run_a2a_echo_peer(args: SlimA2AEchoPeerArgs) -> Result<(), String>
     let server_tls = resolve_server_tls_material()?;
 
     let node_service = if args.start_local_node {
-        let service = Service::new(format!("shadictl-a2a-node-{}", std::process::id()));
+        let service = Service::new(format!("agentbridge-a2a-node-{}", std::process::id()));
         service
             .run_server(build_server_config_for_endpoint(&endpoint, &server_tls))
             .map_err(format_slim_error)?;
@@ -263,7 +263,7 @@ pub(crate) fn run_a2a_echo_peer(args: SlimA2AEchoPeerArgs) -> Result<(), String>
         None
     };
 
-    let service = Service::new(format!("shadictl-a2a-peer-{}", std::process::id()));
+    let service = Service::new(format!("agentbridge-a2a-peer-{}", std::process::id()));
     let connection_id = service
         .connect(client_access.client_config(&endpoint))
         .map_err(format_slim_error)?;
@@ -314,7 +314,7 @@ pub(crate) fn run_a2a_echo_peer(args: SlimA2AEchoPeerArgs) -> Result<(), String>
                 .map_err(|err| format!("failed to write {}: {}", ready_file.display(), err))?;
         }
 
-        println!("[shadictl a2a-peer] ready as {} on {}", peer_label, endpoint_label);
+        println!("[agentbridge a2a-peer] ready as {} on {}", peer_label, endpoint_label);
 
         let request_result = tokio::time::timeout(
             Duration::from_secs(wait_seconds),
@@ -421,7 +421,7 @@ pub(crate) fn parse_shell_a2a_send_args(args: &[&str]) -> Result<SlimA2ASendArgs
         message: "hello from agentbridge A2A".to_string(),
         stream: false,
         timeout_seconds: 20,
-        session_id: "shadictl-a2a-session".to_string(),
+        session_id: "agentbridge-a2a-session".to_string(),
     };
 
     let mut index = 0;
@@ -526,7 +526,7 @@ fn run_a2a_send_once(args: &SlimA2ASendArgs) -> Result<String, String> {
         .clone()
         .unwrap_or_else(|| slim_name(&args.peer_agent_id));
 
-    let service = Service::new(format!("shadictl-a2a-client-{}", std::process::id()));
+    let service = Service::new(format!("agentbridge-a2a-client-{}", std::process::id()));
     let connection_id = service
         .connect(client_access.client_config(&endpoint))
         .map_err(format_slim_error)?;
@@ -623,7 +623,7 @@ fn run_a2a_collaborate_once(args: &SlimA2ACollaborateArgs) -> Result<String, Str
         return Err("--peer-agent-ids must list at least one peer".to_string());
     }
 
-    let service = Service::new(format!("shadictl-a2a-collab-{}", std::process::id()));
+    let service = Service::new(format!("agentbridge-a2a-collab-{}", std::process::id()));
     let connection_id = service
         .connect(client_access.client_config(&endpoint))
         .map_err(format_slim_error)?;
@@ -641,7 +641,7 @@ fn run_a2a_collaborate_once(args: &SlimA2ACollaborateArgs) -> Result<String, Str
     let received: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
     let received_for_handler = received.clone();
 
-    let mut session = SessionContext::new(&args.agent_id, "shadictl-a2a-collaborate");
+    let mut session = SessionContext::new(&args.agent_id, "agentbridge-a2a-collaborate");
     session.verified = true;
     let verifier: Arc<dyn AgentVerifier> = Arc::new(VerifiedSessionVerifier);
 
@@ -873,8 +873,8 @@ fn describe_a2a_stream(events: &[Result<StreamResponse, A2AError>]) -> String {
 
 fn a2a_agent_card(agent_name: &str, target: &str) -> AgentCard {
     AgentCard {
-        name: format!("SHADI CLI A2A Peer ({})", agent_name),
-        description: "shadictl A2A peer exposed over SLIMRPC".to_string(),
+        name: format!("agentbridge A2A Peer ({})", agent_name),
+        description: "agentbridge A2A peer exposed over SLIMRPC".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         supported_interfaces: vec![AgentInterface::new(
             target.to_string(),
@@ -937,11 +937,11 @@ mod tests {
     fn describe_a2a_response_formats_message_and_task_variants() {
         let message = SendMessageResponse::Message(Message::new(
             Role::Agent,
-            vec![Part::text("hello from shadictl")],
+            vec![Part::text("hello from agentbridge")],
         ));
         assert_eq!(
             describe_a2a_response(&message),
-            "message \"hello from shadictl\""
+            "message \"hello from agentbridge\""
         );
 
         let task = SendMessageResponse::Task(Task {
@@ -1071,7 +1071,7 @@ mod tests {
     fn a2a_agent_card_exposes_slimrpc_interface() {
         let card = a2a_agent_card("agntcy/shadi/secops-a", "slimrpc://agntcy/shadi/secops-a");
 
-        assert_eq!(card.name, "SHADI CLI A2A Peer (agntcy/shadi/secops-a)");
+        assert_eq!(card.name, "agentbridge A2A Peer (agntcy/shadi/secops-a)");
         assert_eq!(card.supported_interfaces.len(), 1);
         assert_eq!(
             card.supported_interfaces[0].protocol_binding,

@@ -478,11 +478,11 @@ pub(crate) fn run_foreground_node() -> Result<(), String> {
 }
 
 fn node_service_name() -> String {
-    format!("shadictl-node-{}", std::process::id())
+    format!("agentbridge-node-{}", std::process::id())
 }
 
 fn client_service_name() -> String {
-    format!("shadictl-client-{}", std::process::id())
+    format!("agentbridge-client-{}", std::process::id())
 }
 
 #[cfg(unix)]
@@ -964,7 +964,7 @@ mod tests {
                 .expect("system time")
                 .as_nanos();
             let path = std::env::temp_dir().join(format!(
-                "shadi-slim-shell-{label}-{}-{unique}",
+                "agentbridge-slim-shell-{label}-{}-{unique}",
                 std::process::id()
             ));
             fs::create_dir_all(&path).expect("create temp dir");
@@ -1161,8 +1161,8 @@ mod tests {
 
     #[test]
     fn given_node_and_client_service_names_when_generated_then_prefixes_match() {
-        assert!(node_service_name().starts_with("shadictl-node-"));
-        assert!(client_service_name().starts_with("shadictl-client-"));
+        assert!(node_service_name().starts_with("agentbridge-node-"));
+        assert!(client_service_name().starts_with("agentbridge-client-"));
     }
 
     #[test]
@@ -1277,6 +1277,66 @@ mod tests {
 
     #[test]
     #[cfg(not(windows))]
+    fn the_a2a_commands_talk_through_a_local_node() {
+        use crate::commands::slim::{a2a, SlimA2ACollaborateArgs, SlimA2AEchoPeerArgs, SlimA2ASendArgs};
+
+        let _guard = lock_env();
+        let dir = TestDir::new("a2a-commands");
+        generate_test_tls_dir(dir.path());
+        let endpoint = reserve_test_endpoint();
+        let ready = dir.path().join("peer-ready");
+
+        let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
+        let _endpoint_env = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
+        let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
+        let _auth = ScopedEnvVar::unset("SHADI_SLIM_AUTH");
+        let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
+        let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
+        let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
+        let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+
+        let peer_args = SlimA2AEchoPeerArgs {
+            endpoint: Some(endpoint.clone()),
+            agent_id: "secops-a".to_string(),
+            listen_timeout_seconds: 30,
+            ready_file: Some(ready.clone()),
+            start_local_node: true,
+        };
+        let peer = thread::spawn(move || a2a::run_a2a_echo_peer(peer_args));
+        for _ in 0..200 {
+            if ready.exists() || peer.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert!(ready.exists(), "the echo peer never became ready");
+
+        // Nobody else is in the group, so it broadcasts and hears nothing back.
+        a2a::run_a2a_collaborate(SlimA2ACollaborateArgs {
+            endpoint: Some(endpoint.clone()),
+            agent_id: "avatar".to_string(),
+            peer_agent_ids: "nobody".to_string(),
+            message: "hi".to_string(),
+            timeout_seconds: 2,
+        })
+        .expect("collaborate runs without a reply");
+
+        a2a::run_a2a_send(SlimA2ASendArgs {
+            endpoint: Some(endpoint),
+            agent_id: "avatar".to_string(),
+            peer_agent_id: "secops-a".to_string(),
+            destination: None,
+            message: "ping".to_string(),
+            stream: false,
+            timeout_seconds: 10,
+            session_id: "agentbridge-a2a-session".to_string(),
+        })
+        .expect("send reaches the echo peer");
+        peer.join().expect("peer thread").expect("the peer served the request");
+    }
+
+    #[test]
+    #[cfg(not(windows))]
     fn given_generated_assets_when_joining_group_session_then_state_is_updated() {
         let _guard = lock_env();
         let dir = TestDir::new("shell-join-group-flow");
@@ -1308,7 +1368,7 @@ mod tests {
         let channel_name_for_thread = channel_name.clone();
         let moderator_handle = thread::spawn(move || -> Result<(u32, String), String> {
             let moderator_service =
-                Service::new(format!("shadictl-test-moderator-{}", std::process::id()));
+                Service::new(format!("agentbridge-test-moderator-{}", std::process::id()));
             let moderator_name = Arc::new(parse_name("agntcy/shadi/avatar").expect("moderator name"));
             let connection_id = moderator_service
                 .connect(moderator_tls.client_config(&endpoint_for_moderator))
@@ -1413,7 +1473,7 @@ mod tests {
         let channel_name_for_thread = channel_name.clone();
         let participant_handle = thread::spawn(move || -> Result<u32, String> {
             let participant_service =
-                Service::new(format!("shadictl-test-participant-{}", std::process::id()));
+                Service::new(format!("agentbridge-test-participant-{}", std::process::id()));
             let connection_id = participant_service
                 .connect(participant_tls.client_config(&endpoint_for_participant))
                 .map_err(format_slim_error)?;
