@@ -15,7 +15,7 @@ use std::{
 use crate::{
     adapter::{CliAdapter, CliAdapterError},
     context::{ArtifactPayload, ContextPacket, ConversationMessage},
-    subprocess::{withhold_shadi_secrets, TrackedSubprocess},
+    subprocess::{withhold_secrets, TrackedSubprocess},
 };
 
 use super::workdir::pin_tmpdir;
@@ -594,7 +594,7 @@ impl ProfileAdapter {
             cmd.stdin(Stdio::null());
         }
 
-        withhold_shadi_secrets(&mut cmd);
+        withhold_secrets(&mut cmd);
         for key in DELEGATE_SESSION_ENV {
             cmd.env_remove(key);
         }

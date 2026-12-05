@@ -34,7 +34,7 @@ export SLIM_ENDPOINT="127.0.0.1:47590"
 lsof -t -a -c agentbridge -iTCP:"${SLIM_ENDPOINT##*:}" -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null; sleep 1
 # shellcheck source=/dev/null
 source docs/content/demos/demo-env.sh
-bash tools/generate_slim_mtls_certs.sh "$AGENTBRIDGE_TMP_DIR/shadi-slim-mtls" >/dev/null 2>&1 \
+bash tools/generate_slim_mtls_certs.sh "$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls" >/dev/null 2>&1 \
   || { echo "mTLS generation failed"; exit 1; }
 
 CH="agntcy/agentbridge/dev-room"

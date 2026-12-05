@@ -142,7 +142,7 @@ agentbridge dir verify bafkrei... --oidc-issuer https://token.actions.githubuser
 | Command | Meaning |
 | --- | --- |
 | `login` | Authenticate with the Agent Directory and keep the token in the secret store |
-| `pull <REF>` | Fetch an OASF record and cache it in `~/.shadi/records/` |
+| `pull <REF>` | Fetch an OASF record and cache it in `~/.agentbridge/records/` |
 | `info <REF>` | Summarise a record |
 | `search --skill <SKILL>` | Search records by OASF skill |
 | `verify <CID>` | Verify a record's Sigstore signature |

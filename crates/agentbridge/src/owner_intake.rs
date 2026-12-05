@@ -3,7 +3,7 @@
 
 //! Agents ask a channel's owner over A2A to let someone in.
 //!
-//! A request is a `SHADI-CHANNEL-REQUEST/1` body, signed by the requesting
+//! A request is a `AGENTBRIDGE-CHANNEL-REQUEST/1` body, signed by the requesting
 //! agent like any task, optionally behind the agent's human binding. The
 //! owner serves [`OwnerExecutor`] at [`owner_service_name`], decides
 //! each request by its standing rules (see [`crate::owner`]), and answers
@@ -19,7 +19,7 @@ use polis_identity::{GrantAction, ReplayCache};
 
 use crate::owner::{InviteRequest, Outcome, Owner};
 
-const MAGIC: &str = "SHADI-CHANNEL-REQUEST/1";
+const MAGIC: &str = "AGENTBRIDGE-CHANNEL-REQUEST/1";
 
 /// The SLIM name an owner serves requests at, next to its own.
 pub fn owner_service_name(owner_name: &str) -> String {
@@ -686,7 +686,7 @@ mod tests {
             (lapsed, "agent binding rejected"),
             (
                 signed(&setup, "hello", false),
-                "not a SHADI-CHANNEL-REQUEST/1",
+                "not a AGENTBRIDGE-CHANNEL-REQUEST/1",
             ),
             (
                 signed(

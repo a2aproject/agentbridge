@@ -9,7 +9,7 @@ use std::{
 use crate::{
     adapter::{CliAdapter, CliAdapterError},
     context::ContextPacket,
-    subprocess::withhold_shadi_secrets,
+    subprocess::withhold_secrets,
 };
 
 // --- Wire protocol ----------------------------------------------------------
@@ -131,7 +131,7 @@ impl GenericStdioAdapter {
         for (_, name) in agentbridge_a2a::TRACE_ENV_VARS {
             cmd.env_remove(name);
         }
-        let mut child = withhold_shadi_secrets(&mut cmd)
+        let mut child = withhold_secrets(&mut cmd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

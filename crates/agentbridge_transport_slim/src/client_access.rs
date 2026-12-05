@@ -169,7 +169,7 @@ fn tls_dir(tmp_dir: Option<OsString>) -> PathBuf {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tmp"))
-        .join("shadi-slim-mtls")
+        .join("agentbridge-slim-mtls")
 }
 
 fn default_identity(base: &Path, agent_id: Option<&str>) -> Result<ClientIdentity, String> {
@@ -241,7 +241,7 @@ mod tests {
             let path = std::env::temp_dir()
                 .join(format!("agentbridge-client-access-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(path.join("shadi-slim-mtls")).expect("create dir");
+            fs::create_dir_all(path.join("agentbridge-slim-mtls")).expect("create dir");
             Self(path)
         }
 
@@ -252,7 +252,7 @@ mod tests {
         }
 
         fn tls(&self, name: &str) -> PathBuf {
-            self.file(&format!("shadi-slim-mtls/{name}"), "pem")
+            self.file(&format!("agentbridge-slim-mtls/{name}"), "pem")
         }
     }
 
@@ -453,7 +453,7 @@ mod tests {
         .expect("access");
 
         assert_eq!(access.token_file, None);
-        assert_eq!(access.ca, Some(dir.0.join("shadi-slim-mtls/ca.crt")));
+        assert_eq!(access.ca, Some(dir.0.join("agentbridge-slim-mtls/ca.crt")));
     }
 
     #[test]
@@ -483,9 +483,9 @@ mod tests {
     fn tls_dir_is_under_the_tmp_dir() {
         assert_eq!(
             tls_dir(Some("/x".into())),
-            Path::new("/x").join("shadi-slim-mtls")
+            Path::new("/x").join("agentbridge-slim-mtls")
         );
-        assert!(tls_dir(None).ends_with(".tmp/shadi-slim-mtls"));
-        assert!(slim_tls_dir().ends_with("shadi-slim-mtls"));
+        assert!(tls_dir(None).ends_with(".tmp/agentbridge-slim-mtls"));
+        assert!(slim_tls_dir().ends_with("agentbridge-slim-mtls"));
     }
 }

@@ -52,7 +52,7 @@ brew install agntcy/shadi/shadictl
 
 # 3. Generate mTLS material for the SLIM transport (one CA + client/server certs)
 export DEMO=/tmp/agentbridge-did-demo
-bash tools/generate_slim_mtls_certs.sh "$DEMO/shadi-slim-mtls"
+bash tools/generate_slim_mtls_certs.sh "$DEMO/agentbridge-slim-mtls"
 ```
 
 ## 1. Shared environment (every terminal)

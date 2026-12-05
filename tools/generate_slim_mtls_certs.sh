@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
-CERT_DIR="${1:-./tmp/shadi-slim-mtls}"
+CERT_DIR="${1:-./tmp/agentbridge-slim-mtls}"
 DAYS="${DAYS:-365}"
 
 mkdir -p "$CERT_DIR"
@@ -18,7 +18,7 @@ rm -f \
 
 MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes \
   -keyout ca.key -out ca.crt -days "$DAYS" \
-  -subj "/CN=SHADI SLIM CA"
+  -subj "/CN=AgentBridge SLIM CA"
 
 MSYS_NO_PATHCONV=1 openssl req -newkey rsa:2048 -nodes \
   -keyout server.key -out server.csr -subj "/CN=localhost"

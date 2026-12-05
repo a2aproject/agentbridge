@@ -943,7 +943,7 @@ impl AgentExecutor for AgentBridgeExecutor {
         let request = RequestContext::new();
         let evaluation_id = request.evaluation_id();
         let span = tracing::info_span!(
-            "shadi.a2a.receive",
+            "agentbridge.a2a.receive",
             otel.kind = "server",
             evaluation_id,
             a2a.task_id = %task_id,
@@ -2289,7 +2289,7 @@ fn a2a_tls_dir() -> PathBuf {
     agentbridge_transport_slim::env::var_os(&agentbridge_transport_slim::env::TMP_DIR)
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
-        .join("shadi-a2a-tls")
+        .join("agentbridge-a2a-tls")
 }
 
 fn is_loopback_addr(addr: &SocketAddr) -> bool {
@@ -2403,7 +2403,7 @@ fn a2a_server_tls_paths(addr: &SocketAddr) -> Result<Option<(PathBuf, PathBuf)>,
     if !cert.is_file() || !key.is_file() {
         return Err(format!(
             "non-loopback --a2a-listen {addr} requires TLS 1.3. Set A2A_TLS_CERT and A2A_TLS_KEY \
-             (PEM files), or place server.crt/server.key under $AGENTBRIDGE_TMP_DIR/shadi-a2a-tls. \
+             (PEM files), or place server.crt/server.key under $AGENTBRIDGE_TMP_DIR/agentbridge-a2a-tls. \
              Do not reuse SLIM_TLS_*. Loopback http://127.0.0.1 is allowed without certificates."
         ));
     }
@@ -4297,10 +4297,10 @@ test push ... FAILED
         let (task, sender_did) = reply_through(egress::policy()).await;
         assert_eq!(task.status.state, TaskState::Completed);
         trace.assert_has(&[
-            &format!("shadi.a2a.receive peer.did={sender_did}"),
-            "shadi.a2a.receive: admitted A2A message with proven agent DID",
-            "shadi.a2a.receive: egress policy allowed a message",
-            "shadi.a2a.receive a2a.outcome=completed",
+            &format!("agentbridge.a2a.receive peer.did={sender_did}"),
+            "agentbridge.a2a.receive: admitted A2A message with proven agent DID",
+            "agentbridge.a2a.receive: egress policy allowed a message",
+            "agentbridge.a2a.receive a2a.outcome=completed",
         ]);
     }
 
@@ -4359,8 +4359,8 @@ test push ... FAILED
         let _installed = trace.install();
         let _ = reply_through(egress_policy(false)).await;
         trace.assert_has(&[
-            "shadi.a2a.receive: egress policy refused a message",
-            "shadi.a2a.receive a2a.outcome=withheld",
+            "agentbridge.a2a.receive: egress policy refused a message",
+            "agentbridge.a2a.receive a2a.outcome=withheld",
         ]);
     }
 
@@ -4374,8 +4374,8 @@ test push ... FAILED
         let unsigned = sample_request("plain task");
         let _ = handler.send_message(&params, unsigned).await;
         trace.assert_has(&[
-            "shadi.a2a.receive: parked a task until the sender proves its DID",
-            "shadi.a2a.receive a2a.outcome=auth_required",
+            "agentbridge.a2a.receive: parked a task until the sender proves its DID",
+            "agentbridge.a2a.receive a2a.outcome=auth_required",
         ]);
 
         let honest = polis_identity::AgentIdentity::generate().unwrap();
@@ -4385,7 +4385,7 @@ test push ... FAILED
         let signature = envelope.lines().nth(2).unwrap();
         let forged = format!("SHADI-DID-PROOF/1\n{}\n{signature}\ntask", impostor.did());
         let _ = handler.send_message(&params, sample_request(forged)).await;
-        trace.assert_has(&["shadi.a2a.receive: refused a task that failed admission"]);
+        trace.assert_has(&["agentbridge.a2a.receive: refused a task that failed admission"]);
 
         let sender = polis_identity::AgentIdentity::generate().unwrap();
         let misaddressed =
@@ -4398,8 +4398,8 @@ test push ... FAILED
             )
             .await;
         trace.assert_has(&[
-            "shadi.a2a.receive: refused a sealed message that failed its freshness, audience, or replay check",
-            "shadi.a2a.receive a2a.outcome=rejected",
+            "agentbridge.a2a.receive: refused a sealed message that failed its freshness, audience, or replay check",
+            "agentbridge.a2a.receive a2a.outcome=rejected",
         ]);
     }
 
@@ -4442,7 +4442,7 @@ test push ... FAILED
                 .unwrap()
                 .iter()
                 .rev()
-                .find_map(|l| l.strip_prefix("shadi.a2a.receive evaluation_id="))
+                .find_map(|l| l.strip_prefix("agentbridge.a2a.receive evaluation_id="))
                 .expect("the receive span records an evaluation id")
                 .to_string();
             assert!(reason.ends_with(&format!(" ({id})")), "{reason}");
@@ -4486,7 +4486,7 @@ test push ... FAILED
         let spans = exporter.get_finished_spans().expect("finished spans");
         let receive = spans
             .iter()
-            .find(|span| span.name == "shadi.a2a.receive")
+            .find(|span| span.name == "agentbridge.a2a.receive")
             .expect("the receive span was exported");
         assert_eq!(receive.span_context.trace_id(), sender.trace_id());
         assert_eq!(receive.parent_span_id, sender.span_id());
@@ -4531,7 +4531,7 @@ test push ... FAILED
         let spans = exporter.get_finished_spans().expect("finished spans");
         let receive = spans
             .iter()
-            .find(|span| span.name == "shadi.a2a.receive")
+            .find(|span| span.name == "agentbridge.a2a.receive")
             .expect("the receive span was exported");
         let envs = adapter.trace_envs.lock().unwrap().clone();
         let [env] = envs.as_slice() else {
@@ -5919,7 +5919,7 @@ test push ... FAILED
         std::env::remove_var("A2A_TLS_CERT");
         std::env::remove_var("A2A_TLS_KEY");
         let tmp = std::env::temp_dir().join(format!(
-            "shadi-a2a-tls-test-{}-{}",
+            "agentbridge-a2a-tls-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -5954,7 +5954,7 @@ test push ... FAILED
         let prev_cert = std::env::var_os("A2A_TLS_CERT");
         let prev_key = std::env::var_os("A2A_TLS_KEY");
         let tmp = std::env::temp_dir().join(format!(
-            "shadi-a2a-tls-empty-{}-{}",
+            "agentbridge-a2a-tls-empty-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -6087,7 +6087,7 @@ test push ... FAILED
         let dir = tempfile::tempdir().unwrap();
         let tls = generate_slim_mtls(dir.path());
 
-        let seed = "shadi-570-test-seed";
+        let seed = "agentbridge-570-test-seed";
         let did = |id: &str| {
             polis_identity::AgentIdentity::derive(seed.as_bytes(), id)
                 .unwrap()
@@ -6174,7 +6174,7 @@ test push ... FAILED
         if !in_child_process("an_open_listener_admits_a_caller_it_has_never_seen", CHILD) {
             return;
         }
-        let reply = with_open_listener("shadi-open-admission-test-seed", |mesh| {
+        let reply = with_open_listener("agentbridge-open-admission-test-seed", |mesh| {
             let stranger = mesh.agent("stranger");
             mesh.send_bound("stranger", &stranger, b"ping open")
         });
@@ -6200,7 +6200,7 @@ test push ... FAILED
         ) {
             return;
         }
-        let relayed = with_open_listener("shadi-open-relay-test-seed", |mesh| {
+        let relayed = with_open_listener("agentbridge-open-relay-test-seed", |mesh| {
             let stranger = mesh.agent("stranger");
             mesh.send_bound("relay", &stranger, b"ping relayed")
         });
@@ -6387,7 +6387,7 @@ test push ... FAILED
     /// A fresh directory's mTLS certificates, from `tools/generate_slim_mtls_certs.sh`.
     #[cfg(not(windows))]
     fn generate_slim_mtls(dir: &Path) -> PathBuf {
-        let tls = dir.join("shadi-slim-mtls");
+        let tls = dir.join("agentbridge-slim-mtls");
         let script =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/generate_slim_mtls_certs.sh");
         let generated = std::process::Command::new("bash")

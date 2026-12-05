@@ -50,7 +50,7 @@ pub const WITHHELD_FROM_HARNESS: &[&str] = &[
 /// Remove [`WITHHELD_FROM_HARNESS`] from `cmd`'s environment, whether inherited
 /// or set on `cmd`. Call it last, after the adapter's own `env` calls, so no
 /// profile setting can put them back.
-pub fn withhold_shadi_secrets(cmd: &mut Command) -> &mut Command {
+pub fn withhold_secrets(cmd: &mut Command) -> &mut Command {
     for name in WITHHELD_FROM_HARNESS {
         cmd.env_remove(name);
     }
@@ -176,7 +176,7 @@ mod tests {
             .env("HARNESS_OK", "kept")
             .arg("-c")
             .arg("echo ${SLIM_HUMAN_SEED-unset} ${A2A_TLS_KEY-unset} ${SHADI_AGENT_KEY-unset} ${HARNESS_OK-unset}");
-        withhold_shadi_secrets(&mut cmd);
+        withhold_secrets(&mut cmd);
 
         let out = cmd.output().unwrap();
         assert_eq!(

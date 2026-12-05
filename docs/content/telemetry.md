@@ -71,10 +71,9 @@ documents a `trace` command for reading such a file.
   tracing is a no-op.
 - agentbridge exports spans at `info` and above, whatever `RUST_LOG` says; its console
   output keeps `RUST_LOG`, `warn` by default.
-- Service naming is standardised under the `service.namespace=shadi` resource
-  attribute, so spans from the three repositories still correlate. The prefix
-  predates the split; renaming is
-  [agntcy/shadi#481](https://github.com/agntcy/shadi/issues/481).
+- The `service.namespace` resource attribute is `shadi`. polis's telemetry crate
+  sets it, so spans from the three repositories still correlate; renaming it is
+  polis's to do.
 
 ## Next steps
 

@@ -62,7 +62,7 @@ fn bridge_bin() -> &'static str {
 
 #[cfg(not(windows))]
 fn generate_test_tls_dir(base_dir: &Path) -> PathBuf {
-    let tls_dir = base_dir.join("shadi-slim-mtls");
+    let tls_dir = base_dir.join("agentbridge-slim-mtls");
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("tools")

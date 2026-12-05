@@ -64,7 +64,6 @@
         "cargo"
       ],
       "matchPackageNames": [
-        "/^agntcy-shadi/",
         "/^agntcy-agentbridge/"
       ],
       "enabled": false

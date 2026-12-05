@@ -1799,7 +1799,7 @@ mod tests {
     fn wait_until_executable(path: &std::path::Path) {
         for _ in 0..200 {
             let Err(err) = std::process::Command::new(path)
-                .arg("--shadi-exec-probe")
+                .arg("--agentbridge-exec-probe")
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .status()
@@ -1827,7 +1827,7 @@ mod tests {
         // ENOENT, not ETXTBSY: there is nothing to wait for, so this must
         // return rather than spin for a second.
         let started = std::time::Instant::now();
-        wait_until_executable(std::path::Path::new("/nonexistent-shadi-exec-probe"));
+        wait_until_executable(std::path::Path::new("/nonexistent-agentbridge-exec-probe"));
         assert!(
             started.elapsed() < std::time::Duration::from_millis(500),
             "should not retry a spawn failure it cannot fix"
@@ -2086,7 +2086,7 @@ esac
     #[test]
     fn search_cids_returns_dirctl_not_found_when_missing() {
         let _guard = env_lock().lock().expect("lock");
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let result = search_cids(
             &["--skill", "x"],
             &DirLookupOptions {

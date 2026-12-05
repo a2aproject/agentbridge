@@ -25,8 +25,8 @@ mkdir -p "$AGENTBRIDGE_TMP_DIR/agentbridge-local"
 export SLIM_ENDPOINT="${SLIM_ENDPOINT:-127.0.0.1:47560}"
 
 # One transport cert is fine for the demo — identity is the DID, not the TLS CN.
-export SLIM_TLS_CERT="$AGENTBRIDGE_TMP_DIR/shadi-slim-mtls/client-avatar.crt"
-export SLIM_TLS_KEY="$AGENTBRIDGE_TMP_DIR/shadi-slim-mtls/client-avatar.key"
+export SLIM_TLS_CERT="$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/client-avatar.crt"
+export SLIM_TLS_KEY="$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/client-avatar.key"
 
 # Allow-list = the DID of every member (moderator avatar + coding-agent CLIs).
 export SLIM_MEMBER_DIDS="\

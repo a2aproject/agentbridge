@@ -72,7 +72,7 @@ elif remote_slim; then
     exit 1
   fi
 else
-  bash tools/generate_slim_mtls_certs.sh "$AGENTBRIDGE_TMP_DIR/shadi-slim-mtls" >/dev/null 2>&1 \
+  bash tools/generate_slim_mtls_certs.sh "$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls" >/dev/null 2>&1 \
     || { echo "mTLS generation failed"; exit 1; }
 fi
 
