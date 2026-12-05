@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod client_access;
 pub mod config;
+pub mod env;
 mod native;
 mod stdio_bridge;
 

@@ -13,7 +13,7 @@ pub mod request_invite;
 pub mod slim;
 
 /// Tests that set process-wide environment variables (`A2A_TLS_KEY`,
-/// `SHADI_TMP_DIR`, `AGENTBRIDGE_DIRCTL_BINARY`, ...) hold this across the change
+/// `AGENTBRIDGE_TMP_DIR`, `AGENTBRIDGE_DIRCTL_BINARY`, ...) hold this across the change
 /// and the code that reads it, whichever module they are in.
 #[cfg(test)]
 pub(crate) fn test_env_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -21,10 +21,10 @@ pub(crate) fn test_env_lock() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Holds `test_env_lock` with `SHADI_SLIM_ADMISSION` and `SLIM_MEMBER_DIDS` set
+/// Holds `test_env_lock` with `AGENTBRIDGE_SLIM_ADMISSION` and `SLIM_MEMBER_DIDS` set
 /// to the given values (`None`: unset) and restores both on drop.
 /// [`Self::closed`] is closed admission (the allow-list), [`Self::open`] is
-/// open admission (`SHADI_SLIM_ADMISSION=open`, no allow-list).
+/// open admission (`AGENTBRIDGE_SLIM_ADMISSION=open`, no allow-list).
 #[cfg(test)]
 pub(crate) struct AdmissionEnv {
     prev: [(&'static str, Option<std::ffi::OsString>); 2],
@@ -37,13 +37,13 @@ impl AdmissionEnv {
         let lock = test_env_lock();
         let prev = [
             (
-                "SHADI_SLIM_ADMISSION",
-                std::env::var_os("SHADI_SLIM_ADMISSION"),
+                "AGENTBRIDGE_SLIM_ADMISSION",
+                std::env::var_os("AGENTBRIDGE_SLIM_ADMISSION"),
             ),
             ("SLIM_MEMBER_DIDS", std::env::var_os("SLIM_MEMBER_DIDS")),
         ];
         for (key, value) in [
-            ("SHADI_SLIM_ADMISSION", admission),
+            ("AGENTBRIDGE_SLIM_ADMISSION", admission),
             ("SLIM_MEMBER_DIDS", members),
         ] {
             match value {
@@ -59,7 +59,7 @@ impl AdmissionEnv {
         Self::set(None, Some(members))
     }
 
-    /// Open admission: `SHADI_SLIM_ADMISSION=open`, `SLIM_MEMBER_DIDS` unset.
+    /// Open admission: `AGENTBRIDGE_SLIM_ADMISSION=open`, `SLIM_MEMBER_DIDS` unset.
     pub(crate) fn open() -> Self {
         Self::set(Some("open"), None)
     }

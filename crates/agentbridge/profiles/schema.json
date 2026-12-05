@@ -67,7 +67,7 @@
     "isolation": {
       "type": "object",
       "additionalProperties": false,
-      "description": "How to start the harness without the host user's configuration, when it runs a DIR record (`register --record`). `{config_root}` is a per-run directory under $SHADI_TMP_DIR, rebuilt on every start.",
+      "description": "How to start the harness without the host user's configuration, when it runs a DIR record (`register --record`). `{config_root}` is a per-run directory under $AGENTBRIDGE_TMP_DIR, rebuilt on every start.",
       "properties": {
         "env": {
           "type": "object",
@@ -82,7 +82,7 @@
         "max_root_len": {
           "type": "integer",
           "minimum": 1,
-          "description": "Longest config root path (in bytes) the harness works with; a longer one is refused with a hint to shorten $SHADI_TMP_DIR."
+          "description": "Longest config root path (in bytes) the harness works with; a longer one is refused with a hint to shorten $AGENTBRIDGE_TMP_DIR."
         }
       }
     },

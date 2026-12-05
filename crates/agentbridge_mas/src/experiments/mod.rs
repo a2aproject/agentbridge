@@ -365,12 +365,10 @@ impl LiveA2ATaskAdapter {
             .clone()
             .unwrap_or_else(|| canonical_slim_name(&self.config.peer_agent_id));
 
-        let max_retries = std::env::var("SHADI_LIVE_A2A_RETRY_ATTEMPTS")
-            .ok()
+        let max_retries = agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::LIVE_A2A_RETRY_ATTEMPTS)
             .and_then(|raw| raw.parse::<usize>().ok())
             .unwrap_or(3);
-        let retry_backoff_ms = std::env::var("SHADI_LIVE_A2A_RETRY_BACKOFF_MS")
-            .ok()
+        let retry_backoff_ms = agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::LIVE_A2A_RETRY_BACKOFF_MS)
             .and_then(|raw| raw.parse::<u64>().ok())
             .filter(|value| *value > 0)
             .unwrap_or(1000);
@@ -474,7 +472,7 @@ fn seal_and_sign_from_env(agent_id: &str, aud: Option<&str>, body: &[u8]) -> Res
 }
 
 fn escalate_auth_required(config: &AuthRequiredConfig) -> Result<String, String> {
-    if let Ok(note) = std::env::var("SHADI_AUTH_REQUIRED_ESCALATE") {
+    if let Some(note) = agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::AUTH_REQUIRED_ESCALATE) {
         if !note.trim().is_empty() {
             return Ok(note);
         }
@@ -649,7 +647,7 @@ fn canonical_slim_name(agent_id: &str) -> String {
 /// Fail early, before any SLIM connection, when `flow` would dial a peer under
 /// open admission with no DID to pin.
 ///
-/// The mode is the explicit `SHADI_SLIM_ADMISSION` switch
+/// The mode is the explicit `AGENTBRIDGE_SLIM_ADMISSION` switch
 /// ([`agentbridge_transport_slim::auth::slim_admission_from_env`]); a bad value, or `open` together
 /// with `SLIM_MEMBER_DIDS`, is an error here too. Under closed admission
 /// `SLIM_MEMBER_DIDS` is the allow-list and decides, so this is `Ok` whatever
@@ -668,7 +666,7 @@ pub fn require_peer_did_when_open(peer_did: Option<&str>, flow: &str) -> Result<
 
 /// DID auth for a send's SLIM app, by the explicit admission mode
 /// ([`agentbridge_transport_slim::auth::slim_admission_from_env`]).
-/// - Closed (`SHADI_SLIM_ADMISSION` unset or blank): the `SLIM_MEMBER_DIDS`
+/// - Closed (`AGENTBRIDGE_SLIM_ADMISSION` unset or blank): the `SLIM_MEMBER_DIDS`
 ///   allow-list (required), whatever `peer_did` is. `peer_did` is unverified (a
 ///   Directory record can name any DID), so it must never widen or replace the
 ///   preregistered allow-list.
@@ -677,7 +675,7 @@ pub fn require_peer_did_when_open(peer_did: Option<&str>, flow: &str) -> Result<
 ///   Callers that know up front they have no peer DID run that check before
 ///   connecting; this is the backstop.
 ///
-/// A bad `SHADI_SLIM_ADMISSION`, or `open` together with `SLIM_MEMBER_DIDS`, is an
+/// A bad `AGENTBRIDGE_SLIM_ADMISSION`, or `open` together with `SLIM_MEMBER_DIDS`, is an
 /// error. An empty `peer_did` is an error in both modes (a caller bug, not "no pin").
 fn slim_app_auth(
     agent_id: &str,
@@ -1183,7 +1181,7 @@ mod transport_tests {
 
     static SLIM_ENV: Mutex<()> = Mutex::new(());
 
-    /// Sets `SHADI_SLIM_ADMISSION` / `SLIM_MEMBER_DIDS` (`None`: removed) and
+    /// Sets `AGENTBRIDGE_SLIM_ADMISSION` / `SLIM_MEMBER_DIDS` (`None`: removed) and
     /// restores both on drop. Hold `SLIM_ENV` for the whole test.
     struct AdmissionEnv {
         prev: [(&'static str, Option<std::ffi::OsString>); 2],
@@ -1193,13 +1191,13 @@ mod transport_tests {
         fn set(admission: Option<&str>, members: Option<&str>) -> Self {
             let prev = [
                 (
-                    "SHADI_SLIM_ADMISSION",
-                    std::env::var_os("SHADI_SLIM_ADMISSION"),
+                    "AGENTBRIDGE_SLIM_ADMISSION",
+                    std::env::var_os("AGENTBRIDGE_SLIM_ADMISSION"),
                 ),
                 ("SLIM_MEMBER_DIDS", std::env::var_os("SLIM_MEMBER_DIDS")),
             ];
             for (key, value) in [
-                ("SHADI_SLIM_ADMISSION", admission),
+                ("AGENTBRIDGE_SLIM_ADMISSION", admission),
                 ("SLIM_MEMBER_DIDS", members),
             ] {
                 match value {
@@ -1273,7 +1271,7 @@ mod transport_tests {
         for bad in ["open-mode", "closed", "true", "1"] {
             let _env = AdmissionEnv::set(Some(bad), None);
             let err = require_peer_did_when_open(Some(&peer), "coordinate").expect_err(bad);
-            assert!(err.contains("SHADI_SLIM_ADMISSION"), "{err}");
+            assert!(err.contains("AGENTBRIDGE_SLIM_ADMISSION"), "{err}");
         }
         let _env = AdmissionEnv::set(Some("open"), Some(&peer));
         let err = require_peer_did_when_open(Some(&peer), "coordinate").expect_err("D3");
@@ -1386,7 +1384,7 @@ mod transport_tests {
             let _env = AdmissionEnv::set(Some(bad), Some(&listed));
             for peer_did in [Some(peer.as_str()), None] {
                 let err = slim_app_auth("avatar", peer_did).err().expect(bad);
-                assert!(err.contains("SHADI_SLIM_ADMISSION must be"), "{err}");
+                assert!(err.contains("AGENTBRIDGE_SLIM_ADMISSION must be"), "{err}");
             }
         }
         clear_did_mode();

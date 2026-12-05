@@ -25,7 +25,7 @@ echo "Log: ${LOG_FILE}"
 cd "${ROOT_DIR}"
 export SHADI_AGENT_ID=copilot
 exec "${SHADICTL}" --net-block --net-allow "${SLIM_ENDPOINT}" \
-  --read "${SHADI_TMP_DIR}" --write "${SHADI_TMP_DIR}" \
+  --read "${AGENTBRIDGE_TMP_DIR}" --write "${AGENTBRIDGE_TMP_DIR}" \
   --read "${HOME}" --read /opt/homebrew -- \
   cargo run -p agntcy-agentbridge-cli -- register \
   --tool copilot \

@@ -65,7 +65,7 @@ below:
 source docs/content/demos/demo-env.sh
 ```
 
-It sets `SHADI_SLIM_AUTH=did`, `SLIM_HUMAN_SEED`, `SLIM_HUMAN_DID`, `SHADI_TMP_DIR`,
+It sets `SHADI_SLIM_AUTH=did`, `SLIM_HUMAN_SEED`, `SLIM_HUMAN_DID`, `AGENTBRIDGE_TMP_DIR`,
 `SLIM_ENDPOINT`, the shared transport cert (`SLIM_TLS_CERT`/`SLIM_TLS_KEY`), and the
 `SLIM_MEMBER_DIDS` allow-list — the DID of every member (moderator + 4 agents).
 Each agent's DID is derived from `SLIM_HUMAN_SEED` + its `SHADI_AGENT_ID`:
@@ -239,7 +239,7 @@ Landlock / AppContainer policies give the same guarantee — install the release
 
 ```bash
 SHADI_AGENT_ID=claude-code shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
-  --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
+  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool claude-code \
   --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT"
 ```
@@ -251,8 +251,8 @@ Starting SLIM A2A listener on 127.0.0.1:47560 as agntcy/shadi/claude-code-a2a ..
 ```
 
 Repeat for `codex`, `copilot`, and `cursor-agent` (same shape, `--tool <name>`).
-`--allow "$SHADI_TMP_DIR/agentbridge-local"` lets the listener write its lease
-there, which `agentbridge list --local` reads; the rest of `$SHADI_TMP_DIR`
+`--allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local"` lets the listener write its lease
+there, which `agentbridge list --local` reads; the rest of `$AGENTBRIDGE_TMP_DIR`
 (the mTLS material) stays read-only.
 
 That policy only lets the listener itself run, and the wrapped CLI inherits it.

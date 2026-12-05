@@ -41,12 +41,12 @@ unicast_transport() {
     *) return 1 ;;
   esac
 }
-if [ -z "${SHADI_TMP_DIR:-}" ]; then
-  SHADI_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-collab-demo.XXXXXX)"
-  export SHADI_TMP_DIR="$(cd "$SHADI_TMP_DIR_RAW" && pwd -P)"
+if [ -z "${AGENTBRIDGE_TMP_DIR:-}" ]; then
+  AGENTBRIDGE_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-collab-demo.XXXXXX)"
+  export AGENTBRIDGE_TMP_DIR="$(cd "$AGENTBRIDGE_TMP_DIR_RAW" && pwd -P)"
 else
-  mkdir -p "$SHADI_TMP_DIR"
-  export SHADI_TMP_DIR="$(cd "$SHADI_TMP_DIR" && pwd -P)"
+  mkdir -p "$AGENTBRIDGE_TMP_DIR"
+  export AGENTBRIDGE_TMP_DIR="$(cd "$AGENTBRIDGE_TMP_DIR" && pwd -P)"
 fi
 export SLIM_ENDPOINT="${SLIM_ENDPOINT:-127.0.0.1:47591}"
 A2A_BASE_PORT="${A2A_BASE_PORT:-50151}"
@@ -72,12 +72,12 @@ elif remote_slim; then
     exit 1
   fi
 else
-  bash tools/generate_slim_mtls_certs.sh "$SHADI_TMP_DIR/shadi-slim-mtls" >/dev/null 2>&1 \
+  bash tools/generate_slim_mtls_certs.sh "$AGENTBRIDGE_TMP_DIR/shadi-slim-mtls" >/dev/null 2>&1 \
     || { echo "mTLS generation failed"; exit 1; }
 fi
 
-LOG="$SHADI_TMP_DIR/logs"; mkdir -p "$LOG"
-WS="$SHADI_TMP_DIR/workspace"; mkdir -p "$WS"
+LOG="$AGENTBRIDGE_TMP_DIR/logs"; mkdir -p "$LOG"
+WS="$AGENTBRIDGE_TMP_DIR/workspace"; mkdir -p "$WS"
 if [ -n "${COLLAB_AGENTS:-}" ]; then
   IFS=',' read -r -a AGENTS <<<"$COLLAB_AGENTS"
 else
@@ -106,7 +106,7 @@ fi
 step "registering ${#AGENTS[@]} agentbridge adapters..."
 REGISTER_PIDS=()
 # Copilot/Codex inherit TMPDIR; pin it to the writable demo tree.
-export TMPDIR="$SHADI_TMP_DIR"
+export TMPDIR="$AGENTBRIDGE_TMP_DIR"
 # HOME stays read-only. These CLI state dirs need write for token refresh
 # and app-server sockets (cursor chats, Codex ~/.codex, Claude keychain).
 CURSOR_HOME="$HOME/.cursor"
@@ -170,7 +170,7 @@ for a in "${AGENTS[@]}"; do
   fi
   register_env=(
     SHADI_AGENT_ID="$a"
-    TMPDIR="$SHADI_TMP_DIR"
+    TMPDIR="$AGENTBRIDGE_TMP_DIR"
     AGENTBRIDGE_A2A_FORWARD=1
     AGENTBRIDGE_A2A_PEERS="$AGENTBRIDGE_A2A_PEERS"
     PYTHONDONTWRITEBYTECODE=1
@@ -180,7 +180,7 @@ for a in "${AGENTS[@]}"; do
   fi
   env "${register_env[@]}" \
     "$BIN" --net-block "${NET_ALLOW_FLAGS[@]}" \
-    --read "$SHADI_TMP_DIR" --write "$SHADI_TMP_DIR" \
+    --read "$AGENTBRIDGE_TMP_DIR" --write "$AGENTBRIDGE_TMP_DIR" \
     --read "$HOME" \
     --write "$CURSOR_HOME" --write "$CODEX_HOME_DIR" --write "$CLAUDE_HOME" \
     --write "$GOOSE_CONFIG" --write "$GOOSE_SHARE" --write "$GOOSE_STATE" \

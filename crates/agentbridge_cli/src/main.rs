@@ -83,7 +83,7 @@ enum Cmd {
         a2a_binding: agentbridge_a2a::A2ABinding,
 
         /// Admission policy file; a caller must present a credential it accepts.
-        #[arg(long, env = "SHADI_ADMISSION_POLICY")]
+        #[arg(long, env = "AGENTBRIDGE_ADMISSION_POLICY")]
         admission_policy: Option<PathBuf>,
 
         /// Print the full text of every A2A request/response instead of a
@@ -538,6 +538,10 @@ fn main() {
     slim_config::tls::provider::initialize_crypto_provider();
 
     let cli = Cli::parse();
+    if let Err(err) = agentbridge_transport_slim::env::audit() {
+        eprintln!("error: {err}");
+        std::process::exit(2);
+    }
 
     let result = match cli.command {
         Cmd::Slim { command } => commands::slim::run(command),
@@ -579,6 +583,10 @@ fn main() {
             record_oidc_issuer,
             record_oidc_subject,
         } => {
+            let admission_policy = admission_policy.or_else(|| {
+                agentbridge_transport_slim::env::var_os(&agentbridge_transport_slim::env::ADMISSION_POLICY)
+                    .map(PathBuf::from)
+            });
             // All three serve or announce a listener, so they need one; a
             // --record without one would be provisioned and removed at once.
             let needs_listener = slim_endpoint.is_none()

@@ -44,22 +44,22 @@ unicast (gRPC, JSON-RPC, or HTTP+JSON).
 > **Security:** `register --slim-endpoint` and `register --a2a-listen` refuse
 > to start unless the kernel confines this process's network. The examples
 > below use `shadictl`; whichever sandbox you use, `--read` the
-> directory holding certificates (`$SHADI_TMP_DIR/shadi-slim-mtls` for SLIM,
-> `$SHADI_TMP_DIR/shadi-a2a-tls` for non-loopback unicast) so the listener can
+> directory holding certificates (`$AGENTBRIDGE_TMP_DIR/shadi-slim-mtls` for SLIM,
+> `$AGENTBRIDGE_TMP_DIR/shadi-a2a-tls` for non-loopback unicast) so the listener can
 > still read its own cert under the sandbox. On macOS, resolve
-> `$SHADI_TMP_DIR` to its real path first (`cd "$SHADI_TMP_DIR" && pwd -P`) —
+> `$AGENTBRIDGE_TMP_DIR` to its real path first (`cd "$AGENTBRIDGE_TMP_DIR" && pwd -P`) —
 > `/tmp` is a symlink to `/private/tmp`, and Seatbelt's sandbox rules don't
 > match a path reached through the symlink if the rule was generated for the
 > canonicalized form. See [Environment variables](#environment-variables).
 >
-> Listeners record themselves in `$SHADI_TMP_DIR/agentbridge-local` for
-> `list --local`; create it first (`mkdir -p "$SHADI_TMP_DIR/agentbridge-local"`)
-> and grant only it (`--allow`), so the rest of `$SHADI_TMP_DIR` stays
+> Listeners record themselves in `$AGENTBRIDGE_TMP_DIR/agentbridge-local` for
+> `list --local`; create it first (`mkdir -p "$AGENTBRIDGE_TMP_DIR/agentbridge-local"`)
+> and grant only it (`--allow`), so the rest of `$AGENTBRIDGE_TMP_DIR` stays
 > read-only.
 
 ```bash
 # Wrap any subprocess that speaks the agentbridge JSON protocol
-shadictl --net-block --net-allow 127.0.0.1:47357 --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
+shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register \
   --tool generic-stdio \
   --command my-tool \
@@ -67,23 +67,23 @@ shadictl --net-block --net-allow 127.0.0.1:47357 --read "$SHADI_TMP_DIR" --allow
   --slim-endpoint 127.0.0.1:47357
 
 # Start a Claude Code adapter
-shadictl --net-block --net-allow 127.0.0.1:47357 --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
+shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool claude-code --slim-endpoint 127.0.0.1:47357
 
 # Start a Copilot adapter
-shadictl --net-block --net-allow 127.0.0.1:47357 --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
+shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool copilot --slim-endpoint 127.0.0.1:47357
 
 # Start a Codex adapter
-shadictl --net-block --net-allow 127.0.0.1:47357 --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
+shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool codex --slim-endpoint 127.0.0.1:47357
 
 # Goose / OpenCode use the operator's existing CLI config. Host
 # GOOSE_PROVIDER / GOOSE_MODEL are passed as goose run --provider / --model.
 # Host GOOSE_*, OPENAI_*, and *_API_KEY env vars are forwarded to goose.
-shadictl --net-block --net-allow 127.0.0.1:47357 --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
+shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool goose --slim-endpoint 127.0.0.1:47357
-shadictl --net-block --net-allow 127.0.0.1:47357 --read "$SHADI_TMP_DIR" --allow "$SHADI_TMP_DIR/agentbridge-local" -- \
+shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool opencode --slim-endpoint 127.0.0.1:47357
 
 # Publish an OASF record to the Agent Directory after registering
@@ -98,16 +98,16 @@ agentbridge register --tool claude-code \
 # skills in the work directory's .claude/skills or .agents/skills).
 # The isolated harness doesn't see your login: pass a credential it reads
 # (ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN for claude, CODEX_API_KEY for
-# codex). Allow SHADI_TMP_DIR, which holds the run's config and the work dir,
+# codex). Allow AGENTBRIDGE_TMP_DIR, which holds the run's config and the work dir,
 # and claude's install under ~/.local. The harness keeps its temp files under
 # the run's config, so the work dir may also be a repo it can only read
 # (`--read` it and pass it as --command).
-mkdir -p "$SHADI_TMP_DIR/work"
+mkdir -p "$AGENTBRIDGE_TMP_DIR/work"
 shadictl --net-block --net-allow 127.0.0.1:50051 --net-allow localhost:8888 \
   --net-allow schema.oasf.outshift.com:443 --net-allow api.anthropic.com:443 \
   --read ~/.dir --read ~/.config/dirctl --read ~/.local/bin --read ~/.local/share/claude \
-  --allow "$SHADI_TMP_DIR" -- \
-  agentbridge register --tool claude-code-isolated --command "$SHADI_TMP_DIR/work" \
+  --allow "$AGENTBRIDGE_TMP_DIR" -- \
+  agentbridge register --tool claude-code-isolated --command "$AGENTBRIDGE_TMP_DIR/work" \
     --record code-review:1.0.0 --record-server localhost:8888 \
     --a2a-listen 127.0.0.1:50051 --a2a-binding http+json
 ```
@@ -166,10 +166,10 @@ writable). So start the sandbox outside the repo and not above it, and pass the
 repo as `--command`:
 
 ```bash
-# <repo> is outside $SHADI_TMP_DIR, so neither the start-directory grant nor
-# --allow "$SHADI_TMP_DIR" covers it. `...` is the tool's --net-allow and
+# <repo> is outside $AGENTBRIDGE_TMP_DIR, so neither the start-directory grant nor
+# --allow "$AGENTBRIDGE_TMP_DIR" covers it. `...` is the tool's --net-allow and
 # --read paths and --record, as in the claude-code-isolated example above.
-cd "$SHADI_TMP_DIR" && shadictl --net-block --read <repo> --allow "$SHADI_TMP_DIR" ... -- \
+cd "$AGENTBRIDGE_TMP_DIR" && shadictl --net-block --read <repo> --allow "$AGENTBRIDGE_TMP_DIR" ... -- \
   agentbridge register --tool copilot-isolated --command <repo> ...
 ```
 
@@ -314,6 +314,12 @@ stdout:  {"ok":true,"data":"fn parse(...) { ... }"}
 
 ## Environment variables
 
+The `AGENTBRIDGE_*` variables below used to be `SHADI_*` (`AGENTBRIDGE_TMP_DIR`
+was `SHADI_TMP_DIR`, and so on). The old names are still read, with a warning,
+for one more release. If both are set to different values, agentbridge refuses
+to start. `SHADI_AGENT_ID`, `SHADI_SLIM_AUTH` and the other identity variables
+belong to polis and keep their names for now.
+
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `SLIM_ENDPOINT` | `127.0.0.1:47357` | SLIM node address |
@@ -322,11 +328,11 @@ stdout:  {"ok":true,"data":"fn parse(...) { ... }"}
 | `SLIM_HUMAN_SEED` | — | Human root secret DID keys are derived from |
 | `SHADI_AGENT_KEY` | — | One agent's Ed25519 signing key (base64, 32 bytes), used instead of deriving it from `SLIM_HUMAN_SEED`. Set only one of the two. Usually injected from the secret store: `shadictl --inject-keychain agent_keys/<name>/private=SHADI_AGENT_KEY` |
 | `SLIM_MEMBER_DIDS` | — | Comma-separated `did:key` allow-list |
-| `SHADI_AUTH_REQUIRED_POLICY` | `reprove` | `reprove` / `ask` / `deny` when a remote task parks |
+| `AGENTBRIDGE_AUTH_REQUIRED_POLICY` | `reprove` | `reprove` / `ask` / `deny` when a remote task parks |
 | `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | — | SLIM mTLS client certificate paths (not used for gRPC) |
 | `SLIM_TLS_CA` | — | CA certificate for SLIM server verification |
 | `SLIM_AUTH_TOKEN_FILE` | — | Bearer token file sent on the SLIM connection (e.g. from `slimctl login`). Without `SLIM_TLS_CA`, the node is checked against the system roots |
-| `A2A_TLS_CERT` / `A2A_TLS_KEY` | `$SHADI_TMP_DIR/shadi-a2a-tls/server.{crt,key}` | TLS 1.3 for non-loopback `--a2a-listen`. Do not reuse `SLIM_TLS_*`. Verify with `openssl x509 -text -noout`. |
+| `A2A_TLS_CERT` / `A2A_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/shadi-a2a-tls/server.{crt,key}` | TLS 1.3 for non-loopback `--a2a-listen`. Do not reuse `SLIM_TLS_*`. Verify with `openssl x509 -text -noout`. |
 
 > ⚠️ **Security:** `register`, `delegate`, and `coordinate` (for `slim:` agent
 > specs) authenticate to the SLIM mesh via DID/keys only — set

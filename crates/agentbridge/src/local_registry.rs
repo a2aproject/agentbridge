@@ -5,7 +5,7 @@
 //!
 //! `list --local` cannot ask a dataplane SLIM client for "who is listening"
 //! (that needs the controller channel). Instead each `register --slim-endpoint`
-//! or `--a2a-listen` writes a lease under `$SHADI_TMP_DIR/agentbridge-local`
+//! or `--a2a-listen` writes a lease under `$AGENTBRIDGE_TMP_DIR/agentbridge-local`
 //! (or the process temp dir). `list --local` reads those files and drops any
 //! whose pid is gone, so a killed listener does not stay listed.
 //!
@@ -113,11 +113,11 @@ pub fn is_ambiguous(err: &str) -> bool {
 }
 
 impl LocalAdapterRegistry {
-    /// `$SHADI_TMP_DIR/agentbridge-local`, else `<temp>/agentbridge-local`.
-    /// Prefer `SHADI_TMP_DIR` so a sandboxed `register` can write the lease
+    /// `$AGENTBRIDGE_TMP_DIR/agentbridge-local`, else `<temp>/agentbridge-local`.
+    /// Prefer `AGENTBRIDGE_TMP_DIR` so a sandboxed `register` can write the lease
     /// under the same `--write` root as its mTLS material.
     pub fn from_env() -> Self {
-        let root = std::env::var_os("SHADI_TMP_DIR")
+        let root = agentbridge_transport_slim::env::var_os(&agentbridge_transport_slim::env::TMP_DIR)
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         Self::with_dir(root.join(REGISTRY_DIRNAME))
@@ -435,16 +435,33 @@ mod tests {
     }
 
     #[test]
-    fn from_env_uses_shadi_tmp_dir() {
+    fn from_env_uses_agentbridge_tmp_dir() {
         let _guard = env_lock().lock().expect("env lock");
         let tmp = tempfile::tempdir().unwrap();
-        let prev = std::env::var_os("SHADI_TMP_DIR");
-        std::env::set_var("SHADI_TMP_DIR", tmp.path());
+        let prev = std::env::var_os("AGENTBRIDGE_TMP_DIR");
+        std::env::set_var("AGENTBRIDGE_TMP_DIR", tmp.path());
         let registry = LocalAdapterRegistry::from_env();
         if let Some(value) = prev {
-            std::env::set_var("SHADI_TMP_DIR", value);
+            std::env::set_var("AGENTBRIDGE_TMP_DIR", value);
         } else {
-            std::env::remove_var("SHADI_TMP_DIR");
+            std::env::remove_var("AGENTBRIDGE_TMP_DIR");
+        }
+        assert_eq!(registry.dir(), tmp.path().join("agentbridge-local"));
+    }
+
+    #[test]
+    fn from_env_still_reads_the_legacy_tmp_dir() {
+        let _guard = env_lock().lock().expect("env lock");
+        let tmp = tempfile::tempdir().unwrap();
+        let prev = (std::env::var_os("AGENTBRIDGE_TMP_DIR"), std::env::var_os("SHADI_TMP_DIR"));
+        std::env::remove_var("AGENTBRIDGE_TMP_DIR");
+        std::env::set_var("SHADI_TMP_DIR", tmp.path());
+        let registry = LocalAdapterRegistry::from_env();
+        for (name, value) in [("AGENTBRIDGE_TMP_DIR", prev.0), ("SHADI_TMP_DIR", prev.1)] {
+            match value {
+                Some(v) => std::env::set_var(name, v),
+                None => std::env::remove_var(name),
+            }
         }
         assert_eq!(registry.dir(), tmp.path().join("agentbridge-local"));
     }

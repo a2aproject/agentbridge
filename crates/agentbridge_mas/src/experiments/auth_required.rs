@@ -79,16 +79,14 @@ impl Default for AuthRequiredConfig {
 
 impl AuthRequiredConfig {
     pub fn from_env() -> Self {
-        let policy = std::env::var("SHADI_AUTH_REQUIRED_POLICY")
+        let policy = agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::AUTH_REQUIRED_POLICY)
             .map(|raw| AuthRequiredPolicy::parse(&raw))
             .unwrap_or(AuthRequiredPolicy::ReProve);
-        let max_attempts = std::env::var("SHADI_AUTH_REQUIRED_MAX_ATTEMPTS")
-            .ok()
+        let max_attempts = agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::AUTH_REQUIRED_MAX_ATTEMPTS)
             .and_then(|raw| raw.parse().ok())
             .filter(|n| *n > 0)
             .unwrap_or(DEFAULT_MAX_ATTEMPTS);
-        let timeout = std::env::var("SHADI_AUTH_REQUIRED_TIMEOUT_MS")
-            .ok()
+        let timeout = agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::AUTH_REQUIRED_TIMEOUT_MS)
             .and_then(|raw| raw.parse().ok())
             .filter(|n: &u64| *n > 0)
             .map(Duration::from_millis)
@@ -435,33 +433,33 @@ mod tests {
     fn from_env_reads_policy_attempts_and_timeout() {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::remove_var("SHADI_AUTH_REQUIRED_POLICY");
-        std::env::remove_var("SHADI_AUTH_REQUIRED_MAX_ATTEMPTS");
-        std::env::remove_var("SHADI_AUTH_REQUIRED_TIMEOUT_MS");
+        std::env::remove_var("AGENTBRIDGE_AUTH_REQUIRED_POLICY");
+        std::env::remove_var("AGENTBRIDGE_AUTH_REQUIRED_MAX_ATTEMPTS");
+        std::env::remove_var("AGENTBRIDGE_AUTH_REQUIRED_TIMEOUT_MS");
         let defaults = AuthRequiredConfig::from_env();
         assert_eq!(defaults.policy, AuthRequiredPolicy::ReProve);
         assert_eq!(defaults.max_attempts, DEFAULT_MAX_ATTEMPTS);
         assert_eq!(defaults.timeout, DEFAULT_TIMEOUT);
 
-        std::env::set_var("SHADI_AUTH_REQUIRED_POLICY", "ask");
-        std::env::set_var("SHADI_AUTH_REQUIRED_MAX_ATTEMPTS", "5");
-        std::env::set_var("SHADI_AUTH_REQUIRED_TIMEOUT_MS", "250");
+        std::env::set_var("AGENTBRIDGE_AUTH_REQUIRED_POLICY", "ask");
+        std::env::set_var("AGENTBRIDGE_AUTH_REQUIRED_MAX_ATTEMPTS", "5");
+        std::env::set_var("AGENTBRIDGE_AUTH_REQUIRED_TIMEOUT_MS", "250");
         let parsed = AuthRequiredConfig::from_env();
         assert_eq!(parsed.policy, AuthRequiredPolicy::Ask);
         assert_eq!(parsed.max_attempts, 5);
         assert_eq!(parsed.timeout, Duration::from_millis(250));
 
-        std::env::set_var("SHADI_AUTH_REQUIRED_POLICY", "deny");
-        std::env::set_var("SHADI_AUTH_REQUIRED_MAX_ATTEMPTS", "0");
-        std::env::set_var("SHADI_AUTH_REQUIRED_TIMEOUT_MS", "0");
+        std::env::set_var("AGENTBRIDGE_AUTH_REQUIRED_POLICY", "deny");
+        std::env::set_var("AGENTBRIDGE_AUTH_REQUIRED_MAX_ATTEMPTS", "0");
+        std::env::set_var("AGENTBRIDGE_AUTH_REQUIRED_TIMEOUT_MS", "0");
         let fallback = AuthRequiredConfig::from_env();
         assert_eq!(fallback.policy, AuthRequiredPolicy::Deny);
         assert_eq!(fallback.max_attempts, DEFAULT_MAX_ATTEMPTS);
         assert_eq!(fallback.timeout, DEFAULT_TIMEOUT);
 
-        std::env::remove_var("SHADI_AUTH_REQUIRED_POLICY");
-        std::env::remove_var("SHADI_AUTH_REQUIRED_MAX_ATTEMPTS");
-        std::env::remove_var("SHADI_AUTH_REQUIRED_TIMEOUT_MS");
+        std::env::remove_var("AGENTBRIDGE_AUTH_REQUIRED_POLICY");
+        std::env::remove_var("AGENTBRIDGE_AUTH_REQUIRED_MAX_ATTEMPTS");
+        std::env::remove_var("AGENTBRIDGE_AUTH_REQUIRED_TIMEOUT_MS");
     }
 
     #[test]

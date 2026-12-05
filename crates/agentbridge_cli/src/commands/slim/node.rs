@@ -425,11 +425,6 @@ pub(crate) fn resolve_group_trust(
         gh_token: args.gh_token.clone(),
         limit: args.limit,
     };
-    // Remember what this group was resolved against, so later lookups in the
-    // same process default to it rather than the production gateway.
-    std::env::set_var("SHADI_DIR_SERVER", &args.dir_server);
-    std::env::set_var("SHADI_DIR_RUNTIME", &args.runtime);
-
     let candidates =
         agentbridge::member_source::resolve_members_at(&args.members, &dir, &args.runtime)
             .map_err(|err| format!("resolving --members: {err}"))?;
@@ -586,8 +581,8 @@ pub(crate) fn resolve_default_shared_secret() -> Result<String, String> {
         }
     }
 
-    let key_name = std::env::var("SHADI_SLIM_SHARED_SECRET_KEY")
-        .unwrap_or_else(|_| DEFAULT_SHARED_SECRET_KEY.to_string());
+    let key_name = agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::SLIM_SHARED_SECRET_KEY)
+        .unwrap_or_else(|| DEFAULT_SHARED_SECRET_KEY.to_string());
     let store = super::open_default_store();
     let secret = store.get(&key_name).map_err(|err| {
         super::lookup_failure(
@@ -662,7 +657,7 @@ fn resolve_endpoint() -> String {
 }
 
 fn resolve_local_name() -> Result<String, String> {
-    let custom = std::env::var("SHADI_SLIM_LOCAL_NAME").ok();
+    let custom = agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::SLIM_LOCAL_NAME);
     let agent_id = std::env::var("SHADI_AGENT_ID").ok();
     resolve_local_name_value(custom.as_deref(), agent_id.as_deref())
 }
@@ -673,7 +668,7 @@ fn resolve_local_name_value(
 ) -> Result<String, String> {
     if let Some(custom_local_name) = custom_local_name {
         if custom_local_name.trim().is_empty() {
-            return Err("SHADI_SLIM_LOCAL_NAME cannot be empty".to_string());
+            return Err("AGENTBRIDGE_SLIM_LOCAL_NAME cannot be empty".to_string());
         }
         return Ok(custom_local_name.to_string());
     }
@@ -795,8 +790,6 @@ mod tests {
         let _guard = lock_env();
         let existing = "did:key:zAlready";
         let _dids = ScopedEnvVar::set("SLIM_MEMBER_DIDS", existing);
-        let _server = ScopedEnvVar::unset("SHADI_DIR_SERVER");
-        let _runtime = ScopedEnvVar::unset("SHADI_DIR_RUNTIME");
 
         // `explicit:` resolves without touching the Directory or the network.
         let args = group_args(&["explicit:peer=did:key:zPeer@127.0.0.1:47357"]);
@@ -808,7 +801,6 @@ mod tests {
         let trust = std::env::var("SLIM_MEMBER_DIDS").unwrap();
         assert!(trust.contains(existing), "must not narrow the operator's set: {trust}");
         assert!(trust.contains("did:key:zPeer"), "resolved DID must join the set: {trust}");
-        assert_eq!(std::env::var("SHADI_DIR_SERVER").unwrap(), "dir.invalid:443");
     }
 
     #[test]
@@ -932,7 +924,7 @@ mod tests {
     #[test]
     fn whoami_reports_moderator_did_and_human() {
         let _guard = lock_env();
-        let _custom = ScopedEnvVar::unset("SHADI_SLIM_LOCAL_NAME");
+        let _custom = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _agent = ScopedEnvVar::set("SHADI_AGENT_ID", "avatar");
         let _auth = ScopedEnvVar::set("SHADI_SLIM_AUTH", "did");
         let _seed = ScopedEnvVar::set("SLIM_HUMAN_SEED", "human-root");
@@ -950,7 +942,7 @@ mod tests {
     #[test]
     fn whoami_shared_secret_has_no_did_lines() {
         let _guard = lock_env();
-        let _custom = ScopedEnvVar::unset("SHADI_SLIM_LOCAL_NAME");
+        let _custom = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _agent = ScopedEnvVar::set("SHADI_AGENT_ID", "avatar");
         let _auth = ScopedEnvVar::unset("SHADI_SLIM_AUTH");
 
@@ -1053,7 +1045,7 @@ mod tests {
     #[test]
     fn given_status_when_state_has_values_then_it_reports_them() {
         let _guard = lock_env();
-        let _local_name = ScopedEnvVar::set("SHADI_SLIM_LOCAL_NAME", "agntcy/shadi/custom");
+        let _local_name = ScopedEnvVar::set("AGENTBRIDGE_SLIM_LOCAL_NAME", "agntcy/shadi/custom");
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", "10.0.0.9:8855");
 
         let mut state = SlimShellState::new();
@@ -1215,7 +1207,7 @@ mod tests {
         crate::commands::slim::test_store_put(&key_name, b"stored-shared-secret");
 
         let _secret = ScopedEnvVar::unset("SLIM_SHARED_SECRET");
-        let _key_name = ScopedEnvVar::set("SHADI_SLIM_SHARED_SECRET_KEY", &key_name);
+        let _key_name = ScopedEnvVar::set("AGENTBRIDGE_SLIM_SHARED_SECRET_KEY", &key_name);
 
         assert_eq!(
             resolve_default_shared_secret().expect("shared secret from store"),
@@ -1230,7 +1222,7 @@ mod tests {
         crate::commands::slim::test_store_put(&key_name, &[0xff, 0xfe]);
 
         let _secret = ScopedEnvVar::unset("SLIM_SHARED_SECRET");
-        let _key_name = ScopedEnvVar::set("SHADI_SLIM_SHARED_SECRET_KEY", &key_name);
+        let _key_name = ScopedEnvVar::set("AGENTBRIDGE_SLIM_SHARED_SECRET_KEY", &key_name);
 
         let err = resolve_default_shared_secret().expect_err("non-utf8 secret should fail");
         assert!(err.contains("not valid UTF-8"));
@@ -1243,7 +1235,7 @@ mod tests {
         crate::commands::slim::test_store_fail_get(&key_name, || polis_secrets::SecretError::StoreNotFound);
 
         let _secret = ScopedEnvVar::unset("SLIM_SHARED_SECRET");
-        let _key_name = ScopedEnvVar::set("SHADI_SLIM_SHARED_SECRET_KEY", &key_name);
+        let _key_name = ScopedEnvVar::set("AGENTBRIDGE_SLIM_SHARED_SECRET_KEY", &key_name);
 
         let err = resolve_default_shared_secret().expect_err("missing keyring should fail");
         assert_eq!(
@@ -1261,11 +1253,11 @@ mod tests {
 
         generate_test_tls_dir(dir.path());
 
-        let _tmp_dir = ScopedEnvVar::set("SHADI_TMP_DIR", dir.path().as_os_str());
+        let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
         let _agent_id = ScopedEnvVar::set("SHADI_AGENT_ID", "avatar");
-        let _local_name = ScopedEnvVar::unset("SHADI_SLIM_LOCAL_NAME");
+        let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
@@ -1296,11 +1288,11 @@ mod tests {
         let channel_name =
             Arc::new(parse_name("agntcy/shadi/secops-room").expect("channel name"));
 
-        let _tmp_dir = ScopedEnvVar::set("SHADI_TMP_DIR", dir.path().as_os_str());
+        let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
         let _agent_id = ScopedEnvVar::set("SHADI_AGENT_ID", "secops-a");
-        let _local_name = ScopedEnvVar::unset("SHADI_SLIM_LOCAL_NAME");
+        let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
@@ -1406,11 +1398,11 @@ mod tests {
         let channel_name =
             Arc::new(parse_name("agntcy/shadi/secops-room").expect("channel name"));
 
-        let _tmp_dir = ScopedEnvVar::set("SHADI_TMP_DIR", dir.path().as_os_str());
+        let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
         let _agent_id = ScopedEnvVar::set("SHADI_AGENT_ID", "avatar");
-        let _local_name = ScopedEnvVar::unset("SHADI_SLIM_LOCAL_NAME");
+        let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
