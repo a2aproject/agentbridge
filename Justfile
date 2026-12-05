@@ -3,7 +3,6 @@ set windows-shell := ["pwsh", "-NoLogo", "-Command"]
 set dotenv-load := true
 set dotenv-filename := ".just.env"
 
-import 'just/vars.just'
 import 'just/core.just'
 
 [default]
