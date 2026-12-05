@@ -37,7 +37,7 @@ source docs/content/demos/demo-env.sh
 bash tools/generate_slim_mtls_certs.sh "$AGENTBRIDGE_TMP_DIR/shadi-slim-mtls" >/dev/null 2>&1 \
   || { echo "mTLS generation failed"; exit 1; }
 
-CH="agntcy/shadi/dev-room"
+CH="agntcy/agentbridge/dev-room"
 LOG="$AGENTBRIDGE_TMP_DIR/logs"; mkdir -p "$LOG"
 ALL_AGENTS=(avatar claude-code codex copilot cursor-agent)
 
@@ -72,7 +72,7 @@ sleep 3                                        # let every join subscribe first
 # takes; --members would address each at the listener its DID implies instead.
 INVITES=()
 for a in claude-code codex copilot cursor-agent; do
-  INVITES+=(--invite "agntcy/shadi/$a")
+  INVITES+=(--invite "agntcy/agentbridge/$a")
 done
 env SHADI_AGENT_ID=avatar "$AB" slim group --channel "$CH" "${INVITES[@]}" \
   >"$LOG/avatar.log" 2>&1 &

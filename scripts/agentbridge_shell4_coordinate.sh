@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shell 4 — List local listeners, then coordinate over SLIM.
 # Run after the register shells show:
-#   [agentbridge] ready — listening on agntcy/shadi/<agent>-a2a
+#   [agentbridge] ready — listening on agntcy/agentbridge/<agent>-a2a
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

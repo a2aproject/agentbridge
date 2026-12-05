@@ -184,7 +184,7 @@ fn given_invalid_argument_when_bridge_bin_runs_then_parse_error_is_reported() {
 fn given_missing_runtime_material_when_bridge_bin_runs_then_runtime_error_is_reported() {
     let dir = TestDir::new("missing-runtime-material");
     let output = Command::new(bridge_bin())
-        .args(["--destination", "agntcy/shadi/avatar"])
+        .args(["--destination", "agntcy/agentbridge/avatar"])
         .env("AGENTBRIDGE_TMP_DIR", dir.path())
         .env("SLIM_SHARED_SECRET", "shared-secret")
         .env_remove("SLIM_TLS_CERT")
@@ -221,7 +221,7 @@ fn given_generated_assets_when_bridge_bin_runs_then_stdio_bridge_completes_succe
             "slim-bridge-bin-test-participant-{}",
             std::process::id()
         ));
-        let participant_name = slim_bindings::Name::from_string("agntcy/shadi/secops-a".to_string())
+        let participant_name = slim_bindings::Name::from_string("agntcy/agentbridge/secops-a".to_string())
             .map_err(format_slim_error)?;
         let connection_id = participant_service
             .connect(build_client_config(&endpoint_for_participant, &participant_tls))
@@ -260,7 +260,7 @@ fn given_generated_assets_when_bridge_bin_runs_then_stdio_bridge_completes_succe
         .expect("participant ready");
 
     let mut child = Command::new(bridge_bin())
-        .args(["--destination", "agntcy/shadi/secops-a"])
+        .args(["--destination", "agntcy/agentbridge/secops-a"])
         .env("AGENTBRIDGE_TMP_DIR", dir.path())
         .env("SLIM_ENDPOINT", &endpoint)
         .env("SLIM_SHARED_SECRET", TEST_SHARED_SECRET)

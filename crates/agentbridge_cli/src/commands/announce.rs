@@ -828,7 +828,7 @@ mod tests {
             vec![
                 Locator {
                     protocol: "slim".into(),
-                    url: "slim://127.0.0.1:47357/agntcy/shadi/codex-a2a".into()
+                    url: "slim://127.0.0.1:47357/agntcy/agentbridge/codex-a2a".into()
                 },
                 Locator {
                     protocol: "grpc".into(),
@@ -1033,7 +1033,7 @@ mod tests {
         );
         assert_eq!(
             d["locators"][0]["url"],
-            json!("slim://slim.example.org:443/agntcy/shadi/zKey-a2a")
+            json!("slim://slim.example.org:443/agntcy/agentbridge/zKey-a2a")
         );
         assert_eq!(d["annotations"][SLIM_ENDPOINT_ANNOTATION], json!(advertised));
         let d = d.to_string();
@@ -1048,7 +1048,7 @@ mod tests {
                     u.into()
                 });
             assert_eq!(
-                locators[0].url, "slim://node:47357/agntcy/shadi/codex-a2a",
+                locators[0].url, "slim://node:47357/agntcy/agentbridge/codex-a2a",
                 "{endpoint}"
             );
         }
@@ -1060,6 +1060,6 @@ mod tests {
             A2ABinding::Grpc,
             |u| u.into(),
         );
-        assert_eq!(named[0].url, "slim://node:47357/agntcy/shadi/zKey-a2a");
+        assert_eq!(named[0].url, "slim://node:47357/agntcy/agentbridge/zKey-a2a");
     }
 }

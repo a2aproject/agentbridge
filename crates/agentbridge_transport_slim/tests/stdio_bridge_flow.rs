@@ -219,7 +219,7 @@ fn given_generated_assets_when_bridge_runs_then_it_reports_and_forwards_messages
     let participant_handle = thread::spawn(move || -> Result<(u32, Vec<u8>), String> {
         let participant_service =
             Service::new(format!("stdio-bridge-test-participant-{}", std::process::id()));
-        let participant_name = slim_bindings::Name::from_string("agntcy/shadi/secops-a".to_string())
+        let participant_name = slim_bindings::Name::from_string("agntcy/agentbridge/secops-a".to_string())
             .map_err(format_slim_error)?;
         let connection_id = participant_service
             .connect(build_client_config(&endpoint_for_participant, &participant_tls))
@@ -270,7 +270,7 @@ fn given_generated_assets_when_bridge_runs_then_it_reports_and_forwards_messages
     let bridge = start_bridge_with_io(
         BridgeArgs {
             bootstrap: NativeSlimBootstrap::PointToPoint {
-                destination: "agntcy/shadi/secops-a".to_string(),
+                destination: "agntcy/agentbridge/secops-a".to_string(),
             },
             payload_type: Some("text/plain".to_string()),
             allow_empty: false,

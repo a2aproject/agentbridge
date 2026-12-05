@@ -541,7 +541,7 @@ mod tests {
                 a2a_url: None,
                 a2a_binding: None,
                 // No SLIM name in the lease: an older listener, on its tool's.
-                slim_name: Some("agntcy/shadi/cursor-agent-a2a".to_string()),
+                slim_name: Some("agntcy/agentbridge/cursor-agent-a2a".to_string()),
             }]
         );
     }
@@ -574,7 +574,7 @@ mod tests {
         record.did = "did:key:zChan".to_string();
         let _lease = registry.publish(&record).unwrap();
         let found = registry
-            .resolve_live("agntcy/shadi/copilot-a2a")
+            .resolve_live("agntcy/agentbridge/copilot-a2a")
             .expect("channel");
         assert_eq!(found.did, "did:key:zChan");
         assert_eq!(found.name, "copilot");

@@ -69,7 +69,7 @@ flowchart LR
     tool -- "stdin / stdout" --> ca --> srv
   end
 
-  slim{{"SLIM node\nagntcy/shadi/&lt;key&gt;-a2a\nmTLS · DID auth"}}
+  slim{{"SLIM node\nagntcy/agentbridge/&lt;key&gt;-a2a\nmTLS · DID auth"}}
 
   subgraph coord["agentbridge coordinate"]
     direction TB
@@ -282,9 +282,9 @@ A channel's owner is a human DID, and the owner's policy decides who may join
 (agntcy/shadi#420). An agent asks it over A2A:
 
 ```bash
-agentbridge request-invite --owner agntcy/shadi/avatar \
-  --channel agntcy/shadi/review-room \
-  --invitee-name agntcy/shadi/copilot --invitee-did did:key:z6Mk...
+agentbridge request-invite --owner agntcy/agentbridge/avatar \
+  --channel agntcy/agentbridge/review-room \
+  --invitee-name agntcy/agentbridge/copilot --invitee-did did:key:z6Mk...
 ```
 
 The request is a `SHADI-CHANNEL-REQUEST/1` body, signed with the agent's DID
@@ -298,7 +298,7 @@ standing rules (`agentbridge::owner`) decide it:
   "grant_seconds": 3600,
   "rules": [
     { "channel": "*", "requested_by": "did:key:z6MkMyAgent", "decision": "allow" },
-    { "channel": "agntcy/shadi/review-room", "invitee": "did:key:z6MkStranger", "decision": "block" }
+    { "channel": "agntcy/agentbridge/review-room", "invitee": "did:key:z6MkStranger", "decision": "block" }
   ]
 }
 ```
@@ -327,7 +327,7 @@ reachable to peers on that binding. Both paths share
 `--a2a-listen host:port` plus `--a2a-binding grpc|jsonrpc|http+json` serves
 one official A2A binding (default `grpc` → `lf.a2a.v1.A2aService`). The DID
 is the portable name (aliases: tool name, SLIM channel
-`agntcy/shadi/<name>-a2a`). The locator is the local SLIM node
+`agntcy/agentbridge/<name>-a2a`). The locator is the local SLIM node
 (`slim://host:port`) and/or a unicast `{binding, url}`, looked up from the
 lease or DIR. Loopback (`127.0.0.1`, `::1`) may be plaintext HTTP. Any other
 bind, including `0.0.0.0`, requires TLS 1.3 from `A2A_TLS_CERT` /
@@ -343,7 +343,7 @@ clients use reqwest and can speak HTTPS.
 Each adapter registers under a name derived from its DID:
 
 ```text
-agntcy/shadi/<key>-a2a
+agntcy/agentbridge/<key>-a2a
 ```
 
 `<key>` is the agent's `did:key` without `did:key:`, so two people's `copilot`
@@ -374,13 +374,13 @@ A name SLIM can't hold is refused at start, whichever of these it came from.
 The `coordinate` command reaches an agent with `--agents slim:<name>`, and a
 `SLIM_MEMBER_DIDS` allowlist names the DID derived from that same name.
 
-For one release a listener also answers on `agntcy/shadi/<name>-a2a`, which
+For one release a listener also answers on `agntcy/agentbridge/<name>-a2a`, which
 callers from before this change use. Until it goes, two people's `copilot`
 still share that name, and `slim:<name>@<node>` reaches a remote listener only
 through it.
 
 A task an agent sends (`delegate`, `handoff`, a `NEXT` hop) goes out under
-`agntcy/shadi/<tool>-a2a-client-<suffix>`, a name of its own for each send, and
+`agntcy/agentbridge/<tool>-a2a-client-<suffix>`, a name of its own for each send, and
 is signed with the agent's DID. So an agent can call out while its listener
 runs, several calls at once, and the peer still sees the agent's own DID.
 
@@ -460,10 +460,10 @@ register --slim-endpoint 127.0.0.1:47357
   │
   ├─ service.connect()               connect to SLIM node (TLS 1.3)
   ├─ require_did_auth_from_env()     authenticate with this agent's DID
-  ├─ app.subscribe()                 subscribe to agntcy/shadi/<key>-a2a (and <name>-a2a)
+  ├─ app.subscribe()                 subscribe to agntcy/agentbridge/<key>-a2a (and <name>-a2a)
   ├─ srv.serve()                     start the A2A/SLIMRPC event loop
   │
-  │  [agentbridge] ready — listening on agntcy/shadi/<key>-a2a
+  │  [agentbridge] ready — listening on agntcy/agentbridge/<key>-a2a
   │
   ├─ … handles tasks until Ctrl-C …
   │
@@ -481,8 +481,8 @@ same SLIMRPC protocol to the listening server:
 ```text
 coordinate --agents slim:copilot,slim:codex
   │
-  ├─ LiveA2ATaskAdapter { peer: agntcy/shadi/copilot-a2a }
-  └─ LiveA2ATaskAdapter { peer: agntcy/shadi/codex-a2a }
+  ├─ LiveA2ATaskAdapter { peer: agntcy/agentbridge/copilot-a2a }
+  └─ LiveA2ATaskAdapter { peer: agntcy/agentbridge/codex-a2a }
         │
         └─ SlimToolAdapter::call() → dispatch() → receives Task(Completed)
 ```

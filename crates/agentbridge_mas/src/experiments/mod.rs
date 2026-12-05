@@ -24,7 +24,7 @@ use slim_bindings::{BackoffConfig, ClientConfig, ExponentialBackoff, Name, Servi
 use tokio::runtime::Builder as TokioRuntimeBuilder;
 
 const DEFAULT_LOCAL_ORG: &str = "agntcy";
-const DEFAULT_LOCAL_NAMESPACE: &str = "shadi";
+const DEFAULT_LOCAL_NAMESPACE: &str = "agentbridge";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PublishedMessage {
@@ -88,7 +88,7 @@ impl TaskAdapter for RecordingTaskAdapter {
 pub struct LiveA2ATaskAdapterConfig {
     pub endpoint: String,
     pub agent_id: String,
-    /// Prefix of the SLIM name a send subscribes under, `agntcy/shadi/{agent_id}-a2a-client`
+    /// Prefix of the SLIM name a send subscribes under, `agntcy/agentbridge/{agent_id}-a2a-client`
     /// by default. Each attempt adds a suffix of its own, so a send never takes the
     /// name of the agent's listener or of another send in flight (agntcy/shadi#570).
     pub local_name: Option<String>,
@@ -727,24 +727,24 @@ mod transport_tests {
     #[test]
     fn each_send_subscribes_under_a_name_of_its_own() {
         let prefix = outbound_name_prefix("copilot");
-        assert_eq!(prefix, "agntcy/shadi/copilot-a2a-client");
+        assert_eq!(prefix, "agntcy/agentbridge/copilot-a2a-client");
         let first = outbound_name(&prefix);
         let second = outbound_name(&prefix);
         assert_ne!(first, second);
         assert!(
-            first.starts_with("agntcy/shadi/copilot-a2a-client-"),
+            first.starts_with("agntcy/agentbridge/copilot-a2a-client-"),
             "{first}"
         );
         assert_ne!(
-            outbound_name("agntcy/shadi/copilot-a2a"),
-            "agntcy/shadi/copilot-a2a"
+            outbound_name("agntcy/agentbridge/copilot-a2a"),
+            "agntcy/agentbridge/copilot-a2a"
         );
         parse_slim_name(&first).unwrap();
     }
 
     #[test]
     fn canonical_slim_name_qualifies_bare_agent_ids() {
-        assert_eq!(canonical_slim_name("avatar"), "agntcy/shadi/avatar");
+        assert_eq!(canonical_slim_name("avatar"), "agntcy/agentbridge/avatar");
     }
 
     #[test]
@@ -757,7 +757,7 @@ mod transport_tests {
 
     #[test]
     fn parse_slim_name_accepts_three_part_names() {
-        let name = parse_slim_name("agntcy/shadi/avatar").expect("valid name");
+        let name = parse_slim_name("agntcy/agentbridge/avatar").expect("valid name");
         // Round-trips back through the canonical string form.
         assert!(format!("{name:?}").contains("avatar") || !format!("{name:?}").is_empty());
     }

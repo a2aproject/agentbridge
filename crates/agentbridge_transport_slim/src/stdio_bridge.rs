@@ -332,12 +332,12 @@ mod tests {
 
     #[test]
     fn given_channel_args_when_parsed_then_group_mode_is_selected() {
-        let args = vec!["--channel".to_string(), "agntcy/shadi/secops-room".to_string()];
+        let args = vec!["--channel".to_string(), "agntcy/agentbridge/secops-room".to_string()];
 
         let parsed = parse_bridge_args(&args).expect("parse args");
         match parsed.bootstrap {
             NativeSlimBootstrap::GroupJoin { channel, timeout } => {
-                assert_eq!(channel, "agntcy/shadi/secops-room");
+                assert_eq!(channel, "agntcy/agentbridge/secops-room");
                 assert_eq!(timeout, Some(DEFAULT_GROUP_TIMEOUT));
             }
             other => panic!("unexpected bootstrap: {:?}", other),
@@ -346,12 +346,12 @@ mod tests {
 
     #[test]
     fn given_destination_args_when_parsed_then_point_to_point_mode_is_selected() {
-        let args = vec!["--destination".to_string(), "agntcy/shadi/avatar".to_string()];
+        let args = vec!["--destination".to_string(), "agntcy/agentbridge/avatar".to_string()];
 
         let parsed = parse_bridge_args(&args).expect("parse args");
         match parsed.bootstrap {
             NativeSlimBootstrap::PointToPoint { destination } => {
-                assert_eq!(destination, "agntcy/shadi/avatar");
+                assert_eq!(destination, "agntcy/agentbridge/avatar");
             }
             other => panic!("unexpected bootstrap: {:?}", other),
         }
@@ -361,7 +361,7 @@ mod tests {
     fn given_zero_timeout_when_parsed_then_group_join_waits_indefinitely() {
         let args = vec![
             "--channel".to_string(),
-            "agntcy/shadi/secops-room".to_string(),
+            "agntcy/agentbridge/secops-room".to_string(),
             "--timeout".to_string(),
             "0".to_string(),
         ];
@@ -379,9 +379,9 @@ mod tests {
     fn given_both_targets_when_parsed_then_it_is_rejected() {
         let args = vec![
             "--channel".to_string(),
-            "agntcy/shadi/secops-room".to_string(),
+            "agntcy/agentbridge/secops-room".to_string(),
             "--destination".to_string(),
-            "agntcy/shadi/avatar".to_string(),
+            "agntcy/agentbridge/avatar".to_string(),
         ];
 
         let err = parse_bridge_args(&args).expect_err("target conflict");
@@ -392,7 +392,7 @@ mod tests {
     fn given_timeout_with_destination_when_parsed_then_it_is_rejected() {
         let args = vec![
             "--destination".to_string(),
-            "agntcy/shadi/avatar".to_string(),
+            "agntcy/agentbridge/avatar".to_string(),
             "--timeout".to_string(),
             "30".to_string(),
         ];
@@ -428,7 +428,7 @@ mod tests {
     fn given_missing_timeout_value_when_parsed_then_it_is_rejected() {
         let args = vec![
             "--channel".to_string(),
-            "agntcy/shadi/secops-room".to_string(),
+            "agntcy/agentbridge/secops-room".to_string(),
             "--timeout".to_string(),
         ];
 
@@ -440,7 +440,7 @@ mod tests {
     fn given_invalid_timeout_value_when_parsed_then_it_is_rejected() {
         let args = vec![
             "--channel".to_string(),
-            "agntcy/shadi/secops-room".to_string(),
+            "agntcy/agentbridge/secops-room".to_string(),
             "--timeout".to_string(),
             "abc".to_string(),
         ];
@@ -453,7 +453,7 @@ mod tests {
     fn given_destination_args_with_options_when_parsed_then_payload_and_empty_flags_are_kept() {
         let args = vec![
             "--destination".to_string(),
-            "agntcy/shadi/avatar".to_string(),
+            "agntcy/agentbridge/avatar".to_string(),
             "--payload-type".to_string(),
             "text/plain".to_string(),
             "--allow-empty".to_string(),
@@ -462,7 +462,7 @@ mod tests {
         let parsed = parse_bridge_args(&args).expect("parse args");
         match parsed.bootstrap {
             NativeSlimBootstrap::PointToPoint { destination } => {
-                assert_eq!(destination, "agntcy/shadi/avatar");
+                assert_eq!(destination, "agntcy/agentbridge/avatar");
             }
             other => panic!("unexpected bootstrap: {:?}", other),
         }

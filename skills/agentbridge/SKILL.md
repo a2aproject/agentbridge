@@ -20,7 +20,7 @@ SLIM node and `docs/content/demos/demo-env.sh` sourced (`SHADI_SLIM_AUTH=did`,
 `$SLIM_ENDPOINT` or `127.0.0.1:47357` (collab demo uses `47591`). Constrained
 unicast can skip SLIM: `register --a2a-listen --a2a-binding grpc|jsonrpc|http+json`,
 then `delegate --to did:key:…`. The DID is the name (aliases: tool name,
-`agntcy/shadi/<name>-a2a`). The locator is the local SLIM node or a unicast
+`agntcy/agentbridge/<name>-a2a`). The locator is the local SLIM node or a unicast
 `{binding, url}` and can change.
 
 Your agent id is `$SHADI_AGENT_ID` (default `avatar`).

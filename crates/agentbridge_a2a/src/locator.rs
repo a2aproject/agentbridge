@@ -327,7 +327,7 @@ mod tests {
         assert_eq!(rest.url, "http://127.0.0.1:8080");
         assert_eq!(rest.display_uri(), "http+json://127.0.0.1:8080");
 
-        let slim = A2ALocator::parse("slim://127.0.0.1:47357/agntcy/shadi/copilot-a2a").unwrap();
+        let slim = A2ALocator::parse("slim://127.0.0.1:47357/agntcy/agentbridge/copilot-a2a").unwrap();
         assert_eq!(slim.binding, A2ABinding::Slim);
         assert_eq!(slim.url, "slim://127.0.0.1:47357");
         assert_eq!(slim.slim_node(), "127.0.0.1:47357");

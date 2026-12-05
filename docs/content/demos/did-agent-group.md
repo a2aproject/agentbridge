@@ -89,7 +89,7 @@ SHADI_AGENT_ID=claude-code agentbridge slim whoami
 ```
 
 ```text
-agent agntcy/shadi/claude-code
+agent agntcy/agentbridge/claude-code
   auth:  did
   role:  none
   did:   did:key:z6MkhRuJgsaipjWB6No8RUGD4P7fnn8qGBZKK5C5zGJjPZa1
@@ -121,16 +121,16 @@ these *before* step 5. Subscribing does not require the channel to exist yet.
 
 ```bash
 SHADI_AGENT_ID=claude-code agentbridge slim join \
-  --channel agntcy/shadi/dev-room --timeout-seconds 120
+  --channel agntcy/agentbridge/dev-room --timeout-seconds 120
 ```
 
 ```text
-agent agntcy/shadi/claude-code
+agent agntcy/agentbridge/claude-code
   auth:  did
   role:  none
   did:   did:key:z6MkhRuJgsaipjWB6No8RUGD4P7fnn8qGBZKK5C5zGJjPZa1
   human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
-waiting up to 120s for an invitation to agntcy/shadi/dev-room
+waiting up to 120s for an invitation to agntcy/agentbridge/dev-room
 ```
 
 Repeat in three more terminals with `SHADI_AGENT_ID=codex`, `copilot`, and
@@ -145,29 +145,29 @@ attached as moderator until you interrupt it:
 
 ```bash
 SHADI_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/shadi/dev-room \
-  --invite agntcy/shadi/claude-code \
-  --invite agntcy/shadi/codex \
-  --invite agntcy/shadi/copilot \
-  --invite agntcy/shadi/cursor-agent
+  --channel agntcy/agentbridge/dev-room \
+  --invite agntcy/agentbridge/claude-code \
+  --invite agntcy/agentbridge/codex \
+  --invite agntcy/agentbridge/copilot \
+  --invite agntcy/agentbridge/cursor-agent
 ```
 
 ```text
-created channel agntcy/shadi/dev-room as moderator agntcy/shadi/avatar
+created channel agntcy/agentbridge/dev-room as moderator agntcy/agentbridge/avatar
   (did:key:z6Mkix7tAk25UD8f4Uy7tTxn1FAErhGZ7rfifBgrvdKgzM82) — human did:key:z6MkhVT…
-agent agntcy/shadi/avatar
+agent agntcy/agentbridge/avatar
   auth:  did
   role:  moderator
   did:   did:key:z6Mkix7tAk25UD8f4Uy7tTxn1FAErhGZ7rfifBgrvdKgzM82
   human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
-invited agntcy/shadi/claude-code to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-invited agntcy/shadi/codex to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-invited agntcy/shadi/copilot to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-invited agntcy/shadi/cursor-agent to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-channel agntcy/shadi/dev-room is open with 4 invited member(s); interrupt to close it
+invited agntcy/agentbridge/claude-code to agntcy/agentbridge/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/agentbridge/codex to agntcy/agentbridge/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/agentbridge/copilot to agntcy/agentbridge/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/agentbridge/cursor-agent to agntcy/agentbridge/dev-room (moderator did:key:z6Mkix7t…)
+channel agntcy/agentbridge/dev-room is open with 4 invited member(s); interrupt to close it
 ```
 
-Each agent terminal reports `joined agntcy/shadi/dev-room; interrupt to leave` — the
+Each agent terminal reports `joined agntcy/agentbridge/dev-room; interrupt to leave` — the
 group is now formed: one human's moderator plus its four coding-agent CLIs, every
 member cryptographically identified by a `did:key` admitted against the shared
 allow-list.
@@ -219,7 +219,7 @@ that CLI and returns its real output — using the *same* DID identity from step
 A2A text is DID-signed; unsigned inbound parks as `AUTH_REQUIRED`.
 
 **Each agent terminal (e.g. claude-code)** — registers a live adapter backed by the
-real CLI, reachable at `agntcy/shadi/claude-code-a2a`. `agentbridge register
+real CLI, reachable at `agntcy/agentbridge/claude-code-a2a`. `agentbridge register
 --slim-endpoint` refuses to start unless it is already running under a sandbox that
 blocks network by default: a remote-reachable listener must not execute tasks
 unsandboxed. agentbridge implements no sandbox of its own — it probes for one, so
@@ -246,8 +246,8 @@ SHADI_AGENT_ID=claude-code shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
 
 ```text
 Registered Claude Code adapter (agent id: claude-code, dir: /path/to/project)
-Starting SLIM A2A listener on 127.0.0.1:47560 as agntcy/shadi/claude-code-a2a ...
-[agentbridge] ready — listening on agntcy/shadi/claude-code-a2a
+Starting SLIM A2A listener on 127.0.0.1:47560 as agntcy/agentbridge/claude-code-a2a ...
+[agentbridge] ready — listening on agntcy/agentbridge/claude-code-a2a
 ```
 
 Repeat for `codex`, `copilot`, and `cursor-agent` (same shape, `--tool <name>`).

@@ -544,7 +544,7 @@ Then the moderator resolves the group from running agents:
 source docs/content/demos/demo-env-dir.sh
 export AGENTBRIDGE_DIRCTL_BINARY="$HOME/go/bin/dirctl-dev"
 SHADI_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/shadi/runtime-room \
+  --channel agntcy/agentbridge/runtime-room \
   --members "running:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --runtime localhost:8888
 ```

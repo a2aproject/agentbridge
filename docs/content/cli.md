@@ -26,7 +26,7 @@ docker run --network=none ... agentbridge register \
 | Flag | Meaning |
 | --- | --- |
 | `--tool <TOOL>` | `generic-stdio`, or a bundled profile: `claude-code`, `copilot`, `codex`, `cursor-agent`, `goose`, `opencode` |
-| `--name <NAME>` | The agent's name — its card, its SLIM name (`agntcy/shadi/<NAME>-a2a`), what `delegate --to` reaches, and with `SLIM_HUMAN_SEED` its DID. ASCII letters, digits, `-`, `_`; max 64 |
+| `--name <NAME>` | The agent's name — its card, its SLIM name (`agntcy/agentbridge/<NAME>-a2a`), what `delegate --to` reaches, and with `SLIM_HUMAN_SEED` its DID. ASCII letters, digits, `-`, `_`; max 64 |
 | `--command <COMMAND>` | Subprocess command (required for `generic-stdio`) |
 | `--arg <ARG>` | Extra arguments forwarded to the subprocess |
 | `--slim-endpoint <ADDR>` | Start a SLIM A2A listener. DID auth only — shared secrets are not supported |

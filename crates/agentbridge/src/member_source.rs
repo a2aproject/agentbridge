@@ -24,7 +24,7 @@ use crate::dir_registry::dirctl_binary;
 /// `did` is the portable name. `slim_endpoint` / `a2a_url` are locators that
 /// can change when the agent moves; look the DID up again to refresh them.
 /// Local aliases for the DID: the tool name and the SLIM channel
-/// (`agntcy/shadi/<name>-a2a`).
+/// (`agntcy/agentbridge/<name>-a2a`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CandidateMember {
     pub name: String,
@@ -668,21 +668,21 @@ pub fn resolve_members_at(
     Ok(resolved)
 }
 
-/// SLIM channel advertised for a registered adapter (`agntcy/shadi/<id>-a2a`).
+/// SLIM channel advertised for a registered adapter (`agntcy/agentbridge/<id>-a2a`).
 /// A listener is named after its DID ([`did_slim_name`]), since two people's
 /// `copilot` share a tool name, but still answers here for one release, so
 /// until then callers that use this name can still reach either.
 pub fn slim_channel_name(agent_id: &str) -> String {
-    format!("agntcy/shadi/{agent_id}-a2a")
+    format!("agntcy/agentbridge/{agent_id}-a2a")
 }
 
-/// The SLIM name a listener with `did` holds: `agntcy/shadi/<key>-a2a`, `<key>`
+/// The SLIM name a listener with `did` holds: `agntcy/agentbridge/<key>-a2a`, `<key>`
 /// being the `did:key` without its prefix, so whoever holds the DID can
 /// address it without a lookup. `None` for any other DID.
 pub fn did_slim_name(did: &str) -> Option<String> {
     let key = did.trim().strip_prefix("did:key:")?;
     (!key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric()))
-        .then(|| format!("agntcy/shadi/{key}-a2a"))
+        .then(|| format!("agntcy/agentbridge/{key}-a2a"))
 }
 
 /// Where to send to `name`: its DID's name, else its tool's.
@@ -703,7 +703,7 @@ pub fn slim_destination(peer: &CandidateMember) -> String {
 /// The DID whose listener holds `name` ([`did_slim_name`]'s inverse), when
 /// `name` holds a valid `did:key`.
 pub fn did_from_slim_name(name: &str) -> Option<String> {
-    let key = name.strip_prefix("agntcy/shadi/")?.strip_suffix("-a2a")?;
+    let key = name.strip_prefix("agntcy/agentbridge/")?.strip_suffix("-a2a")?;
     let did = format!("did:key:{key}");
     polis_identity::parse_did_key(&did).is_ok().then_some(did)
 }
@@ -1068,7 +1068,7 @@ mod tests {
                     "card_data": {
                         "name": name,
                         "supportedInterfaces": [{
-                            "url": format!("slim://{endpoint}/agntcy/shadi/{name}-a2a"),
+                            "url": format!("slim://{endpoint}/agntcy/agentbridge/{name}-a2a"),
                             "protocolBinding": "SLIMRPC",
                             "protocolVersion": "0.3.0",
                         }],
@@ -1325,7 +1325,7 @@ mod tests {
         record.slim_endpoint = "127.0.0.1:47357".to_string();
         let _lease = registry.publish(&record).unwrap();
         let (peer, locators) =
-            resolve_locator("agntcy/shadi/copilot-a2a", &registry, None).expect("channel alias");
+            resolve_locator("agntcy/agentbridge/copilot-a2a", &registry, None).expect("channel alias");
         assert_eq!(peer.did, "did:key:zSlim");
         assert_eq!(locators.len(), 1);
         assert_eq!(locators[0].binding, A2ABinding::Slim);
@@ -1337,19 +1337,19 @@ mod tests {
     fn a_listener_is_named_after_its_did_key() {
         assert_eq!(
             did_slim_name("did:key:z6MkAbc").as_deref(),
-            Some("agntcy/shadi/z6MkAbc-a2a")
+            Some("agntcy/agentbridge/z6MkAbc-a2a")
         );
         assert_eq!(did_slim_name("did:web:example.com"), None);
         assert_eq!(did_slim_name("did:key:"), None);
         assert_eq!(did_slim_name("did:key:z6/../x"), None);
         assert_eq!(
             peer_slim_name("copilot", Some("did:key:z6MkAbc")),
-            "agntcy/shadi/z6MkAbc-a2a"
+            "agntcy/agentbridge/z6MkAbc-a2a"
         );
-        assert_eq!(peer_slim_name("copilot", None), "agntcy/shadi/copilot-a2a");
+        assert_eq!(peer_slim_name("copilot", None), "agntcy/agentbridge/copilot-a2a");
         assert_eq!(
             peer_slim_name("copilot", Some("")),
-            "agntcy/shadi/copilot-a2a"
+            "agntcy/agentbridge/copilot-a2a"
         );
     }
 
@@ -1358,11 +1358,11 @@ mod tests {
         let (_dir, registry) = temp_registry();
         let mut record = grpc_lease("copilot", "did:key:zLeased", "");
         record.slim_endpoint = "127.0.0.1:47357".to_string();
-        record.slim_name = "agntcy/shadi/zLeased-a2a".to_string();
+        record.slim_name = "agntcy/agentbridge/zLeased-a2a".to_string();
         let _lease = registry.publish(&record).unwrap();
         assert_eq!(
             local_slim_name("copilot", &registry),
-            "agntcy/shadi/zLeased-a2a"
+            "agntcy/agentbridge/zLeased-a2a"
         );
 
         // A lease from before agntcy/shadi#563 names no SLIM name: its
@@ -1372,11 +1372,11 @@ mod tests {
         let _old = registry.publish(&old).unwrap();
         assert_eq!(
             local_slim_name("codex", &registry),
-            "agntcy/shadi/codex-a2a"
+            "agntcy/agentbridge/codex-a2a"
         );
         assert_eq!(
             local_slim_name("goose", &registry),
-            "agntcy/shadi/goose-a2a"
+            "agntcy/agentbridge/goose-a2a"
         );
 
         // A DID with no lease here: its listener's name comes from the DID.
@@ -1384,7 +1384,7 @@ mod tests {
         let key = did.strip_prefix("did:key:").unwrap();
         assert_eq!(
             local_slim_name(&did, &registry),
-            format!("agntcy/shadi/{key}-a2a")
+            format!("agntcy/agentbridge/{key}-a2a")
         );
 
         // Two leases of one agent give one name, not an ambiguity.
@@ -1395,7 +1395,7 @@ mod tests {
             let _second = registry.publish(&second).unwrap();
             assert_eq!(
                 local_slim_name("copilot", &registry),
-                "agntcy/shadi/zLeased-a2a"
+                "agntcy/agentbridge/zLeased-a2a"
             );
         }
     }
@@ -1407,29 +1407,29 @@ mod tests {
         assert_eq!(did_from_slim_name(&name).as_deref(), Some(did.as_str()));
         assert_eq!(parse_peer_did(&name).as_deref(), Some(did.as_str()));
         // A tool's name is not a DID's, even when it is a valid multibase id.
-        assert_eq!(parse_peer_did("agntcy/shadi/copilot-a2a"), None);
-        assert_eq!(did_from_slim_name("agntcy/shadi/zLeased-a2a"), None);
+        assert_eq!(parse_peer_did("agntcy/agentbridge/copilot-a2a"), None);
+        assert_eq!(did_from_slim_name("agntcy/agentbridge/zLeased-a2a"), None);
     }
 
     #[test]
     fn a_card_or_workload_gives_the_slim_name_its_listener_holds() {
         assert_eq!(
-            slim_url_parts("slim://node:47357/agntcy/shadi/zKey-a2a"),
-            Some(("node:47357", Some("agntcy/shadi/zKey-a2a".to_string())))
+            slim_url_parts("slim://node:47357/agntcy/agentbridge/zKey-a2a"),
+            Some(("node:47357", Some("agntcy/agentbridge/zKey-a2a".to_string())))
         );
         assert_eq!(
             slim_url_parts("slim://node:47357"),
             Some(("node:47357", None))
         );
         assert_eq!(
-            slim_url_parts("slim://node:47357/agntcy/shadi"),
+            slim_url_parts("slim://node:47357/agntcy/agentbridge"),
             Some(("node:47357", None))
         );
         assert_eq!(slim_url_parts("http://node:47357"), None);
 
         let old = a2a_record("codex", "did:key:zCodex", "node:47357");
         let peer = extract_candidate(&old).unwrap();
-        assert_eq!(slim_destination(&peer), "agntcy/shadi/codex-a2a");
+        assert_eq!(slim_destination(&peer), "agntcy/agentbridge/codex-a2a");
     }
 
     #[test]
@@ -2116,7 +2116,7 @@ esac
                     "org.agntcy/a2a-binding": "HTTP+JSON"
                 },
                 "locators": [
-                    { "protocol": "slim", "url": "slim://127.0.0.1:47357/agntcy/shadi/copilot-a2a" },
+                    { "protocol": "slim", "url": "slim://127.0.0.1:47357/agntcy/agentbridge/copilot-a2a" },
                     { "protocol": "http", "url": "http://127.0.0.1:19960" }
                 ]
             },
@@ -2145,7 +2145,7 @@ esac
         // dirctl 1.8.0 prints a summary with the workload nested in `workload`.
         let summaries = serde_json::json!([{
             "id": "codex-1", "name": "codex", "runtime": "process", "type": "process",
-            "locators": [{ "protocol": "slim", "url": "slim://node:47357/agntcy/shadi/codex-a2a" }],
+            "locators": [{ "protocol": "slim", "url": "slim://node:47357/agntcy/agentbridge/codex-a2a" }],
             "agent": { "name": "codex" },
             "workload": {
                 "id": "codex-1", "name": "codex", "runtime": "process",
@@ -2154,7 +2154,7 @@ esac
                     "agntcy.dir/identity": "did:key:zCodex",
                     "org.agntcy/slim-endpoint": "http://node:47357"
                 },
-                "locators": [{ "protocol": "slim", "url": "slim://node:47357/agntcy/shadi/codex-a2a" }]
+                "locators": [{ "protocol": "slim", "url": "slim://node:47357/agntcy/agentbridge/codex-a2a" }]
             }
         }]);
 
@@ -2168,7 +2168,7 @@ esac
         );
         assert_eq!(
             candidates[0].slim_name.as_deref(),
-            Some("agntcy/shadi/codex-a2a")
+            Some("agntcy/agentbridge/codex-a2a")
         );
     }
 
@@ -2289,7 +2289,7 @@ esac
                 "org.agntcy/slim-endpoint": "https://node:47357"
             },
             "locators": [
-                { "protocol": "slim", "url": "slim://node:47357/agntcy/shadi/codex-a2a" },
+                { "protocol": "slim", "url": "slim://node:47357/agntcy/agentbridge/codex-a2a" },
                 { "protocol": "http", "url": "http://127.0.0.1:19960" }
             ]
         }]);
