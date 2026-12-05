@@ -221,5 +221,5 @@ TRANSPORT=http+json bash docs/content/demos/run-a2a-grpc-demo.sh
 
 No paid CLI is required. Unset `SLIM_ENDPOINT` (the script does)
 so `register` does not dual-listen. Raw per-turn files from a live
-run land under `/tmp/shadi-a2a-grpc-demo.*/logs` (`fifo-turns.log`,
+run land under `/tmp/agentbridge-a2a-grpc-demo.*/logs` (`fifo-turns.log`,
 `echo.raw`, `mismatch.raw`, `moved.raw`, `*.reply`).

@@ -42,7 +42,7 @@ unicast_transport() {
   esac
 }
 if [ -z "${AGENTBRIDGE_TMP_DIR:-}" ]; then
-  AGENTBRIDGE_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-collab-demo.XXXXXX)"
+  AGENTBRIDGE_TMP_DIR_RAW="$(mktemp -d /tmp/agentbridge-collab-demo.XXXXXX)"
   export AGENTBRIDGE_TMP_DIR="$(cd "$AGENTBRIDGE_TMP_DIR_RAW" && pwd -P)"
 else
   mkdir -p "$AGENTBRIDGE_TMP_DIR"

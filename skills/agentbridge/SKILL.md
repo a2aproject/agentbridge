@@ -1,7 +1,7 @@
 ---
 name: agentbridge
 description: >-
-  Use SHADI agentbridge to discover local A2A listeners, delegate a task to
+  Use agentbridge to discover local A2A listeners, delegate a task to
   another coding agent, or hand off turn context over SLIM. Use when the user
   asks to list --local, delegate, handoff, collab, or talk to claude-code,
   copilot, codex, cursor-agent, goose, or opencode through agentbridge.

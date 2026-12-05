@@ -11,7 +11,7 @@ export SHADI_SLIM_AUTH=did                         # select DID-JWT admission
 export SLIM_HUMAN_SEED="shadi-demo-human-root-secret"
 export SLIM_HUMAN_DID="did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp"
 
-export AGENTBRIDGE_TMP_DIR="${AGENTBRIDGE_TMP_DIR:-/tmp/shadi-did-demo}"
+export AGENTBRIDGE_TMP_DIR="${AGENTBRIDGE_TMP_DIR:-/tmp/agentbridge-did-demo}"
 mkdir -p "$AGENTBRIDGE_TMP_DIR"
 # Resolve to the real path (macOS /tmp is a symlink to /private/tmp) so it
 # matches exactly what shadictl's sandbox --read/--write policy resolves to —

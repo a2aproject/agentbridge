@@ -51,7 +51,7 @@ brew tap agntcy/shadi https://github.com/agntcy/shadi
 brew install agntcy/shadi/shadictl
 
 # 3. Generate mTLS material for the SLIM transport (one CA + client/server certs)
-export DEMO=/tmp/shadi-did-demo
+export DEMO=/tmp/agentbridge-did-demo
 bash tools/generate_slim_mtls_certs.sh "$DEMO/shadi-slim-mtls"
 ```
 
@@ -226,14 +226,14 @@ unsandboxed. agentbridge implements no sandbox of its own — it probes for one,
 **any** confinement satisfies it, and the kernel policy is inherited by whatever CLI
 the adapter spawns to run a task.
 
-Under a container, with nothing from SHADI:
+Under a container, with nothing from shadi:
 
 ```bash
 docker run --network=none ... agentbridge register --tool claude-code \
   --command "$(pwd)" --a2a-listen "$SLIM_ENDPOINT"
 ```
 
-Or under [SHADI](https://github.com/agntcy/shadi)'s `shadictl`, whose Seatbelt /
+Or under [shadi](https://github.com/agntcy/shadi)'s `shadictl`, whose Seatbelt /
 Landlock / AppContainer policies give the same guarantee — install the released
 `shadictl` (see Prerequisites); it is not part of agentbridge:
 
@@ -245,7 +245,7 @@ SHADI_AGENT_ID=claude-code shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
 ```
 
 ```text
-Registered Claude Code adapter (agent id: claude-code, dir: /path/to/shadi)
+Registered Claude Code adapter (agent id: claude-code, dir: /path/to/project)
 Starting SLIM A2A listener on 127.0.0.1:47560 as agntcy/shadi/claude-code-a2a ...
 [agentbridge] ready — listening on agntcy/shadi/claude-code-a2a
 ```

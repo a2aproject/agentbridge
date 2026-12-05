@@ -21,7 +21,7 @@ PYTHON="$(command -v python3)" || { echo "python3 is required"; exit 1; }
 
 "$PYTHON" "$SCRIPT" --self-test || exit 1
 
-AGENTBRIDGE_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-a2a-grpc-demo.XXXXXX)"
+AGENTBRIDGE_TMP_DIR_RAW="$(mktemp -d /tmp/agentbridge-a2a-grpc-demo.XXXXXX)"
 export AGENTBRIDGE_TMP_DIR="$(cd "$AGENTBRIDGE_TMP_DIR_RAW" && pwd -P)"
 # shellcheck source=/dev/null
 source docs/content/demos/demo-env.sh

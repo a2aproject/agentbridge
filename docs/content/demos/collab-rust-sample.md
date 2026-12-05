@@ -570,5 +570,5 @@ PROBLEM=both MAX_CYCLES=10 bash docs/content/demos/run-collab-demo.sh
 
 The five CLIs must be on `PATH` and signed in. Goose keeps its own
 provider settings. Raw per-turn files from a live run land under
-`/tmp/shadi-collab-demo.*/logs` (`lru-turns.log`, `fifo-turns.log`,
+`/tmp/agentbridge-collab-demo.*/logs` (`lru-turns.log`, `fifo-turns.log`,
 `*.reply`).
