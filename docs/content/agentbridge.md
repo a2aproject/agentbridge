@@ -287,7 +287,7 @@ agentbridge request-invite --owner agntcy/agentbridge/avatar \
   --invitee-name agntcy/agentbridge/copilot --invitee-did did:key:z6Mk...
 ```
 
-The request is a `SHADI-CHANNEL-REQUEST/1` body, signed with the agent's DID
+The request is a `AGENTBRIDGE-CHANNEL-REQUEST/1` body, signed with the agent's DID
 like any task, and goes to the owner's `<owner>-owner` service. The owner's
 standing rules (`agentbridge::owner`) decide it:
 
@@ -331,7 +331,7 @@ is the portable name (aliases: tool name, SLIM channel
 (`slim://host:port`) and/or a unicast `{binding, url}`, looked up from the
 lease or DIR. Loopback (`127.0.0.1`, `::1`) may be plaintext HTTP. Any other
 bind, including `0.0.0.0`, requires TLS 1.3 from `A2A_TLS_CERT` /
-`A2A_TLS_KEY` (or `$AGENTBRIDGE_TMP_DIR/shadi-a2a-tls/{server.crt,server.key}`).
+`A2A_TLS_KEY` (or `$AGENTBRIDGE_TMP_DIR/agentbridge-a2a-tls/{server.crt,server.key}`).
 Do not reuse `SLIM_TLS_*`. Verify operator-supplied certificates with
 `openssl x509 -text -noout -in <cert>` before use (expiration, RSA ≥ 2048 or
 P-256+, SHA-2 signatures; self-signed only for lab). `https://` **gRPC**
@@ -416,9 +416,9 @@ Task history (the original prompt message) is included in the completed task.
 
 ### Tracing
 
-Each task a listener receives runs in a `shadi.a2a.receive` span, and each task
+Each task a listener receives runs in a `agentbridge.a2a.receive` span, and each task
 sent by `delegate`, `handoff`, `coordinate` or a `NEXT` handoff runs in a
-`shadi.a2a.send` span; a `NEXT` send shows up inside the receive span that
+`agentbridge.a2a.send` span; a `NEXT` send shows up inside the receive span that
 caused it. Both carry `a2a.task_id`, `peer.did` and `a2a.outcome`. A receive
 ends `completed`, `rejected`, `auth_required` or `withheld`; a send records the
 peer's reply state, or `error` when it never got one. The peer can choose the
@@ -439,10 +439,10 @@ Without a bearer token (below), the listener needs a client-side mTLS
 certificate to authenticate with the SLIM node. Resolution order:
 
 1. **Explicit env vars** — `SLIM_TLS_CERT` + `SLIM_TLS_KEY` + `SLIM_TLS_CA`
-2. **Agent-specific fallback** — `.tmp/shadi-slim-mtls/client-<agent_id>.crt` / `.key`
-3. **Generic fallback** — `.tmp/shadi-slim-mtls/client.crt` / `.key`
+2. **Agent-specific fallback** — `.tmp/agentbridge-slim-mtls/client-<agent_id>.crt` / `.key`
+3. **Generic fallback** — `.tmp/agentbridge-slim-mtls/client.crt` / `.key`
 
-`SLIM_TLS_CA` defaults to `.tmp/shadi-slim-mtls/ca.crt`. Generate the
+`SLIM_TLS_CA` defaults to `.tmp/agentbridge-slim-mtls/ca.crt`. Generate the
 certificate bundle once with `tools/generate_slim_mtls_certs.sh`.
 
 A remote node that authenticates the connection with a bearer token instead

@@ -82,12 +82,12 @@ try {
 
     $gitUserName = (& git config --global --get user.name 2>$null).Trim()
     if ([string]::IsNullOrWhiteSpace($gitUserName)) {
-        $gitUserName = 'SHADI Test User'
+        $gitUserName = 'AgentBridge Test User'
     }
 
     $gitUserEmail = (& git config --global --get user.email 2>$null).Trim()
     if ([string]::IsNullOrWhiteSpace($gitUserEmail)) {
-        $gitUserEmail = 'shadi-tests@example.invalid'
+        $gitUserEmail = 'agentbridge-tests@example.invalid'
     }
 
     $temporaryGitConfig = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())

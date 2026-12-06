@@ -67,7 +67,7 @@ pub const DEFAULT_TASK_CAPACITY: NonZeroUsize = NonZeroUsize::new(1024).unwrap()
 /// message proved. The handler stores the task the executor emits as given,
 /// and a caller's own metadata only ever reaches the task's history, so the
 /// value is never the caller's to choose.
-pub const PARKED_OWNER_METADATA_KEY: &str = "shadi-parked-owner";
+pub const PARKED_OWNER_METADATA_KEY: &str = "agentbridge-parked-owner";
 
 /// Most resumable parked tasks one owner holds. Past the nonce store's own
 /// per-DID bound an older challenge has already lost its nonce, so keeping

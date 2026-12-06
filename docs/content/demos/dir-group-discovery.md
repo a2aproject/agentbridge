@@ -40,7 +40,7 @@ brew install agntcy/agentbridge/agentbridge
 
 # 2. Generate mTLS material for the SLIM transport (one CA + client/server certs)
 export DEMO=/tmp/agentbridge-dir-demo
-bash tools/generate_slim_mtls_certs.sh "$DEMO/shadi-slim-mtls"
+bash tools/generate_slim_mtls_certs.sh "$DEMO/agentbridge-slim-mtls"
 
 # 3. Install dirctl if you don't already have it
 brew tap agntcy/dir https://github.com/agntcy/dir/ && brew install dirctl

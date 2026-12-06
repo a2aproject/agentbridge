@@ -44,8 +44,8 @@ unicast (gRPC, JSON-RPC, or HTTP+JSON).
 > **Security:** `register --slim-endpoint` and `register --a2a-listen` refuse
 > to start unless the kernel confines this process's network. The examples
 > below use `shadictl`; whichever sandbox you use, `--read` the
-> directory holding certificates (`$AGENTBRIDGE_TMP_DIR/shadi-slim-mtls` for SLIM,
-> `$AGENTBRIDGE_TMP_DIR/shadi-a2a-tls` for non-loopback unicast) so the listener can
+> directory holding certificates (`$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls` for SLIM,
+> `$AGENTBRIDGE_TMP_DIR/agentbridge-a2a-tls` for non-loopback unicast) so the listener can
 > still read its own cert under the sandbox. On macOS, resolve
 > `$AGENTBRIDGE_TMP_DIR` to its real path first (`cd "$AGENTBRIDGE_TMP_DIR" && pwd -P`) —
 > `/tmp` is a symlink to `/private/tmp`, and Seatbelt's sandbox rules don't
@@ -332,7 +332,7 @@ belong to polis and keep their names for now.
 | `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | — | SLIM mTLS client certificate paths (not used for gRPC) |
 | `SLIM_TLS_CA` | — | CA certificate for SLIM server verification |
 | `SLIM_AUTH_TOKEN_FILE` | — | Bearer token file sent on the SLIM connection (e.g. from `slimctl login`). Without `SLIM_TLS_CA`, the node is checked against the system roots |
-| `A2A_TLS_CERT` / `A2A_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/shadi-a2a-tls/server.{crt,key}` | TLS 1.3 for non-loopback `--a2a-listen`. Do not reuse `SLIM_TLS_*`. Verify with `openssl x509 -text -noout`. |
+| `A2A_TLS_CERT` / `A2A_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-a2a-tls/server.{crt,key}` | TLS 1.3 for non-loopback `--a2a-listen`. Do not reuse `SLIM_TLS_*`. Verify with `openssl x509 -text -noout`. |
 
 > ⚠️ **Security:** `register`, `delegate`, and `coordinate` (for `slim:` agent
 > specs) authenticate to the SLIM mesh via DID/keys only — set

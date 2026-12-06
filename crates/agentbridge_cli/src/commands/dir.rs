@@ -4,7 +4,7 @@
 //! `agentbridge dir`: a thin layer over `dirctl` (the AGNTCY Agent Directory CLI).
 //!
 //!  - `login`        Authenticate and cache the token in the secret store.
-//!  - `pull <ref>`   Fetch an OASF record and cache it in `~/.shadi/records/`.
+//!  - `pull <ref>`   Fetch an OASF record and cache it in `~/.agentbridge/records/`.
 //!  - `info <ref>`   Show a summary of an agent record.
 //!  - `search`       Search the directory for records by OASF skill.
 //!  - `verify <cid>` Verify a record's Sigstore signature.
@@ -82,7 +82,7 @@ pub(crate) struct DirLoginArgs {
 }
 
 #[derive(Parser, Debug)]
-#[command(name = "pull", about = "Fetch an OASF record and cache it in ~/.shadi/records/")]
+#[command(name = "pull", about = "Fetch an OASF record and cache it in ~/.agentbridge/records/")]
 pub(crate) struct DirPullArgs {
     /// Record reference: CID, name, name:version, or name:version@cid
     pub(crate) reference: String,
@@ -233,12 +233,12 @@ const DIRCTL_INSTALL_HINT: &str =
     "Install dirctl:  brew tap agntcy/dir https://github.com/agntcy/dir/ && brew install dirctl\n\
      Or download from: https://github.com/agntcy/dir/releases";
 
-/// Return the path to the local record cache directory (`~/.shadi/records/`).
+/// Return the path to the local record cache directory (`~/.agentbridge/records/`).
 fn record_cache_dir() -> Option<PathBuf> {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .ok()?;
-    Some(PathBuf::from(home).join(".shadi").join("records"))
+    Some(PathBuf::from(home).join(".agentbridge").join("records"))
 }
 
 /// Compute a hex-encoded SHA-256 digest of `data`.  Used as the cache filename.
@@ -742,7 +742,7 @@ mod tests {
     #[test]
     fn ingest_dirctl_token_writes_access_token_to_store() {
         // Write a fake auth-token.json to a temp file and ingest it.
-        let tmp = std::env::temp_dir().join("shadi_test_auth_token.json");
+        let tmp = std::env::temp_dir().join("agentbridge_test_auth_token.json");
         std::fs::write(
             &tmp,
             r#"{"access_token":"header.payload.signature","provider":"oidc","user":"test"}"#,
@@ -760,7 +760,7 @@ mod tests {
     fn record_cache_dir_is_under_home() {
         if let Some(cache_dir) = record_cache_dir() {
             let s = cache_dir.to_str().unwrap_or("");
-            assert!(s.contains(".shadi"), "expected .shadi in path, got: {}", s);
+            assert!(s.contains(".agentbridge"), "expected .agentbridge in path, got: {}", s);
             assert!(s.contains("records"), "expected records in path, got: {}", s);
         }
     }
@@ -849,7 +849,7 @@ mod tests {
     fn wait_until_executable(path: &std::path::Path) {
         for _ in 0..200 {
             let Err(err) = Command::new(path)
-                .arg("--shadi-exec-probe")
+                .arg("--agentbridge-exec-probe")
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .status()
@@ -884,7 +884,7 @@ mod tests {
     #[test]
     fn ingest_dirctl_token_returns_error_for_missing_file() {
         let result = ingest_dirctl_token(
-            &PathBuf::from("/nonexistent/shadi_test/auth-token.json"),
+            &PathBuf::from("/nonexistent/agentbridge_test/auth-token.json"),
             "dir/test_missing_file",
         );
         assert!(result.is_err(), "should fail on missing file");
@@ -894,7 +894,7 @@ mod tests {
 
     #[test]
     fn ingest_dirctl_token_returns_error_for_invalid_json() {
-        let tmp = std::env::temp_dir().join("shadi_test_bad_json_ingest.txt");
+        let tmp = std::env::temp_dir().join("agentbridge_test_bad_json_ingest.txt");
         std::fs::write(&tmp, b"this is not valid json").expect("write temp file");
         let result = ingest_dirctl_token(&tmp, "dir/test_invalid_json");
         let _ = std::fs::remove_file(&tmp);
@@ -1066,7 +1066,7 @@ mod tests {
     #[test]
     fn run_dir_login_returns_exit_code_2_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run_dir_login(DirLoginArgs { no_browser: false, force: false }, "dir/test_login_nf");
         std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
@@ -1077,7 +1077,7 @@ mod tests {
         // Ensures both optional flag branches are exercised in run_dir_login
         // even when the binary is missing.
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run_dir_login(DirLoginArgs { no_browser: true, force: true }, "dir/test_login_flags");
         std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert_eq!(code, 2);
@@ -1103,7 +1103,7 @@ mod tests {
     #[test]
     fn run_dir_pull_returns_exit_code_2_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run_dir_pull(
             DirPullArgs {
                 reference: "test-ref".to_string(),
@@ -1156,7 +1156,7 @@ mod tests {
     #[test]
     fn run_dir_info_returns_exit_code_2_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run_dir_info(
             DirInfoArgs {
                 reference: "test/agent".to_string(),
@@ -1189,7 +1189,7 @@ mod tests {
     #[test]
     fn run_dir_search_returns_exit_code_2_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run_dir_search(
             DirSearchArgs {
                 skill: vec!["nlp".to_string()],
@@ -1225,7 +1225,7 @@ mod tests {
     fn run_dir_verify_returns_exit_code_2_when_dirctl_not_found() {
         // Exercises all optional flag branches in run_dir_verify argument assembly.
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run_dir_verify(
             DirVerifyArgs {
                 cid: "bafkreitest999".to_string(),
@@ -1247,7 +1247,7 @@ mod tests {
     fn run_dir_verify_returns_exit_code_2_minimal_args_not_found() {
         // Exercises the None-arm branches for all optional fields.
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run_dir_verify(
             DirVerifyArgs {
                 cid: "bafkrei_minimal".to_string(),
@@ -1292,7 +1292,7 @@ mod tests {
     #[test]
     fn run_dir_command_dispatches_login_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run(DirCli {
             gh_token: None,
             token_key: "dir/dispatch_login".to_string(),
@@ -1305,7 +1305,7 @@ mod tests {
     #[test]
     fn run_dir_command_dispatches_pull_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run(DirCli {
             gh_token: Some("gho_explicit".to_string()),
             token_key: "dir/dispatch_pull".to_string(),
@@ -1321,7 +1321,7 @@ mod tests {
     #[test]
     fn run_dir_command_dispatches_info_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run(DirCli {
             gh_token: None,
             token_key: "dir/dispatch_info_no_key".to_string(),
@@ -1337,7 +1337,7 @@ mod tests {
     #[test]
     fn run_dir_command_dispatches_search_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         // Pre-populate keychain so the keychain_token fallback path is exercised.
         super::super::slim::test_store_put("dir/dispatch_search_key", b"gho_keychain_token");
         let code = run(DirCli {
@@ -1356,7 +1356,7 @@ mod tests {
     #[test]
     fn run_dir_command_dispatches_verify_when_dirctl_not_found() {
         let _guard = super::super::test_env_lock();
-        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/shadi_test_dirctl");
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", "/nonexistent/agentbridge_test_dirctl");
         let code = run(DirCli {
             gh_token: None,
             token_key: "dir/dispatch_verify_nokey".to_string(),
@@ -1489,7 +1489,7 @@ mod tests {
     fn run_dir_login_ingest_error_warns_and_returns_zero() {
         // Write an invalid auth-token.json under a controlled XDG_CONFIG_HOME so
         // dirctl_token_cache_path() resolves to our temp file and ingest fails.
-        let tmp_cfg = std::env::temp_dir().join("shadi_test_xdg_cfg_login_ingest");
+        let tmp_cfg = std::env::temp_dir().join("agentbridge_test_xdg_cfg_login_ingest");
         let dirctl_dir = tmp_cfg.join("dirctl");
         std::fs::create_dir_all(&dirctl_dir).expect("create dirctl dir");
         std::fs::write(dirctl_dir.join("auth-token.json"), b"not-valid-json")
@@ -1515,7 +1515,7 @@ mod tests {
     fn run_dir_pull_success_with_valid_json_prints_summary_and_caches() {
         // Create a temp script that echoes a valid OASF JSON record.
         let oasf_json = r#"{"name":"Test Agent","version":"1.0.0","description":"A test agent","skills":[],"domains":[],"locators":[]}"#;
-        let script_path = std::env::temp_dir().join("shadi_test_pull_json_script.sh");
+        let script_path = std::env::temp_dir().join("agentbridge_test_pull_json_script.sh");
         std::fs::write(
             &script_path,
             format!("#!/bin/sh\necho '{}'\n", oasf_json).as_bytes(),
@@ -1612,8 +1612,8 @@ mod tests {
         wait_until_executable(&script_path);
 
         // Create a temp *file* (not a directory) and use it as HOME.
-        // record_cache_dir() returns Some("$HOME/.shadi/records"), and
-        // create_dir_all("a-file/.shadi/records") fails with ENOTDIR,
+        // record_cache_dir() returns Some("$HOME/.agentbridge/records"), and
+        // create_dir_all("a-file/.agentbridge/records") fails with ENOTDIR,
         // so is_ok() == false → the cache block is skipped (covers L283-284).
         let fake_home_file = tempfile::NamedTempFile::new().expect("named tempfile");
 

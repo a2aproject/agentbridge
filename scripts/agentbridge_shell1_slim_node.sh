@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/agentbridge_env.sh"
 
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-CERT_DIR="${ROOT_DIR}/.tmp/shadi-slim-mtls"
+CERT_DIR="${ROOT_DIR}/.tmp/agentbridge-slim-mtls"
 CONFIG_FILE="${ROOT_DIR}/.tmp/slim-agentbridge.yaml"
 LOG_FILE="${LOG_DIR}/slim-node.log"
 : > "${LOG_FILE}"

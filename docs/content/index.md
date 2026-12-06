@@ -138,9 +138,9 @@ transport.
     This repository was split out of [shadi](https://github.com/agntcy/shadi)
     and carries its full history. Its crates are named `agntcy-agentbridge-*`.
     The split into shadi, polis and AgentBridge is complete
-    ([agntcy/shadi#647](https://github.com/agntcy/shadi/issues/647)); a few
-    `shadi` names remain in wire formats and paths, tracked in
-    [agentbridge#128](https://github.com/agntcy/agentbridge/issues/128).
+    ([agntcy/shadi#647](https://github.com/agntcy/shadi/issues/647)). The
+    `shadi` names that remain (the `SHADI_*` variables, the `SHADI-*` proof
+    formats and the `service.namespace` attribute) are polis's to rename.
 
 ## Where to go next
 

@@ -192,7 +192,7 @@ impl LiveA2ATaskAdapter {
 
     fn send_task(&self, task: &TaskEnvelope) -> Result<String, String> {
         let span = tracing::info_span!(
-            "shadi.a2a.send",
+            "agentbridge.a2a.send",
             otel.kind = "client",
             a2a.task_id = %task.task_id,
             peer.agent_id = %self.config.peer_agent_id,
@@ -929,9 +929,9 @@ mod transport_tests {
             assert!(adapter.dispatch(sample_task()).is_err());
         });
         let has = |line: &str| lines.iter().any(|l| l == line);
-        assert!(has("shadi.a2a.send peer.did=did:key:zPeer"), "{lines:#?}");
-        assert!(has("shadi.a2a.send a2a.outcome=error"), "{lines:#?}");
-        assert!(has("shadi.a2a.send: A2A send failed"), "{lines:#?}");
+        assert!(has("agentbridge.a2a.send peer.did=did:key:zPeer"), "{lines:#?}");
+        assert!(has("agentbridge.a2a.send a2a.outcome=error"), "{lines:#?}");
+        assert!(has("agentbridge.a2a.send: A2A send failed"), "{lines:#?}");
     }
 
     #[test]
@@ -974,7 +974,7 @@ mod transport_tests {
         let receive = spans.iter().find(|span| span.name == "receive").unwrap();
         let sends: Vec<_> = spans
             .iter()
-            .filter(|span| span.name == "shadi.a2a.send")
+            .filter(|span| span.name == "agentbridge.a2a.send")
             .collect();
         assert_eq!(sends.len(), 3);
         assert_eq!(sends[0].span_context.trace_id(), caller_trace);
@@ -996,7 +996,7 @@ mod transport_tests {
         });
         std::env::remove_var(message_content::CAPTURE_CONTENT_ENV);
         let has = |line: &str| lines.iter().any(|l| l == line);
-        assert!(has("shadi.a2a.send a2a.outcome=error"), "{lines:#?}");
+        assert!(has("agentbridge.a2a.send a2a.outcome=error"), "{lines:#?}");
         assert!(!lines.iter().any(|l| l.contains("gen_ai.")), "{lines:#?}");
     }
 

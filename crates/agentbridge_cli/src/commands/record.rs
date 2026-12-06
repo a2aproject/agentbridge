@@ -2077,7 +2077,7 @@ mod tests {
 
     #[test]
     fn a_config_root_too_long_for_its_profile_is_refused() {
-        let root = Path::new("/private/tmp/a-long-shadi-tmp-dir/agentbridge-record/abcdefgh");
+        let root = Path::new("/private/tmp/a-long-agent-tmp-dir/agentbridge-record/abcdefgh");
         assert!(fits(root, None, "codex-isolated").is_ok());
         assert!(fits(root, Some(200), "cursor-agent-isolated").is_ok());
         let err = fits(root, Some(40), "cursor-agent-isolated").unwrap_err().to_string();

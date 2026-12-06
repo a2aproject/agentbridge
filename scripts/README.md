@@ -24,9 +24,9 @@ These scripts default to local paths and can be overridden per terminal.
 - SHADI_SECRET_BACKEND: Secret store backend (`onepassword` or `keychain`, default: `keychain`).
 - SHADI_OP_VAULT: 1Password vault name (default: `shadi`). Only used when backend is `onepassword`.
 - SHADI_OP_ACCOUNT: 1Password account for multi-account setups. Only used when backend is `onepassword`.
-- SLIM_TLS_CERT: Client cert (default: ${AGENTBRIDGE_TMP_DIR}/shadi-slim-mtls/client.crt).
-- SLIM_TLS_KEY: Client key (default: ${AGENTBRIDGE_TMP_DIR}/shadi-slim-mtls/client.key).
-- SLIM_TLS_CA: CA cert (default: ${AGENTBRIDGE_TMP_DIR}/shadi-slim-mtls/ca.crt).
+- SLIM_TLS_CERT: Client cert (default: ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/client.crt).
+- SLIM_TLS_KEY: Client key (default: ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/client.key).
+- SLIM_TLS_CA: CA cert (default: ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/ca.crt).
 
 ### SLIM node
 - SLIM_ENDPOINT: Host:port for the node (default: 127.0.0.1:47357).
