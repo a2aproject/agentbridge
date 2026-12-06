@@ -101,7 +101,7 @@ In fish, start a shell that inherits it with
 
 [`demo-env-runtime.sh`](demo-env-runtime.sh) sets:
 
-- **DID auth** (`SHADI_SLIM_AUTH=did`, `SLIM_HUMAN_SEED`), and
+- **DID auth** (`POLIS_AUTH=did`, `POLIS_HUMAN_SEED`), and
   `SLIM_MEMBER_DIDS` with the `avatar` DID `agentbridge delegate` signs as.
   It restricts SLIM sessions only. An `--a2a-listen` listener needs
   `--admission-policy` or `AGENTBRIDGE_MEMBER_HUMAN_DIDS` to start at all, and the
@@ -458,7 +458,7 @@ Both agents run the same record, so each is named after its harness:
     `SLIM_MEMBER_DIDS` limits who can send over SLIM; a unicast listener starts
     only with `--admission-policy` or `AGENTBRIDGE_MEMBER_HUMAN_DIDS`. Keeping the credential
     out of the harness is [agentbridge#97](https://github.com/agntcy/agentbridge/issues/97); shadi's own secrets (such as
-    `SLIM_HUMAN_SEED`) are kept out of its environment by [shadi#487](https://github.com/agntcy/shadi/issues/487).
+    `POLIS_HUMAN_SEED`) are kept out of its environment by [shadi#487](https://github.com/agntcy/shadi/issues/487).
 
 The sandbox also has to let the harness read its own installation:
 `--read /opt/homebrew` for a Homebrew `copilot`, `--read ~/.local/bin --read
@@ -543,7 +543,7 @@ Then the moderator resolves the group from running agents:
 ```bash
 source docs/content/demos/demo-env-dir.sh
 export AGENTBRIDGE_DIRCTL_BINARY="$HOME/go/bin/dirctl-dev"
-SHADI_AGENT_ID=avatar agentbridge slim group \
+POLIS_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/agentbridge/runtime-room \
   --members "running:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --runtime localhost:8888

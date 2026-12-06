@@ -36,7 +36,7 @@ Run agentbridge agents as host processes and as Docker containers, and find them
 - DID auth for the listener. Any seed works for trying this out; the member list must name at least one DID:
 
   ```sh
-  export SHADI_SLIM_AUTH=did SLIM_HUMAN_SEED=demo-human-seed \
+  export POLIS_AUTH=did POLIS_HUMAN_SEED=demo-human-seed \
          SLIM_MEMBER_DIDS=did:key:z6MkrhcocVRv9BLgeheEArx536VjSoRFz1x91djJhkmviwUs
   ```
 
@@ -174,7 +174,7 @@ To run one container by hand, pass the labels and any `register` flags:
 ```sh
 docker run -d --name my-agent -p 127.0.0.1:38443:8443 -p 127.0.0.1:38081:8081 \
   --label org.agntcy/discover=true --label org.agntcy/agent-type=a2a \
-  -e SHADI_SLIM_AUTH=did -e SLIM_HUMAN_SEED=demo-human-seed \
+  -e POLIS_AUTH=did -e POLIS_HUMAN_SEED=demo-human-seed \
   -e SLIM_MEMBER_DIDS=did:key:z6MkrhcocVRv9BLgeheEArx536VjSoRFz1x91djJhkmviwUs \
   -e FAKE_HARNESS_SKILLS=software_engineering/code_generation \
   agentbridge-fake --skill software_engineering/code_generation \

@@ -23,14 +23,14 @@ use std::sync::Mutex;
 /// replies to them, so it must not inherit them (#484).
 pub const WITHHELD_FROM_HARNESS: &[&str] = &[
     // The human root secret every agent key is derived from.
-    "SLIM_HUMAN_SEED",
+    "POLIS_HUMAN_SEED",
     // One agent's pre-derived signing key (base64).
-    "SHADI_AGENT_KEY",
+    "POLIS_AGENT_KEY",
     // Where the keyring holding agent keys lives, and its password file.
-    "SHADI_KEYRING_PATH",
-    "SHADI_KEYRING_PASSWORD_FILE",
+    "POLIS_KEYRING_PATH",
+    "POLIS_KEYRING_PASSWORD_FILE",
     "SLIM_SHARED_SECRET",
-    "SHADI_SSH_PASSPHRASE",
+    "POLIS_SSH_PASSPHRASE",
     "SHADI_MEMORY_KEY",
     "SLIM_TLS_KEY",
     "A2A_TLS_KEY",
@@ -44,7 +44,7 @@ pub const WITHHELD_FROM_HARNESS: &[&str] = &[
     // it can read the whole vault.
     "OP_SERVICE_ACCOUNT_TOKEN",
     // The key of polis's credential vault (#474).
-    "SHADI_CREDENTIAL_KEY",
+    "POLIS_CREDENTIAL_KEY",
 ];
 
 /// Remove [`WITHHELD_FROM_HARNESS`] from `cmd`'s environment, whether inherited
@@ -57,17 +57,17 @@ pub fn withhold_secrets(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// For `dirctl`, which needs none of the `AGENTBRIDGE_*`, `SHADI_*` or `SLIM_*`
-/// settings: removes every `AGENTBRIDGE_*`, `SHADI_*` and `SLIM_*` variable, whether inherited or set on `cmd`, and the
-/// rest of [`WITHHELD_FROM_HARNESS`] except the DIR token, which is dirctl's
-/// own. Call it before setting dirctl's `DIRECTORY_CLIENT_*` variables.
+/// For `dirctl`, which needs none of the `AGENTBRIDGE_*`, `POLIS_*`, `SHADI_*` or `SLIM_*`
+/// settings: removes every such variable, whether inherited or set on `cmd`, and the rest of
+/// [`WITHHELD_FROM_HARNESS`] except the DIR token, which is dirctl's own. Call it before
+/// setting dirctl's `DIRECTORY_CLIENT_*` variables.
 pub fn withhold_for_dirctl(cmd: &mut Command) -> &mut Command {
     let names: Vec<_> = std::env::vars_os()
         .map(|(name, _)| name)
         .chain(cmd.get_envs().map(|(name, _)| name.to_owned()))
         .filter(|name| {
             let name = name.to_string_lossy();
-            name.starts_with("AGENTBRIDGE_") || name.starts_with("SHADI_") || name.starts_with("SLIM_")
+            ["AGENTBRIDGE_", "POLIS_", "SHADI_", "SLIM_"].iter().any(|prefix| name.starts_with(prefix))
         })
         .collect();
     for name in names {
@@ -170,12 +170,12 @@ mod tests {
     #[test]
     fn withheld_secrets_dont_reach_the_child() {
         let mut cmd = Command::new("/bin/sh");
-        cmd.env("SLIM_HUMAN_SEED", "root-secret")
+        cmd.env("POLIS_HUMAN_SEED", "root-secret")
             .env("A2A_TLS_KEY", "/keys/a2a.key")
-            .env("SHADI_AGENT_KEY", "agent-secret")
+            .env("POLIS_AGENT_KEY", "agent-secret")
             .env("HARNESS_OK", "kept")
             .arg("-c")
-            .arg("echo ${SLIM_HUMAN_SEED-unset} ${A2A_TLS_KEY-unset} ${SHADI_AGENT_KEY-unset} ${HARNESS_OK-unset}");
+            .arg("echo ${POLIS_HUMAN_SEED-unset} ${A2A_TLS_KEY-unset} ${POLIS_AGENT_KEY-unset} ${HARNESS_OK-unset}");
         withhold_secrets(&mut cmd);
 
         let out = cmd.output().unwrap();
@@ -187,9 +187,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn dirctl_gets_no_agentbridge_shadi_or_slim_settings_but_keeps_its_token() {
+    fn dirctl_gets_no_agentbridge_polis_shadi_or_slim_settings_but_keeps_its_token() {
         let mut cmd = Command::new("/bin/sh");
         cmd.env("SHADI_ANYTHING", "x")
+            .env("POLIS_ANYTHING", "x")
             .env("AGENTBRIDGE_ANYTHING", "x")
             .env("SLIM_ENDPOINT", "node:1")
             .env("A2A_TLS_KEY", "/keys/a2a.key")
@@ -198,7 +199,7 @@ mod tests {
             .env("HOME_OK", "kept")
             .arg("-c")
             .arg(
-                "echo ${SHADI_ANYTHING-unset} ${AGENTBRIDGE_ANYTHING-unset} ${SLIM_ENDPOINT-unset} ${A2A_TLS_KEY-unset} \
+                "echo ${SHADI_ANYTHING-unset} ${POLIS_ANYTHING-unset} ${AGENTBRIDGE_ANYTHING-unset} ${SLIM_ENDPOINT-unset} ${A2A_TLS_KEY-unset} \
                  ${OP_SERVICE_ACCOUNT_TOKEN-unset} ${DIRECTORY_CLIENT_GITHUB_TOKEN-unset} \
                  ${HOME_OK-unset}",
             );
@@ -207,7 +208,7 @@ mod tests {
         let out = cmd.output().unwrap();
         assert_eq!(
             String::from_utf8_lossy(&out.stdout).trim(),
-            "unset unset unset unset unset gh kept"
+            "unset unset unset unset unset unset gh kept"
         );
     }
 

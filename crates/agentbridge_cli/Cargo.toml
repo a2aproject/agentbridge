@@ -16,7 +16,7 @@ agentbridge = { package = "agntcy-agentbridge", version = "0.7.2", path = "../ag
 agentbridge_transport_slim = { package = "agntcy-agentbridge-transport-slim", version = "0.7.0", path = "../agentbridge_transport_slim" }
 agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.8.0", path = "../agentbridge_mas" }
 agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.5.2", path = "../agentbridge_a2a" }
-polis_telemetry = { package = "agntcy-polis-telemetry", version = "0.2.0" }
+polis_telemetry = { package = "agntcy-polis-telemetry", version = "0.3.0" }
 slim_bindings = { package = "agntcy-slim-bindings", version = "3.5.1" }
 # Not used directly: holds the transitive mls-rs line together. slim-persistence
 # 0.1.1 moved to mls-rs 0.56 in a patch release while slim-mls 0.3.10 is on 0.54,
@@ -36,9 +36,9 @@ a2a-pb = { version = "0.4.0" }
 tonic = { version = "0.14", features = ["transport"] }
 tonic-tls = { version = "0.7", default-features = false, features = ["rustls"] }
 rustls-pki-types = "1.9"
-polis_secrets = { package = "agntcy-polis-secrets", version = "0.5.2" }
-polis_identity = { package = "agntcy-polis-identity", version = "0.5.0" }
-polis_credential = { package = "agntcy-polis-credential", version = "0.1.0" }
+polis_secrets = { package = "agntcy-polis-secrets", version = "0.6.0" }
+polis_identity = { package = "agntcy-polis-identity", version = "0.6.0" }
+polis_credential = { package = "agntcy-polis-credential", version = "0.2.0" }
 async-trait = "0.1"
 futures = "0.3"
 anyhow = "1"
@@ -66,7 +66,7 @@ tempfile = "3.27"
 libc = "0.2"
 
 [dev-dependencies]
-polis_credential = { package = "agntcy-polis-credential", version = "0.1.0", features = ["testkit"] }
+polis_credential = { package = "agntcy-polis-credential", version = "0.2.0", features = ["testkit"] }
 opentelemetry = "0.33"
 opentelemetry_sdk = { version = "0.33", features = ["testing"] }
 tempfile = "3.27"

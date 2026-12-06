@@ -27,14 +27,14 @@ fn release_claims() -> Vec<String> {
         .collect()
 }
 
-/// An explicit `SHADI_CREDENTIAL_BACKEND` is obeyed. Without one, an exported
-/// `SHADI_CREDENTIAL_DB` or `SHADI_CREDENTIAL_KEY` selects sqlcipher, as in
+/// An explicit `POLIS_CREDENTIAL_BACKEND` is obeyed. Without one, an exported
+/// `POLIS_CREDENTIAL_DB` or `POLIS_CREDENTIAL_KEY` selects sqlcipher, as in
 /// `polisctl credential`: a vault opened differently would look like
 /// "no credential found".
 fn open_vault() -> Result<Box<dyn polis_credential::CredentialVault>, String> {
-    let db = std::env::var_os("SHADI_CREDENTIAL_DB").map(std::path::PathBuf::from);
-    let key = std::env::var("SHADI_CREDENTIAL_KEY").ok();
-    let explicit = std::env::var("SHADI_CREDENTIAL_BACKEND").ok();
+    let db = std::env::var_os("POLIS_CREDENTIAL_DB").map(std::path::PathBuf::from);
+    let key = std::env::var("POLIS_CREDENTIAL_KEY").ok();
+    let explicit = std::env::var("POLIS_CREDENTIAL_BACKEND").ok();
     let backend = choose_backend(
         explicit.as_deref(),
         db.is_some() || key.is_some(),
@@ -52,7 +52,7 @@ fn choose_backend(
     match explicit {
         Some(name) => name
             .parse()
-            .map_err(|e| format!("SHADI_CREDENTIAL_BACKEND: {e}")),
+            .map_err(|e| format!("POLIS_CREDENTIAL_BACKEND: {e}")),
         None if db_or_key_given => Ok(polis_credential::VaultBackend::SqlCipher),
         None => Ok(default()),
     }
@@ -153,7 +153,7 @@ mod tests {
     fn unparsable_backend_names_the_variable() {
         let err = choose_backend(Some("bogus"), false, || VaultBackend::Keychain)
             .expect_err("not a backend");
-        assert!(err.contains("SHADI_CREDENTIAL_BACKEND"), "{err}");
+        assert!(err.contains("POLIS_CREDENTIAL_BACKEND"), "{err}");
     }
 
     #[test]
@@ -249,11 +249,11 @@ mod tests {
 
         let _env = FullEnv::set(&[
             ("AGENTBRIDGE_RELEASE_CLAIMS", "groups"),
-            ("SHADI_CREDENTIAL_BACKEND", "sqlcipher"),
-            ("SHADI_CREDENTIAL_DB", db.to_str().unwrap()),
-            ("SHADI_CREDENTIAL_KEY", "test-key"),
-            ("SHADI_SLIM_AUTH", "did"),
-            ("SLIM_HUMAN_SEED", seed),
+            ("POLIS_CREDENTIAL_BACKEND", "sqlcipher"),
+            ("POLIS_CREDENTIAL_DB", db.to_str().unwrap()),
+            ("POLIS_CREDENTIAL_KEY", "test-key"),
+            ("POLIS_AUTH", "did"),
+            ("POLIS_HUMAN_SEED", seed),
         ]);
 
         let token = present(&challenge_json, agent_id, Some(peer_did)).expect("presents");

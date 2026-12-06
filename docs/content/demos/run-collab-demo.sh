@@ -169,7 +169,7 @@ for a in "${AGENTS[@]}"; do
     register_args+=(--slim-endpoint "$SLIM_ENDPOINT")
   fi
   register_env=(
-    SHADI_AGENT_ID="$a"
+    POLIS_AGENT_ID="$a"
     TMPDIR="$AGENTBRIDGE_TMP_DIR"
     AGENTBRIDGE_A2A_FORWARD=1
     AGENTBRIDGE_A2A_PEERS="$AGENTBRIDGE_A2A_PEERS"
@@ -199,7 +199,7 @@ case "$TRANSPORT" in
   http+json) LEASE_MARK="http+json://" ;;
 esac
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  env SHADI_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
+  env POLIS_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
   n=$(grep -c "$LEASE_MARK" "$LOG/list-local.log" 2>/dev/null || true)
   [ "${n:-0}" -ge "${#AGENTS[@]}" ] && break
   sleep 1
@@ -402,7 +402,7 @@ run_problem() {
     build_prompt "$goal" "$src" "$testlog" "$agent" "$hop" "$last_share" >"$prompt_file"
 
     step "problem $name — hop $hop / $max_hops → $agent (max 2 lines; agent picks next)"
-    env SHADI_AGENT_ID=avatar "$AB" delegate "$(cat "$prompt_file")" \
+    env POLIS_AGENT_ID=avatar "$AB" delegate "$(cat "$prompt_file")" \
       --to "$agent" --agent-id avatar --endpoint "$SLIM_ENDPOINT" \
       >"$raw_file" 2>&1 || true
     extract_response <"$raw_file" >"$LOG/${turn_id}.reply"

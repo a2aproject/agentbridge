@@ -25,8 +25,8 @@ use agentbridge_mas::{
 /// re-prove the agent DID, optionally escalate (`AGENTBRIDGE_AUTH_REQUIRED_POLICY=ask`),
 /// then deny with a reason on timeout or repeat bound.
 ///
-/// Coding-agent adapters authenticate via DID/keys only (`SHADI_SLIM_AUTH=did`,
-/// `SLIM_HUMAN_SEED`, `SLIM_MEMBER_DIDS`) — shared secrets are not supported.
+/// Coding-agent adapters authenticate via DID/keys only (`POLIS_AUTH=did`,
+/// `POLIS_HUMAN_SEED`, `SLIM_MEMBER_DIDS`) — shared secrets are not supported.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     prompt: &str,

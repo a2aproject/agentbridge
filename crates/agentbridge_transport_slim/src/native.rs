@@ -234,7 +234,7 @@ fn resolve_endpoint() -> String {
 
 fn resolve_local_name() -> Result<String, String> {
     let custom = crate::env::var(&crate::env::SLIM_LOCAL_NAME);
-    let agent_id = std::env::var("SHADI_AGENT_ID").ok();
+    let agent_id = std::env::var("POLIS_AGENT_ID").ok();
     resolve_local_name_value(custom.as_deref(), agent_id.as_deref())
 }
 
@@ -704,7 +704,7 @@ mod tests {
         let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
-        let _agent_id = ScopedEnvVar::set("SHADI_AGENT_ID", "avatar");
+        let _agent_id = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
         let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
@@ -754,7 +754,7 @@ mod tests {
         let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
-        let _agent_id = ScopedEnvVar::set("SHADI_AGENT_ID", "secops-a");
+        let _agent_id = ScopedEnvVar::set("POLIS_AGENT_ID", "secops-a");
         let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");

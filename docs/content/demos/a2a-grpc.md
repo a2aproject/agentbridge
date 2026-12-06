@@ -45,7 +45,7 @@ TRANSPORT=jsonrpc PROBLEM=fifo bash docs/content/demos/run-collab-demo.sh
 
 ## What this shows
 
-- **No SLIM node** — `register --a2a-listen 127.0.0.1:<port> --a2a-binding grpc|jsonrpc|http+json`. Identity is still `SHADI_SLIM_AUTH=did` / `SLIM_HUMAN_SEED` / `SLIM_MEMBER_DIDS` from [demo-env.sh](demo-env.sh).
+- **No SLIM node** — `register --a2a-listen 127.0.0.1:<port> --a2a-binding grpc|jsonrpc|http+json`. Identity is still `POLIS_AUTH=did` / `POLIS_HUMAN_SEED` / `SLIM_MEMBER_DIDS` from [demo-env.sh](demo-env.sh).
 - **DID is the name** — `list --local` prints `did=did:key:…` and a locator URI (`grpc://…`, `jsonrpc://…`, `http+json://…`). `delegate --to did:key:…` looks up the current locator. `--a2a-url` is a locator override only (`jsonrpc://host:port` or a bare `http://` plus `--a2a-binding`).
 - **NEXT over the same binding** — with `AGENTBRIDGE_A2A_FORWARD=1` the finishing listener dispatches `HANDOFF` to the peer named in `NEXT`, using that peer's lease locator and DID. Avatar only starts hop 1 and follows the choice for the next coding `delegate`.
 - **Sandbox** — `register --a2a-listen` still requires a sandbox that blocks network by default, such as [shadi](https://github.com/agntcy/shadi)'s `shadictl --net-block` plus `--net-allow` on each listen port (and the peer ports, so NEXT can connect), or `docker run --network=none` with those ports published.

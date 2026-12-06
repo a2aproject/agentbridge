@@ -425,8 +425,8 @@ fn did_auth_for(agent: &AgentIdentity, member_dids: &str) -> Result<SlimAuth, Id
 
 /// Resolve how `agent_id` should authenticate to the SLIM mesh, from the environment.
 ///
-/// Returns `Some(..)` iff `SHADI_SLIM_AUTH=did`, in which case the agent key is
-/// derived from `SLIM_HUMAN_SEED` (or read from `SHADI_AGENT_KEY`) and the
+/// Returns `Some(..)` iff `POLIS_AUTH=did`, in which case the agent key is
+/// derived from `POLIS_HUMAN_SEED` (or read from `POLIS_AGENT_KEY`) and the
 /// allow-list is `SLIM_MEMBER_DIDS` (comma-separated `did:key`s). Returns `None` for any other mode, signalling the
 /// caller to fall back to its own shared secret. This is the single env contract
 /// shared by every `create_app` site.
@@ -437,7 +437,7 @@ fn did_auth_for(agent: &AgentIdentity, member_dids: &str) -> Result<SlimAuth, Id
 /// `Some(Err(..))`. Flows that support open admission use
 /// [`require_did_auth_for_peer`] instead.
 pub fn did_auth_from_env(agent_id: &str) -> Option<Result<SlimAuth, IdentityError>> {
-    let mode = std::env::var("SHADI_SLIM_AUTH").unwrap_or_default();
+    let mode = std::env::var("POLIS_AUTH").unwrap_or_default();
     if !mode.eq_ignore_ascii_case("did") {
         return None;
     }
@@ -455,8 +455,8 @@ pub fn did_auth_from_env(agent_id: &str) -> Option<Result<SlimAuth, IdentityErro
 pub fn require_did_auth_from_env(agent_id: &str) -> Result<SlimAuth, IdentityError> {
     did_auth_from_env(agent_id).unwrap_or_else(|| {
         Err(IdentityError::Config(
-            "coding-agent adapters must authenticate via DID (set SHADI_SLIM_AUTH=did, \
-             SLIM_HUMAN_SEED or SHADI_AGENT_KEY, SLIM_MEMBER_DIDS); shared secrets are not \
+            "coding-agent adapters must authenticate via DID (set POLIS_AUTH=did, \
+             POLIS_HUMAN_SEED or POLIS_AGENT_KEY, SLIM_MEMBER_DIDS); shared secrets are not \
              permitted"
                 .to_string(),
         ))
@@ -473,7 +473,7 @@ const ADMISSION_ECHO_MAX_CHARS: usize = 32;
 ///
 /// The switch is explicit: nothing infers the mode from whether
 /// `SLIM_MEMBER_DIDS` happens to be set. Only meaningful under
-/// `SHADI_SLIM_AUTH=did`.
+/// `POLIS_AUTH=did`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlimAdmission {
     /// `SLIM_MEMBER_DIDS` is the required allow-list (the default).
@@ -515,7 +515,7 @@ fn sanitized_echo(raw: &str) -> String {
 ///
 /// - `raw` unset or blank after trimming: [`SlimAdmission::Closed`].
 /// - `raw` is `open` (trimmed; ASCII case-insensitive, like the `did` check of
-///   `SHADI_SLIM_AUTH`): [`SlimAdmission::Open`].
+///   `POLIS_AUTH`): [`SlimAdmission::Open`].
 /// - anything else: [`IdentityError::Config`] naming the variable and the
 ///   accepted values; never silently closed or open.
 /// - `open` together with a non-blank `member_dids`: [`IdentityError::Config`],
@@ -574,18 +574,18 @@ const OPEN_NOT_SUPPORTED_BY_ALLOW_LIST: &str =
 /// Pins the verifier to `{peer_did, own DID}` and never reads `SLIM_MEMBER_DIDS`,
 /// so under open admission a caller trusts the peer it dialled, not any `did:key`.
 /// The own DID is included because SLIM's MLS Welcome verifies every member
-/// credential, the caller's own among them. Needs `SHADI_SLIM_AUTH=did` and
-/// `SLIM_HUMAN_SEED`; a missing or malformed `peer_did` is an error, never a
+/// credential, the caller's own among them. Needs `POLIS_AUTH=did` and
+/// `POLIS_HUMAN_SEED`; a missing or malformed `peer_did` is an error, never a
 /// fallback to the env allow-list.
 pub fn require_did_auth_for_peer(
     agent_id: &str,
     peer_did: &str,
 ) -> Result<SlimAuth, IdentityError> {
-    let mode = std::env::var("SHADI_SLIM_AUTH").unwrap_or_default();
+    let mode = std::env::var("POLIS_AUTH").unwrap_or_default();
     if !mode.eq_ignore_ascii_case("did") {
         return Err(IdentityError::Config(
-            "coding-agent adapters must authenticate via DID (set SHADI_SLIM_AUTH=did \
-             and SLIM_HUMAN_SEED); shared secrets are not permitted"
+            "coding-agent adapters must authenticate via DID (set POLIS_AUTH=did \
+             and POLIS_HUMAN_SEED); shared secrets are not permitted"
                 .to_string(),
         ));
     }
@@ -630,7 +630,7 @@ fn resolve_did_env(agent_id: &str) -> Result<SlimAuth, IdentityError> {
     }
     let agent = agent_identity_from_env(agent_id)?;
     let members = std::env::var("SLIM_MEMBER_DIDS").map_err(|_| {
-        IdentityError::Config("SHADI_SLIM_AUTH=did requires SLIM_MEMBER_DIDS".to_string())
+        IdentityError::Config("POLIS_AUTH=did requires SLIM_MEMBER_DIDS".to_string())
     })?;
     did_auth_for(&agent, &members)
 }
@@ -847,7 +847,7 @@ mod tests {
         let member = AgentIdentity::derive(b"human", "avatar").unwrap().did();
 
         env::remove_var("AGENTBRIDGE_SLIM_ADMISSION");
-        env::remove_var("SHADI_SLIM_AUTH");
+        env::remove_var("POLIS_AUTH");
         assert!(did_auth_from_env("avatar").is_none());
         // require_did_auth_from_env never falls back — not-DID-mode is a hard error.
         assert!(matches!(
@@ -855,8 +855,8 @@ mod tests {
             Err(IdentityError::Config(_))
         ));
 
-        env::set_var("SHADI_SLIM_AUTH", "did");
-        env::set_var("SLIM_HUMAN_SEED", "human");
+        env::set_var("POLIS_AUTH", "did");
+        env::set_var("POLIS_HUMAN_SEED", "human");
         env::set_var("SLIM_MEMBER_DIDS", &member);
         assert!(matches!(
             did_auth_from_env("avatar"),
@@ -867,13 +867,13 @@ mod tests {
             Ok(SlimAuth::Did { .. })
         ));
 
-        env::remove_var("SLIM_HUMAN_SEED");
+        env::remove_var("POLIS_HUMAN_SEED");
         assert!(matches!(
             did_auth_from_env("avatar"),
             Some(Err(IdentityError::Config(_)))
         ));
 
-        env::remove_var("SHADI_SLIM_AUTH");
+        env::remove_var("POLIS_AUTH");
         env::remove_var("SLIM_MEMBER_DIDS");
     }
 
@@ -960,8 +960,8 @@ mod tests {
         let own = AgentIdentity::derive(b"human", "avatar").unwrap().did();
         let peer = AgentIdentity::derive(b"human", "peer").unwrap().did();
         let third = AgentIdentity::derive(b"human", "third").unwrap().did();
-        env::set_var("SHADI_SLIM_AUTH", "DID");
-        env::set_var("SLIM_HUMAN_SEED", "human");
+        env::set_var("POLIS_AUTH", "DID");
+        env::set_var("POLIS_HUMAN_SEED", "human");
 
         // Works with no allow-list at all (open admission).
         env::remove_var("SLIM_MEMBER_DIDS");
@@ -978,8 +978,8 @@ mod tests {
             Err(IdentityError::InvalidDid(_))
         ));
 
-        env::remove_var("SHADI_SLIM_AUTH");
-        env::remove_var("SLIM_HUMAN_SEED");
+        env::remove_var("POLIS_AUTH");
+        env::remove_var("POLIS_HUMAN_SEED");
         env::remove_var("SLIM_MEMBER_DIDS");
     }
 
@@ -989,12 +989,12 @@ mod tests {
         let _guard = crate::auth::lock_slim_auth_env();
         let peer = AgentIdentity::derive(b"human", "peer").unwrap().did();
         env::remove_var("SLIM_MEMBER_DIDS");
-        env::set_var("SLIM_HUMAN_SEED", "human");
+        env::set_var("POLIS_HUMAN_SEED", "human");
 
         for mode in [None, Some("shared-secret"), Some("")] {
             match mode {
-                Some(m) => env::set_var("SHADI_SLIM_AUTH", m),
-                None => env::remove_var("SHADI_SLIM_AUTH"),
+                Some(m) => env::set_var("POLIS_AUTH", m),
+                None => env::remove_var("POLIS_AUTH"),
             }
             match require_did_auth_for_peer("avatar", &peer) {
                 Err(IdentityError::Config(msg)) => {
@@ -1004,14 +1004,14 @@ mod tests {
             }
         }
 
-        env::set_var("SHADI_SLIM_AUTH", "did");
-        env::remove_var("SLIM_HUMAN_SEED");
+        env::set_var("POLIS_AUTH", "did");
+        env::remove_var("POLIS_HUMAN_SEED");
         match require_did_auth_for_peer("avatar", &peer) {
-            Err(IdentityError::Config(msg)) => assert!(msg.contains("SLIM_HUMAN_SEED"), "{msg}"),
+            Err(IdentityError::Config(msg)) => assert!(msg.contains("POLIS_HUMAN_SEED"), "{msg}"),
             _ => panic!("a missing seed must be a config error"),
         }
 
-        env::remove_var("SHADI_SLIM_AUTH");
+        env::remove_var("POLIS_AUTH");
     }
 
     fn config_msg(r: Result<SlimAdmission, IdentityError>) -> String {
@@ -1189,8 +1189,8 @@ mod tests {
     fn allow_list_builders_fail_closed_under_open_and_on_a_bad_switch() {
         use std::env;
         let _guard = crate::auth::lock_slim_auth_env();
-        env::set_var("SHADI_SLIM_AUTH", "did");
-        env::set_var("SLIM_HUMAN_SEED", "human");
+        env::set_var("POLIS_AUTH", "did");
+        env::set_var("POLIS_HUMAN_SEED", "human");
         env::remove_var("SLIM_MEMBER_DIDS");
 
         // Open: not an allow-list flow, whatever else is configured.
@@ -1254,43 +1254,43 @@ mod tests {
         env::remove_var("SLIM_MEMBER_DIDS");
         match require_did_auth_from_env("avatar") {
             Err(IdentityError::Config(msg)) => {
-                assert_eq!(msg, "SHADI_SLIM_AUTH=did requires SLIM_MEMBER_DIDS")
+                assert_eq!(msg, "POLIS_AUTH=did requires SLIM_MEMBER_DIDS")
             }
             _ => panic!("closed needs SLIM_MEMBER_DIDS"),
         }
 
         // Outside DID mode the admission switch is not consulted.
         env::set_var("AGENTBRIDGE_SLIM_ADMISSION", "open-mode");
-        env::set_var("SHADI_SLIM_AUTH", "shared-secret");
+        env::set_var("POLIS_AUTH", "shared-secret");
         assert!(did_auth_from_env("avatar").is_none());
 
         env::remove_var("AGENTBRIDGE_SLIM_ADMISSION");
-        env::remove_var("SHADI_SLIM_AUTH");
-        env::remove_var("SLIM_HUMAN_SEED");
+        env::remove_var("POLIS_AUTH");
+        env::remove_var("POLIS_HUMAN_SEED");
     }
 
     #[test]
     fn agent_identity_from_env_requires_did_mode_not_members() {
         use std::env;
         let _guard = crate::auth::lock_slim_auth_env();
-        env::set_var("SLIM_HUMAN_SEED", "human");
+        env::set_var("POLIS_HUMAN_SEED", "human");
         env::remove_var("SLIM_MEMBER_DIDS");
 
-        env::remove_var("SHADI_SLIM_AUTH");
+        env::remove_var("POLIS_AUTH");
         assert!(matches!(
             agent_identity_from_env("avatar"),
             Err(IdentityError::Config(_))
         ));
-        env::set_var("SHADI_SLIM_AUTH", "shared-secret");
+        env::set_var("POLIS_AUTH", "shared-secret");
         assert!(agent_identity_from_env("avatar").is_err());
 
-        env::set_var("SHADI_SLIM_AUTH", "DID");
+        env::set_var("POLIS_AUTH", "DID");
         let id = agent_identity_from_env("avatar").expect("no member list needed");
         let expected = AgentIdentity::derive(b"human", "avatar").unwrap().did();
         assert_eq!(id.did(), expected);
 
-        env::remove_var("SHADI_SLIM_AUTH");
-        env::remove_var("SLIM_HUMAN_SEED");
+        env::remove_var("POLIS_AUTH");
+        env::remove_var("POLIS_HUMAN_SEED");
     }
 
     fn now_secs() -> u64 {
@@ -1556,33 +1556,33 @@ mod tests {
         let _guard = crate::auth::lock_slim_auth_env();
         let derived = AgentIdentity::derive(b"human", "avatar").unwrap();
         let b64 = base64::engine::general_purpose::STANDARD.encode(derived.signing_key_bytes());
-        env::remove_var("SLIM_HUMAN_SEED");
-        env::set_var("SHADI_SLIM_AUTH", "did");
+        env::remove_var("POLIS_HUMAN_SEED");
+        env::set_var("POLIS_AUTH", "did");
 
-        env::set_var("SHADI_AGENT_KEY", format!("{b64}\n"));
+        env::set_var("POLIS_AGENT_KEY", format!("{b64}\n"));
         let id = agent_identity_from_env("other-name").expect("key loads");
         assert_eq!(id.did(), derived.did());
 
-        env::remove_var("SHADI_SLIM_AUTH");
+        env::remove_var("POLIS_AUTH");
         assert!(agent_identity_from_env("avatar").is_err());
-        env::set_var("SHADI_SLIM_AUTH", "did");
+        env::set_var("POLIS_AUTH", "did");
 
-        env::set_var("SLIM_HUMAN_SEED", "human");
+        env::set_var("POLIS_HUMAN_SEED", "human");
         let err = agent_identity_from_env("avatar").err().expect("rejected");
         assert!(matches!(err, IdentityError::Config(_)));
         assert!(!err.to_string().contains(&b64));
-        env::remove_var("SLIM_HUMAN_SEED");
+        env::remove_var("POLIS_HUMAN_SEED");
 
         let short = base64::engine::general_purpose::STANDARD.encode([7u8; 16]);
         for bad in ["not*base64*secret", short.as_str()] {
-            env::set_var("SHADI_AGENT_KEY", bad);
+            env::set_var("POLIS_AGENT_KEY", bad);
             let err = agent_identity_from_env("avatar").err().expect("rejected");
             assert!(matches!(err, IdentityError::Config(_)));
             assert!(!err.to_string().contains(bad), "{err}");
         }
 
-        env::remove_var("SHADI_AGENT_KEY");
-        env::remove_var("SHADI_SLIM_AUTH");
+        env::remove_var("POLIS_AGENT_KEY");
+        env::remove_var("POLIS_AUTH");
     }
 
     #[test]
@@ -1592,40 +1592,40 @@ mod tests {
         let _guard = crate::auth::lock_slim_auth_env();
         let derived = AgentIdentity::derive(b"human", "avatar").unwrap();
         let b64 = base64::engine::general_purpose::STANDARD.encode(derived.signing_key_bytes());
-        env::set_var("SHADI_SLIM_AUTH", "did");
-        env::set_var("SHADI_AGENT_KEY", &b64);
+        env::set_var("POLIS_AUTH", "did");
+        env::set_var("POLIS_AGENT_KEY", &b64);
 
         for blank in ["", "  "] {
-            env::set_var("SLIM_HUMAN_SEED", blank);
+            env::set_var("POLIS_HUMAN_SEED", blank);
             let id = agent_identity_from_env("avatar").expect("blank seed is unset");
             assert_eq!(id.did(), derived.did());
         }
 
-        env::remove_var("SHADI_AGENT_KEY");
-        env::set_var("SLIM_HUMAN_SEED", "");
+        env::remove_var("POLIS_AGENT_KEY");
+        env::set_var("POLIS_HUMAN_SEED", "");
         let err = agent_identity_from_env("avatar").err().expect("nothing set");
         assert!(matches!(err, IdentityError::Config(_)));
-        env::remove_var("SLIM_HUMAN_SEED");
-        env::remove_var("SHADI_SLIM_AUTH");
+        env::remove_var("POLIS_HUMAN_SEED");
+        env::remove_var("POLIS_AUTH");
     }
 
     #[test]
     fn blank_agent_key_env_is_unset() {
         use std::env;
         let _guard = crate::auth::lock_slim_auth_env();
-        env::set_var("SHADI_SLIM_AUTH", "did");
-        env::set_var("SLIM_HUMAN_SEED", "human");
+        env::set_var("POLIS_AUTH", "did");
+        env::set_var("POLIS_HUMAN_SEED", "human");
         let expected = AgentIdentity::derive(b"human", "avatar").unwrap().did();
         for blank in ["", "  \n"] {
-            env::set_var("SHADI_AGENT_KEY", blank);
+            env::set_var("POLIS_AGENT_KEY", blank);
             assert_eq!(agent_identity_from_env("avatar").unwrap().did(), expected);
         }
 
-        env::set_var("SHADI_AGENT_KEY", "");
-        env::remove_var("SLIM_HUMAN_SEED");
+        env::set_var("POLIS_AGENT_KEY", "");
+        env::remove_var("POLIS_HUMAN_SEED");
         assert!(agent_identity_from_env("avatar").is_err());
 
-        env::remove_var("SHADI_AGENT_KEY");
-        env::remove_var("SHADI_SLIM_AUTH");
+        env::remove_var("POLIS_AGENT_KEY");
+        env::remove_var("POLIS_AUTH");
     }
 }

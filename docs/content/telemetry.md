@@ -13,10 +13,10 @@ below.
   - Example: `http://localhost:4318`
 - `OTEL_SERVICE_NAME`: Override the reported service name.
   - Default: `agentbridge`, for every agentbridge command.
-- `SHADI_OTEL_CONSOLE`: Honoured by other consumers of the shared telemetry
+- `POLIS_OTEL_CONSOLE`: Honoured by other consumers of the shared telemetry
   crate; agentbridge ignores it, because its console output follows
   `RUST_LOG`.
-- `SHADI_OTEL_FILE`: Write JSON trace logs to a local file (one JSON object per line).
+- `POLIS_OTEL_FILE`: Write JSON trace logs to a local file (one JSON object per line).
 
 ## Local Collector Setup
 
@@ -55,10 +55,10 @@ agentbridge list --local
 
 ## Local Trace Files
 
-To write trace records directly to disk, set `SHADI_OTEL_FILE`:
+To write trace records directly to disk, set `POLIS_OTEL_FILE`:
 
 ```bash
-export SHADI_OTEL_FILE=./traces.jsonl
+export POLIS_OTEL_FILE=./traces.jsonl
 agentbridge list --local
 ```
 
@@ -67,13 +67,12 @@ documents a `trace` command for reading such a file.
 
 ## Notes
 
-- When `OTEL_EXPORTER_OTLP_ENDPOINT` is unset and `SHADI_OTEL_CONSOLE` is not enabled,
+- When `OTEL_EXPORTER_OTLP_ENDPOINT` is unset and `POLIS_OTEL_CONSOLE` is not enabled,
   tracing is a no-op.
 - agentbridge exports spans at `info` and above, whatever `RUST_LOG` says; its console
   output keeps `RUST_LOG`, `warn` by default.
-- The `service.namespace` resource attribute is `shadi`. polis's telemetry crate
-  sets it, so spans from the three repositories still correlate; renaming it is
-  polis's to do.
+- The `service.namespace` resource attribute is `polis`. polis's telemetry crate
+  sets it, so spans from the repositories that use it correlate.
 
 ## Next steps
 

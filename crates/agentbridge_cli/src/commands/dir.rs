@@ -385,7 +385,7 @@ fn ingest_dirctl_token(cache_path: &PathBuf, token_key: &str) -> Result<(), Stri
 }
 
 
-/// A `dirctl` command that inherits none of the `SHADI_*` or `SLIM_*` settings, seeds
+/// A `dirctl` command that inherits none of the `POLIS_*`, `SHADI_*` or `SLIM_*` settings, seeds
 /// and agent keys included; only the DIR token is passed on.
 fn dirctl_command() -> Command {
     let mut cmd = Command::new(dirctl_binary());

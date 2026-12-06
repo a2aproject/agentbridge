@@ -401,14 +401,14 @@ pub(crate) fn invite_targets(
 /// A group's trust set is meaningless under shared-secret auth: every peer
 /// presents the same secret, so the DID allow-list admits nobody in particular.
 pub(crate) fn require_did_auth_for_group() -> Result<(), String> {
-    if std::env::var("SHADI_SLIM_AUTH")
+    if std::env::var("POLIS_AUTH")
         .unwrap_or_default()
         .eq_ignore_ascii_case("did")
     {
         return Ok(());
     }
-    Err("`slim group` requires DID auth (set SHADI_SLIM_AUTH=did, plus SLIM_HUMAN_SEED or \
-         SHADI_AGENT_KEY) — a group's trust set is meaningless under shared-secret auth"
+    Err("`slim group` requires DID auth (set POLIS_AUTH=did, plus POLIS_HUMAN_SEED or \
+         POLIS_AGENT_KEY) — a group's trust set is meaningless under shared-secret auth"
         .to_string())
 }
 
@@ -597,8 +597,8 @@ pub(crate) fn resolve_default_shared_secret() -> Result<String, String> {
 
 /// Resolve how this agent authenticates to the SLIM mesh.
 ///
-/// `SHADI_SLIM_AUTH=did` selects DID-JWT admission (agent key derived from
-/// `SLIM_HUMAN_SEED` or injected as `SHADI_AGENT_KEY`, allow-list
+/// `POLIS_AUTH=did` selects DID-JWT admission (agent key derived from
+/// `POLIS_HUMAN_SEED` or injected as `POLIS_AGENT_KEY`, allow-list
 /// `SLIM_MEMBER_DIDS`); anything else uses the
 /// shared-secret mesh key. The DID env contract lives in
 /// [`agentbridge_transport_slim::auth::did_auth_from_env`], shared by every `create_app` site.
@@ -612,7 +612,7 @@ pub(crate) fn resolve_slim_auth(agent_id: &str) -> Result<agentbridge_transport_
 }
 
 /// The DID identity to display for `agent_id` when DID auth is active: its
-/// `did:key` (derived from `SLIM_HUMAN_SEED` or from `SHADI_AGENT_KEY`) plus the human DID it belongs to (`SLIM_HUMAN_DID`, optional). Returns
+/// `did:key` (derived from `POLIS_HUMAN_SEED` or from `POLIS_AGENT_KEY`) plus the human DID it belongs to (`SLIM_HUMAN_DID`, optional). Returns
 /// `None` under shared-secret auth, so callers keep their legacy output.
 fn did_identity_for_display(agent_id: &str) -> Option<(String, Option<String>)> {
     let agent = polis_identity::agent_identity_from_env(agent_id).ok()?;
@@ -658,7 +658,7 @@ fn resolve_endpoint() -> String {
 
 fn resolve_local_name() -> Result<String, String> {
     let custom = agentbridge_transport_slim::env::var(&agentbridge_transport_slim::env::SLIM_LOCAL_NAME);
-    let agent_id = std::env::var("SHADI_AGENT_ID").ok();
+    let agent_id = std::env::var("POLIS_AGENT_ID").ok();
     resolve_local_name_value(custom.as_deref(), agent_id.as_deref())
 }
 
@@ -777,11 +777,11 @@ mod tests {
     #[test]
     fn group_requires_did_auth() {
         let _guard = lock_env();
-        let _auth = ScopedEnvVar::set("SHADI_SLIM_AUTH", "shared-secret");
+        let _auth = ScopedEnvVar::set("POLIS_AUTH", "shared-secret");
         let err = require_did_auth_for_group().expect_err("shared secret must be refused");
         assert!(err.contains("requires DID auth"), "{err}");
 
-        let _did = ScopedEnvVar::set("SHADI_SLIM_AUTH", "DID");
+        let _did = ScopedEnvVar::set("POLIS_AUTH", "DID");
         require_did_auth_for_group().expect("did auth is accepted, case-insensitively");
     }
 
@@ -843,8 +843,8 @@ mod tests {
     #[test]
     fn did_identity_for_display_selects_did_mode() {
         let _guard = lock_env();
-        let _auth = ScopedEnvVar::set("SHADI_SLIM_AUTH", "did");
-        let _seed = ScopedEnvVar::set("SLIM_HUMAN_SEED", "human-root");
+        let _auth = ScopedEnvVar::set("POLIS_AUTH", "did");
+        let _seed = ScopedEnvVar::set("POLIS_HUMAN_SEED", "human-root");
         let _human = ScopedEnvVar::set("SLIM_HUMAN_DID", "did:key:zHUMAN");
 
         let (did, human) = did_identity_for_display("avatar").expect("did identity");
@@ -860,10 +860,10 @@ mod tests {
         use base64::Engine as _;
         let _guard = lock_env();
         let key = [7u8; 32];
-        let _auth = ScopedEnvVar::set("SHADI_SLIM_AUTH", "did");
-        let _seed = ScopedEnvVar::unset("SLIM_HUMAN_SEED");
+        let _auth = ScopedEnvVar::set("POLIS_AUTH", "did");
+        let _seed = ScopedEnvVar::unset("POLIS_HUMAN_SEED");
         let _key = ScopedEnvVar::set(
-            "SHADI_AGENT_KEY",
+            "POLIS_AGENT_KEY",
             base64::engine::general_purpose::STANDARD.encode(key),
         );
 
@@ -875,7 +875,7 @@ mod tests {
     #[test]
     fn did_identity_for_display_none_under_shared_secret() {
         let _guard = lock_env();
-        let _auth = ScopedEnvVar::unset("SHADI_SLIM_AUTH");
+        let _auth = ScopedEnvVar::unset("POLIS_AUTH");
         assert!(did_identity_for_display("avatar").is_none());
     }
 
@@ -925,9 +925,9 @@ mod tests {
     fn whoami_reports_moderator_did_and_human() {
         let _guard = lock_env();
         let _custom = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
-        let _agent = ScopedEnvVar::set("SHADI_AGENT_ID", "avatar");
-        let _auth = ScopedEnvVar::set("SHADI_SLIM_AUTH", "did");
-        let _seed = ScopedEnvVar::set("SLIM_HUMAN_SEED", "human-root");
+        let _agent = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
+        let _auth = ScopedEnvVar::set("POLIS_AUTH", "did");
+        let _seed = ScopedEnvVar::set("POLIS_HUMAN_SEED", "human-root");
         let _human = ScopedEnvVar::set("SLIM_HUMAN_DID", "did:key:zHUMAN");
 
         let mut state = SlimShellState::new();
@@ -943,8 +943,8 @@ mod tests {
     fn whoami_shared_secret_has_no_did_lines() {
         let _guard = lock_env();
         let _custom = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
-        let _agent = ScopedEnvVar::set("SHADI_AGENT_ID", "avatar");
-        let _auth = ScopedEnvVar::unset("SHADI_SLIM_AUTH");
+        let _agent = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
+        let _auth = ScopedEnvVar::unset("POLIS_AUTH");
 
         let mut state = SlimShellState::new();
         let out = state.whoami().expect("whoami");
@@ -1256,7 +1256,7 @@ mod tests {
         let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
-        let _agent_id = ScopedEnvVar::set("SHADI_AGENT_ID", "avatar");
+        let _agent_id = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
         let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
@@ -1289,7 +1289,7 @@ mod tests {
         let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint_env = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
-        let _auth = ScopedEnvVar::unset("SHADI_SLIM_AUTH");
+        let _auth = ScopedEnvVar::unset("POLIS_AUTH");
         let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
@@ -1351,7 +1351,7 @@ mod tests {
         let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
-        let _agent_id = ScopedEnvVar::set("SHADI_AGENT_ID", "secops-a");
+        let _agent_id = ScopedEnvVar::set("POLIS_AGENT_ID", "secops-a");
         let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
@@ -1461,7 +1461,7 @@ mod tests {
         let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
         let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
-        let _agent_id = ScopedEnvVar::set("SHADI_AGENT_ID", "avatar");
+        let _agent_id = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
         let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");

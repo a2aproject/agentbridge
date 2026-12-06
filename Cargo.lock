@@ -329,9 +329,9 @@ dependencies = [
 
 [[package]]
 name = "agntcy-polis-credential"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a05655e91a4bcabc27b1bf59badc3834c4f85f2b7453c6f5f118bd57ff843dc9"
+checksum = "84a337d3e2b72595ad8bfa8db21ec22c2050905f416a6944b6a1f6149444ec9d"
 dependencies = [
  "agntcy-polis-identity",
  "agntcy-polis-secrets",
@@ -349,9 +349,9 @@ dependencies = [
 
 [[package]]
 name = "agntcy-polis-did"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6da5ae6148379216b11497e53b7c8dadf8d63fd7d563a15e0789c861faedeec"
+checksum = "745e037cd19a2c8a7e74d3fe192df2f77051606d33fef614c04641517467caea"
 dependencies = [
  "base64 0.23.1",
  "bs58",
@@ -365,9 +365,9 @@ dependencies = [
 
 [[package]]
 name = "agntcy-polis-identity"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "275b9ed994a316b162e391c17b7e31cfb637979e04d293d9419047ebae710e90"
+checksum = "f87b351f5c347437e2cff480c79983c93f84054ad9511af2d543b3df55694646"
 dependencies = [
  "agntcy-polis-did",
  "base64 0.23.1",
@@ -386,9 +386,9 @@ dependencies = [
 
 [[package]]
 name = "agntcy-polis-secrets"
-version = "0.5.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23f64a28f2c8f5e3669f38223f2741bc746770dd3e2a07f98bdbf673f892c216"
+checksum = "c456012e87f44738ae67324db588047809997a96da3dbb198e0c4ae73c48a27e"
 dependencies = [
  "rusqlite",
  "security-framework 2.11.1",
@@ -398,9 +398,9 @@ dependencies = [
 
 [[package]]
 name = "agntcy-polis-telemetry"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf3f32180ae78ae897a3288b3e4c8777fa767dae8142159572219e8ac426bd58"
+checksum = "a9be8fc0189d160687718ed704c4624d42e0fe5bcffdea1898c68799ca5b0d15"
 dependencies = [
  "opentelemetry",
  "opentelemetry-otlp",

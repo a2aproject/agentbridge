@@ -23,7 +23,7 @@ echo "Registering Codex on ${SLIM_ENDPOINT} as agntcy/agentbridge/codex-a2a ..."
 echo "Log: ${LOG_FILE}"
 
 cd "${ROOT_DIR}"
-export SHADI_AGENT_ID=codex
+export POLIS_AGENT_ID=codex
 exec "${SHADICTL}" --net-block --net-allow "${SLIM_ENDPOINT}" \
   --read "${AGENTBRIDGE_TMP_DIR}" --write "${AGENTBRIDGE_TMP_DIR}" \
   --read "${HOME}" --read /opt/homebrew -- \

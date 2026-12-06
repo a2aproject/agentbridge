@@ -1320,7 +1320,7 @@ mod transport_tests {
                 if members.is_none() {
                     assert_eq!(
                         err,
-                        "auth configuration error: SHADI_SLIM_AUTH=did requires SLIM_MEMBER_DIDS"
+                        "auth configuration error: POLIS_AUTH=did requires SLIM_MEMBER_DIDS"
                     );
                 } else {
                     assert!(err.contains("allow-list is empty"), "{err}");
@@ -1391,13 +1391,13 @@ mod transport_tests {
     }
 
     fn env_did_mode() {
-        std::env::set_var("SHADI_SLIM_AUTH", "did");
-        std::env::set_var("SLIM_HUMAN_SEED", "human");
+        std::env::set_var("POLIS_AUTH", "did");
+        std::env::set_var("POLIS_HUMAN_SEED", "human");
     }
 
     fn clear_did_mode() {
-        std::env::remove_var("SHADI_SLIM_AUTH");
-        std::env::remove_var("SLIM_HUMAN_SEED");
+        std::env::remove_var("POLIS_AUTH");
+        std::env::remove_var("POLIS_HUMAN_SEED");
     }
 
     struct Allow;

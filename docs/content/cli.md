@@ -26,7 +26,7 @@ docker run --network=none ... agentbridge register \
 | Flag | Meaning |
 | --- | --- |
 | `--tool <TOOL>` | `generic-stdio`, or a bundled profile: `claude-code`, `copilot`, `codex`, `cursor-agent`, `goose`, `opencode` |
-| `--name <NAME>` | The agent's name — its card, its SLIM name (`agntcy/agentbridge/<NAME>-a2a`), what `delegate --to` reaches, and with `SLIM_HUMAN_SEED` its DID. ASCII letters, digits, `-`, `_`; max 64 |
+| `--name <NAME>` | The agent's name — its card, its SLIM name (`agntcy/agentbridge/<NAME>-a2a`), what `delegate --to` reaches, and with `POLIS_HUMAN_SEED` its DID. ASCII letters, digits, `-`, `_`; max 64 |
 | `--command <COMMAND>` | Subprocess command (required for `generic-stdio`) |
 | `--arg <ARG>` | Extra arguments forwarded to the subprocess |
 | `--slim-endpoint <ADDR>` | Start a SLIM A2A listener. DID auth only — shared secrets are not supported |
@@ -87,7 +87,7 @@ agentbridge delegate --to did:key:z6Mk... "write the parser tests"
 | Flag | Meaning |
 | --- | --- |
 | `--to <TO>` | Agent DID, or a local alias from `list --local`. **The DID is the portable name; URLs are locators and can change** |
-| `--agent-id <ID>` | Your local agent ID (`SHADI_AGENT_ID`, default `avatar`) |
+| `--agent-id <ID>` | Your local agent ID (`POLIS_AGENT_ID`, default `avatar`) |
 | `--endpoint <ADDR>` | SLIM node (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
 | `--a2a-url <URL>` | Locator override. Does **not** identify the peer — still pass `--to did:key:…` |
 | `--context-id <ID>` | A2A context to send in. Tasks in one context continue a single harness session on the peer. Omitted, it derives one from `IOC_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_SESSION_ID`; pass empty for an independent task |

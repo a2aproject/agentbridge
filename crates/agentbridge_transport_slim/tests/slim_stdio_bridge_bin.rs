@@ -264,7 +264,7 @@ fn given_generated_assets_when_bridge_bin_runs_then_stdio_bridge_completes_succe
         .env("AGENTBRIDGE_TMP_DIR", dir.path())
         .env("SLIM_ENDPOINT", &endpoint)
         .env("SLIM_SHARED_SECRET", TEST_SHARED_SECRET)
-        .env("SHADI_AGENT_ID", "avatar")
+        .env("POLIS_AGENT_ID", "avatar")
         .env_remove("SLIM_TLS_CERT")
         .env_remove("SLIM_TLS_KEY")
         .env_remove("SLIM_TLS_CA")

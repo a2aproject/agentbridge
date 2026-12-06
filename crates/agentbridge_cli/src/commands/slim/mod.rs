@@ -53,7 +53,7 @@ pub struct SlimA2AEchoPeerArgs {
     #[arg(long, env = "SLIM_ENDPOINT", value_name = "ENDPOINT")]
     pub endpoint: Option<String>,
 
-    #[arg(long, env = "SHADI_AGENT_ID", default_value = "secops-a")]
+    #[arg(long, env = "POLIS_AGENT_ID", default_value = "secops-a")]
     pub agent_id: String,
 
     #[arg(long, default_value_t = 20)]
@@ -71,7 +71,7 @@ pub struct SlimA2ASendArgs {
     #[arg(long, env = "SLIM_ENDPOINT", value_name = "ENDPOINT")]
     pub endpoint: Option<String>,
 
-    #[arg(long, env = "SHADI_AGENT_ID", default_value = "avatar")]
+    #[arg(long, env = "POLIS_AGENT_ID", default_value = "avatar")]
     pub agent_id: String,
 
     #[arg(long, default_value = "secops-a")]
@@ -98,7 +98,7 @@ pub struct SlimA2ACollaborateArgs {
     #[arg(long, env = "SLIM_ENDPOINT", value_name = "ENDPOINT")]
     pub endpoint: Option<String>,
 
-    #[arg(long, env = "SHADI_AGENT_ID", default_value = "avatar")]
+    #[arg(long, env = "POLIS_AGENT_ID", default_value = "avatar")]
     pub agent_id: String,
 
     /// Comma-separated agent ids of the other group members.

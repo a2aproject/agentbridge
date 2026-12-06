@@ -13,7 +13,7 @@ SLIMRPC (needs a SLIM node; `--to` still resolves to a DID):
 ```bash
 agentbridge delegate "your task text" \
   --to copilot \
-  --agent-id "${SHADI_AGENT_ID:-avatar}" \
+  --agent-id "${POLIS_AGENT_ID:-avatar}" \
   --endpoint "${SLIM_ENDPOINT:-127.0.0.1:47357}"
 ```
 
@@ -27,7 +27,7 @@ agentbridge list --local
 
 agentbridge delegate "your task text" \
   --to did:key:z… \
-  --agent-id "${SHADI_AGENT_ID:-avatar}"
+  --agent-id "${POLIS_AGENT_ID:-avatar}"
 ```
 
 `--a2a-url` is only a locator override, and only with `--to did:key:…`.

@@ -1,7 +1,7 @@
 # Shared environment for the runtime discovery demo
 # (docs/content/demos/dir-runtime-discovery.md). Source this in EVERY terminal.
-export SHADI_SLIM_AUTH=did                         # select DID-JWT admission
-export SLIM_HUMAN_SEED="agentbridge-runtime-demo-human-root-secret"
+export POLIS_AUTH=did                         # select DID-JWT admission
+export POLIS_HUMAN_SEED="agentbridge-runtime-demo-human-root-secret"
 # The only DID the demo agents accept tasks from over SLIM: the "avatar" agent
 # derived from the seed above (what `agentbridge delegate` signs as). It isn't
 # an allowlist for `--a2a-listen` listeners, which need --admission-policy or

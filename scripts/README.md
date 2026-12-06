@@ -20,10 +20,10 @@ These scripts default to local paths and can be overridden per terminal.
 
 ### Shared
 - AGENTBRIDGE_TMP_DIR: Base directory for per-agent data (default: ./\.tmp).
-- SHADI_AGENT_ID: Agent-specific suffix used for isolation.
-- SHADI_SECRET_BACKEND: Secret store backend (`onepassword` or `keychain`, default: `keychain`).
-- SHADI_OP_VAULT: 1Password vault name (default: `shadi`). Only used when backend is `onepassword`.
-- SHADI_OP_ACCOUNT: 1Password account for multi-account setups. Only used when backend is `onepassword`.
+- POLIS_AGENT_ID: Agent-specific suffix used for isolation.
+- POLIS_SECRET_BACKEND: Secret store backend (`onepassword` or `keychain`, default: `keychain`).
+- POLIS_OP_VAULT: 1Password vault name (default: `shadi`). Only used when backend is `onepassword`.
+- POLIS_OP_ACCOUNT: 1Password account for multi-account setups. Only used when backend is `onepassword`.
 - SLIM_TLS_CERT: Client cert (default: ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/client.crt).
 - SLIM_TLS_KEY: Client key (default: ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/client.key).
 - SLIM_TLS_CA: CA cert (default: ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/ca.crt).
@@ -52,11 +52,11 @@ $env:SLIM_ENDPOINT = "127.0.0.1:47357"
 ## Using 1Password as the secret backend
 
 To store and retrieve all secrets via a 1Password vault instead of the OS
-keychain, export `SHADI_SECRET_BACKEND` before running the scripts:
+keychain, export `POLIS_SECRET_BACKEND` before running the scripts:
 
 ```bash
-export SHADI_SECRET_BACKEND=onepassword
-export SHADI_OP_VAULT=shadi          # optional, default: shadi
+export POLIS_SECRET_BACKEND=onepassword
+export POLIS_OP_VAULT=shadi          # optional, default: shadi
 ```
 
 The `op` CLI (1Password CLI v2) must be installed and authenticated. For CI,

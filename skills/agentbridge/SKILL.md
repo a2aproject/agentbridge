@@ -15,15 +15,15 @@ Do **not** invent A2A frames or SLIMRPC. Call the `agentbridge` CLI. The
 binary is Rust; this skill is the host-agnostic client.
 
 Prerequisites (host, not you): `agentbridge` on `PATH`. For SLIM hops, a
-SLIM node and `docs/content/demos/demo-env.sh` sourced (`SHADI_SLIM_AUTH=did`,
-`SLIM_HUMAN_SEED`, `SLIM_MEMBER_DIDS`). Default SLIM endpoint is
+SLIM node and `docs/content/demos/demo-env.sh` sourced (`POLIS_AUTH=did`,
+`POLIS_HUMAN_SEED`, `SLIM_MEMBER_DIDS`). Default SLIM endpoint is
 `$SLIM_ENDPOINT` or `127.0.0.1:47357` (collab demo uses `47591`). Constrained
 unicast can skip SLIM: `register --a2a-listen --a2a-binding grpc|jsonrpc|http+json`,
 then `delegate --to did:key:…`. The DID is the name (aliases: tool name,
 `agntcy/agentbridge/<name>-a2a`). The locator is the local SLIM node or a unicast
 `{binding, url}` and can change.
 
-Your agent id is `$SHADI_AGENT_ID` (default `avatar`).
+Your agent id is `$POLIS_AGENT_ID` (default `avatar`).
 
 ## Install this skill
 

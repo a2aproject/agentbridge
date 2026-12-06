@@ -85,7 +85,7 @@ NET_ALLOW_FLAGS=(
 register_one() {
   local id="$1" listen="$2"
   env -u SLIM_ENDPOINT \
-    SHADI_AGENT_ID="$id" TMPDIR="$AGENTBRIDGE_TMP_DIR" \
+    POLIS_AGENT_ID="$id" TMPDIR="$AGENTBRIDGE_TMP_DIR" \
     AGENTBRIDGE_A2A_FORWARD=1 AGENTBRIDGE_A2A_PEERS="$AGENTBRIDGE_A2A_PEERS" \
     AGENTBRIDGE_PROFILES_DIR="$PROFILES" PYTHONDONTWRITEBYTECODE=1 \
     "$BIN" --net-block "${NET_ALLOW_FLAGS[@]}" \
@@ -102,7 +102,7 @@ wait_leases() {
   local want="$1"
   local i
   for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    env SHADI_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
+    env POLIS_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
     n=$(grep -cE '(grpc|jsonrpc|http\+json)://127\.0\.0\.1' "$LOG/list-local.log" 2>/dev/null || true)
     [ "${n:-0}" -ge "$want" ] && return 0
     sleep 1
@@ -154,14 +154,14 @@ COPILOT_URL="$(lease_field copilot url)"
 [ -n "$COPILOT_DID" ] && [ -n "$COPILOT_URL" ] || { echo "missing copilot lease"; exit 1; }
 
 step "1/4 echo PONG by DID (locator from lease)..."
-env SHADI_AGENT_ID=avatar "$AB" delegate "PING from avatar" \
+env POLIS_AGENT_ID=avatar "$AB" delegate "PING from avatar" \
   --to "$COPILOT_DID" --agent-id avatar \
   >"$LOG/echo.raw" 2>&1 || true
 strip <"$LOG/echo.raw" | sed 's/^/  /'
 grep -q "PONG" "$LOG/echo.raw" || { echo "expected PONG"; exit 1; }
 
 step "2/4 dest DID mismatch is rejected (URL is only a locator)..."
-env SHADI_AGENT_ID=avatar "$AB" delegate "PING should not run" \
+env POLIS_AGENT_ID=avatar "$AB" delegate "PING should not run" \
   --to "did:key:zWrongDestinationDidxxxxxxxxxxxxxxxxxxxxxxxx" \
   --a2a-url "$COPILOT_URL" --agent-id avatar \
   >"$LOG/mismatch.raw" 2>&1 || true
@@ -179,7 +179,7 @@ step "3/4 same DID after URL change..."
 kill -INT "${REGISTER_PIDS[0]}" 2>/dev/null
 wait "${REGISTER_PIDS[0]}" 2>/dev/null || true
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  env SHADI_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
+  env POLIS_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
   if ! awk '$1=="copilot"{found=1} END{exit !found}' "$LOG/list-local.log"; then
     break
   fi
@@ -187,7 +187,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 REGISTER_PIDS[0]="$(register_one copilot "$COPILOT_LISTEN_2")"
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  env SHADI_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
+  env POLIS_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
   MOVED_URL="$(lease_field copilot url)"
   [ "$MOVED_URL" = "$(locator_uri "$COPILOT_LISTEN_2")" ] && break
   sleep 0.4
@@ -195,7 +195,7 @@ done
 MOVED_URL="$(lease_field copilot url)"
 step "  copilot moved $COPILOT_URL → $MOVED_URL (did=$COPILOT_DID)"
 [ "$MOVED_URL" != "$COPILOT_URL" ] || { echo "expected a new listen URL"; cat "$LOG/copilot-agent.log" | tail -n 30; exit 1; }
-env SHADI_AGENT_ID=avatar "$AB" delegate "PING after move" \
+env POLIS_AGENT_ID=avatar "$AB" delegate "PING after move" \
   --to "$COPILOT_DID" --agent-id avatar \
   >"$LOG/moved.raw" 2>&1 || true
 strip <"$LOG/moved.raw" | sed 's/^/  /'
@@ -321,7 +321,7 @@ while [ "$hop" -lt "$max_hops" ]; do
   cp "$SRC" "$before"
   build_prompt "$GOAL" "$SRC" "$TESTLOG" "$agent" "$hop" >"$prompt_file"
   step "  hop $hop / $max_hops → $agent"
-  env SHADI_AGENT_ID=avatar "$AB" delegate "$(cat "$prompt_file")" \
+  env POLIS_AGENT_ID=avatar "$AB" delegate "$(cat "$prompt_file")" \
     --to "$agent" --agent-id avatar \
     >"$raw_file" 2>&1 || true
   reply="$LOG/${turn_id}.reply"

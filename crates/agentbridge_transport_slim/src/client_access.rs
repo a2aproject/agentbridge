@@ -46,7 +46,7 @@ impl ClientAccess {
 
     /// Reads `SLIM_AUTH_TOKEN_FILE`, `SLIM_TLS_CERT`, `SLIM_TLS_KEY` and
     /// `SLIM_TLS_CA`. Without a token, the certificate defaults to the
-    /// agent's (`agent_id`, else `SHADI_AGENT_ID`) or the shared one.
+    /// agent's (`agent_id`, else `POLIS_AGENT_ID`) or the shared one.
     pub fn from_env(agent_id: Option<&str>) -> Result<Self, String> {
         Self::resolve(|name| std::env::var_os(name), agent_id)
     }
@@ -84,7 +84,7 @@ impl ClientAccess {
                         let named =
                             |id: &str| Some(id.trim().to_owned()).filter(|id| !id.is_empty());
                         let agent_id = agent_id.and_then(named).or_else(|| {
-                            var("SHADI_AGENT_ID")?
+                            var("POLIS_AGENT_ID")?
                                 .into_string()
                                 .ok()
                                 .as_deref()
@@ -198,7 +198,7 @@ fn default_identity(base: &Path, agent_id: Option<&str>) -> Result<ClientIdentit
         .collect::<Vec<_>>()
         .join(", ");
     Err(format!(
-        "no SLIM client certificate found; checked {checked}. Set SHADI_AGENT_ID or SLIM_TLS_CERT/SLIM_TLS_KEY explicitly, or SLIM_AUTH_TOKEN_FILE for a node that takes a bearer token"
+        "no SLIM client certificate found; checked {checked}. Set POLIS_AGENT_ID or SLIM_TLS_CERT/SLIM_TLS_KEY explicitly, or SLIM_AUTH_TOKEN_FILE for a node that takes a bearer token"
     ))
 }
 
@@ -293,7 +293,7 @@ mod tests {
         let agent = Path::new("avatar");
 
         let access = resolve(
-            &[("AGENTBRIDGE_TMP_DIR", &dir.0), ("SHADI_AGENT_ID", agent)],
+            &[("AGENTBRIDGE_TMP_DIR", &dir.0), ("POLIS_AGENT_ID", agent)],
             None,
         )
         .expect("access");
@@ -307,7 +307,7 @@ mod tests {
         let agent = Path::new("avatar");
 
         let err = resolve(
-            &[("AGENTBRIDGE_TMP_DIR", &dir.0), ("SHADI_AGENT_ID", agent)],
+            &[("AGENTBRIDGE_TMP_DIR", &dir.0), ("POLIS_AGENT_ID", agent)],
             None,
         )
         .expect_err("no certificate");
