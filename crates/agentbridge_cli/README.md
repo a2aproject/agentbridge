@@ -86,10 +86,17 @@ shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" -
 shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool opencode --slim-endpoint 127.0.0.1:47357
 
-# Publish an OASF record to the Agent Directory after registering
-# (a record needs at least one OASF skill)
-agentbridge register --tool claude-code \
-  --skill software_engineering/code_generation --dir-publish
+# Announce the agent to runtime discovery (dir-runtime) while it runs, so
+# `agentbridge list` and `slim group --members running:<skill>` find it. The
+# sandbox must be allowed to write dir-runtime's descriptor directory, and a
+# SLIM listener serves no card, so --card-listen adds one for dir-runtime to read.
+shadictl --net-block --net-allow 127.0.0.1:47357 --net-allow 127.0.0.1:19953 \
+  --net-allow schema.oasf.outshift.com:443 \
+  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" \
+  --write ~/.agntcy/dir-runtime/workloads.d -- \
+  agentbridge register --tool claude-code --slim-endpoint 127.0.0.1:47357 \
+  --skill software_engineering/code_generation \
+  --card-listen 127.0.0.1:19953 --dir-announce
 
 # Run an agent skill from a DIR record: pull it from a local dirctl daemon and
 # give its agent skills to a harness started without your own configuration
@@ -180,9 +187,6 @@ cd "$AGENTBRIDGE_TMP_DIR" && shadictl --net-block --read <repo> --allow "$AGENTB
 # (--runtime, default localhost:8888) reports, each labelled with its source
 agentbridge list
 agentbridge list --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination
-
-# Published A2A agents: DIR records pushed by register --dir-publish
-agentbridge list --published --dir-server 127.0.0.1:8888
 
 # List listeners this machine started with register --slim-endpoint / --a2a-listen
 agentbridge list --local

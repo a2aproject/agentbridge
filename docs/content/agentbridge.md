@@ -624,8 +624,8 @@ corrupting the state machine.
     | Generic subprocess adapter | ✅ | `GenericStdioAdapter` — newline-delimited JSON protocol |
     | Register profiles | ✅ | `ProfileAdapter` + `crates/agentbridge/profiles/*.json` (no per-CLI Rust) |
     | `CliToolAdapter` bridge | ✅ | Any `CliAdapter` → `agentbridge_mas::ToolAdapter` |
-    | DIR registration | ✅ | Real AgentCard (skills + SLIM endpoint) published to DIR's `integration/a2a` OASF module, DID carried in `authors` |
-    | DIR-driven group discovery | ✅ | `MemberSource` (skill search / DID lookup / explicit list) resolves SLIM group trust sets from Directory — see the [Agent Directory Discovery Demo](demos/dir-group-discovery.md) |
+    | Runtime discovery | ✅ | `register --dir-announce` writes a process descriptor (DID, SLIM and A2A locators, skills) that dir-runtime reads while the agent runs |
+    | Discovery-driven group formation | ✅ | `MemberSource` (running agents / DIR record search / DID lookup / explicit list) resolves SLIM group trust sets — see the [Agent Directory Discovery Demo](demos/dir-group-discovery.md) |
     | `agentbridge` library | ✅ | `crates/agentbridge` |
     | CLI binary | ✅ | `agentbridge register \| list \| handoff \| delegate \| coordinate` |
     | Live A2A transport | ✅ | `LiveA2ATaskAdapter` wired into `register`, `delegate`, `handoff --from/--to slim:…`, and `coordinate` |
@@ -688,7 +688,7 @@ corrupting the state machine.
 - Read [AgentBridge MAS](mas.md) for the coordination runtime, then [ASSEMBLY and CONVERGE](assembly-converge.md) for the group protocol.
 - Try the [Secure Agent Group Demo](demos/did-agent-group.md) for a full multi-agent, DID-identified walkthrough.
 - Try the [Round-robin Rust Demo](demos/collab-rust.md) for a multi-turn loop where each agent may write at most two lines and chooses the next A2A peer.
-- Try the [Agent Directory Discovery Demo](demos/dir-group-discovery.md) to form and grow a group by discovering members in DIR instead of naming them by hand.
+- Try the [Agent Directory Discovery Demo](demos/dir-group-discovery.md) to form and grow a group by discovering running agents instead of naming them by hand.
 - Try the [Runtime Discovery Demo](demos/dir-runtime-discovery.md) to run an agent skill from DIR as an agent (`register --record`), announce it to runtime discovery (`--dir-announce`) and find it by skill while it runs.
 - Review the transport layer in [SLIM and A2A](slim_a2a.md).
 - See [shadi](https://github.com/agntcy/shadi) for sandboxing guidance, or use any sandbox that blocks network by default.
