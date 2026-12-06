@@ -23,7 +23,7 @@ echo "Registering Cursor Agent on ${SLIM_ENDPOINT} as agntcy/agentbridge/cursor-
 echo "Log: ${LOG_FILE}"
 
 cd "${ROOT_DIR}"
-export SHADI_AGENT_ID=cursor-agent
+export POLIS_AGENT_ID=cursor-agent
 exec "${SHADICTL}" --net-block --net-allow "${SLIM_ENDPOINT}" \
   --read "${AGENTBRIDGE_TMP_DIR}" --write "${AGENTBRIDGE_TMP_DIR}" \
   --read "${HOME}" --read /opt/homebrew -- \

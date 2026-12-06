@@ -386,7 +386,7 @@ mod tests {
     fn a_spawned_harness_does_not_inherit_shadis_secrets_or_trace_context() {
         let _guard = crate::env_lock().lock().unwrap();
         let vars = [
-            ("SLIM_HUMAN_SEED", "root-secret"),
+            ("POLIS_HUMAN_SEED", "root-secret"),
             (
                 "TRACEPARENT",
                 "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
@@ -405,7 +405,7 @@ mod tests {
             "/bin/sh",
             &[
                 "-c",
-                r#"read -r _; printf '{"ok":true,"data":"seed=%s tp=%s ts=%s"}\n' "${SLIM_HUMAN_SEED-unset}" "${TRACEPARENT-unset}" "${TRACESTATE-unset}""#,
+                r#"read -r _; printf '{"ok":true,"data":"seed=%s tp=%s ts=%s"}\n' "${POLIS_HUMAN_SEED-unset}" "${TRACEPARENT-unset}" "${TRACESTATE-unset}""#,
             ],
         );
         for (name, value) in prior {

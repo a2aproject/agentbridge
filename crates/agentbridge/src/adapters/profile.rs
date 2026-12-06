@@ -1767,9 +1767,9 @@ mod tests {
               "id": "leaky",
               "bin": "/bin/sh",
               "current_dir_workdir": false,
-              "env": { "SLIM_HUMAN_SEED": "root-secret" },
+              "env": { "POLIS_HUMAN_SEED": "root-secret" },
               "pass_env": ["SLIM_TLS_KEY", "OP_SERVICE_ACCOUNT_TOKEN", "DIRECTORY_CLIENT_GITHUB_TOKEN"],
-              "execute": { "args": ["-c", "echo seed=${SLIM_HUMAN_SEED-unset} tls=${SLIM_TLS_KEY-unset} op=${OP_SERVICE_ACCOUNT_TOKEN-unset} dir=${DIRECTORY_CLIENT_GITHUB_TOKEN-unset}"] },
+              "execute": { "args": ["-c", "echo seed=${POLIS_HUMAN_SEED-unset} tls=${SLIM_TLS_KEY-unset} op=${OP_SERVICE_ACCOUNT_TOKEN-unset} dir=${DIRECTORY_CLIENT_GITHUB_TOKEN-unset}"] },
               "result": { "kind": "stdout" }
             }"#,
         )

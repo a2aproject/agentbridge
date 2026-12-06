@@ -21,10 +21,10 @@ x-agent: &agent
   environment: &agent-env
     # Ports the firewall lets out, beyond DNS and the OASF/Directory TLS port.
     EGRESS_ALLOW_PORTS: "${EGRESS_ALLOW_PORTS:-}"
-    SHADI_SLIM_AUTH: did
-    # A demo-only seed, never your shell's SLIM_HUMAN_SEED: it would show in
+    POLIS_AUTH: did
+    # A demo-only seed, never your shell's POLIS_HUMAN_SEED: it would show in
     # `docker inspect` and reach the harness.
-    SLIM_HUMAN_SEED: demo-human-seed
+    POLIS_HUMAN_SEED: demo-human-seed
     # The avatar DID demo-human-seed derives (what `agentbridge delegate`
     # signs as with that seed).
     SLIM_MEMBER_DIDS: ${DEMO_MEMBER_DIDS:-did:key:z6MkrhcocVRv9BLgeheEArx536VjSoRFz1x91djJhkmviwUs}

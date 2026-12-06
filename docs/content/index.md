@@ -139,8 +139,8 @@ transport.
     and carries its full history. Its crates are named `agntcy-agentbridge-*`.
     The split into shadi, polis and AgentBridge is complete
     ([agntcy/shadi#647](https://github.com/agntcy/shadi/issues/647)). The
-    `shadi` names that remain (the `SHADI_*` variables, the `SHADI-*` proof
-    formats and the `service.namespace` attribute) are polis's to rename.
+    identity variables, proof formats and `service.namespace` attribute are
+    polis's, and polis 0.6 renamed them to `POLIS_*`, `POLIS-*` and `polis`.
 
 ## Where to go next
 

@@ -65,12 +65,12 @@ below:
 source docs/content/demos/demo-env.sh
 ```
 
-It sets `SHADI_SLIM_AUTH=did`, `SLIM_HUMAN_SEED`, `SLIM_HUMAN_DID`, `AGENTBRIDGE_TMP_DIR`,
+It sets `POLIS_AUTH=did`, `POLIS_HUMAN_SEED`, `SLIM_HUMAN_DID`, `AGENTBRIDGE_TMP_DIR`,
 `SLIM_ENDPOINT`, the shared transport cert (`SLIM_TLS_CERT`/`SLIM_TLS_KEY`), and the
 `SLIM_MEMBER_DIDS` allow-list — the DID of every member (moderator + 4 agents).
-Each agent's DID is derived from `SLIM_HUMAN_SEED` + its `SHADI_AGENT_ID`:
+Each agent's DID is derived from `POLIS_HUMAN_SEED` + its `POLIS_AGENT_ID`:
 
-| `SHADI_AGENT_ID` | role | `did:key` |
+| `POLIS_AGENT_ID` | role | `did:key` |
 |---|---|---|
 | `avatar`       | moderator   | `z6Mkix7tAk25UD8f4Uy7tTxn1FAErhGZ7rfifBgrvdKgzM82` |
 | `claude-code`  | participant | `z6MkhRuJgsaipjWB6No8RUGD4P7fnn8qGBZKK5C5zGJjPZa1` |
@@ -85,7 +85,7 @@ You don't have to precompute the table — any agent prints its own DID with `wh
 In a fresh terminal, `source demo-env.sh`, then:
 
 ```bash
-SHADI_AGENT_ID=claude-code agentbridge slim whoami
+POLIS_AGENT_ID=claude-code agentbridge slim whoami
 ```
 
 ```text
@@ -104,7 +104,7 @@ Collect each agent's `did:` line to build `SLIM_MEMBER_DIDS`.
 the whole demo:
 
 ```bash
-SHADI_AGENT_ID=avatar agentbridge slim start-node
+POLIS_AGENT_ID=avatar agentbridge slim start-node
 ```
 
 ```text
@@ -120,7 +120,7 @@ these *before* step 5. Subscribing does not require the channel to exist yet.
 **Terminal claude-code:**
 
 ```bash
-SHADI_AGENT_ID=claude-code agentbridge slim join \
+POLIS_AGENT_ID=claude-code agentbridge slim join \
   --channel agntcy/agentbridge/dev-room --timeout-seconds 120
 ```
 
@@ -133,7 +133,7 @@ agent agntcy/agentbridge/claude-code
 waiting up to 120s for an invitation to agntcy/agentbridge/dev-room
 ```
 
-Repeat in three more terminals with `SHADI_AGENT_ID=codex`, `copilot`, and
+Repeat in three more terminals with `POLIS_AGENT_ID=codex`, `copilot`, and
 `cursor-agent` (same `slim join` command). Each stays attached until interrupted;
 without `--timeout-seconds` it waits indefinitely.
 
@@ -144,7 +144,7 @@ the first. `slim group` creates the channel, invites every member, and then stay
 attached as moderator until you interrupt it:
 
 ```bash
-SHADI_AGENT_ID=avatar agentbridge slim group \
+POLIS_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/agentbridge/dev-room \
   --invite agntcy/agentbridge/claude-code \
   --invite agntcy/agentbridge/codex \
@@ -192,7 +192,7 @@ session from steps 3–5 above).
 **Each terminal — moderator and all four agents — runs the same shape (e.g. claude-code):**
 
 ```bash
-SHADI_AGENT_ID=claude-code agentbridge slim a2a-collaborate \
+POLIS_AGENT_ID=claude-code agentbridge slim a2a-collaborate \
   --peer-agent-ids codex,copilot,cursor-agent,avatar \
   --message "Hi, I am claude-code — reporting in" --timeout-seconds 15
 ```
@@ -215,7 +215,7 @@ Everything so far shows *identity* and *messaging*. This step wires in the real
 thing: **`agentbridge`** wraps the actual installed `claude`, `codex`, `copilot`,
 and `cursor-agent` CLIs as SLIM/A2A listeners, so a delegated task really invokes
 that CLI and returns its real output — using the *same* DID identity from step 1
-(agentbridge reads the same `SHADI_SLIM_AUTH=did` environment from step 1). Outbound
+(agentbridge reads the same `POLIS_AUTH=did` environment from step 1). Outbound
 A2A text is DID-signed; unsigned inbound parks as `AUTH_REQUIRED`.
 
 **Each agent terminal (e.g. claude-code)** — registers a live adapter backed by the
@@ -238,7 +238,7 @@ Landlock / AppContainer policies give the same guarantee — install the release
 `shadictl` (see Prerequisites); it is not part of agentbridge:
 
 ```bash
-SHADI_AGENT_ID=claude-code shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
+POLIS_AGENT_ID=claude-code shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
   --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool claude-code \
   --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT"
@@ -342,10 +342,10 @@ agentbridge); that's an environment issue, not a bug in this wiring.
 - The moderator's `create`/`invite` control messages carry its DID-JWT; each
   participant verifies that JWT against `SLIM_MEMBER_DIDS` (the allow-list) before
   replying — a non-member DID is dropped, so only invited agents can be admitted.
-- Because every DID is HKDF-derived from `SLIM_HUMAN_SEED`, the `human:` line is the
+- Because every DID is HKDF-derived from `POLIS_HUMAN_SEED`, the `human:` line is the
   same for all five, which is how the mesh attributes each agent to its human.
 - Switching the whole group back to the legacy shared secret is just
-  `unset SHADI_SLIM_AUTH` (the commands then use `SLIM_SHARED_SECRET`); `slim group`
+  `unset POLIS_AUTH` (the commands then use `SLIM_SHARED_SECRET`); `slim group`
   and `slim join` work the same way, without the DID lines.
 
 ## Notes and limitations

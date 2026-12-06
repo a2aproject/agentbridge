@@ -32,7 +32,7 @@ enum Cmd {
 
         /// The agent's name: its card's and announced workload's name, its SLIM
         /// name (agntcy/agentbridge/<NAME>-a2a), the name `delegate --to` reaches it
-        /// by, and, with SLIM_HUMAN_SEED, its DID, so each name is its own
+        /// by, and, with POLIS_HUMAN_SEED, its DID, so each name is its own
         /// identity. ASCII letters, digits, '-' and '_', at most 64. Defaults to
         /// `<record name>-<tool>` with --record, else to --tool.
         #[arg(long, value_name = "NAME")]
@@ -59,7 +59,7 @@ enum Cmd {
         gh_token: Option<String>,
 
         /// Start a SLIM A2A listener so remote callers can reach this adapter.
-        /// Authenticates via DID/keys (SHADI_SLIM_AUTH=did, SLIM_HUMAN_SEED,
+        /// Authenticates via DID/keys (POLIS_AUTH=did, POLIS_HUMAN_SEED,
         /// SLIM_MEMBER_DIDS) — shared secrets are not supported.
         #[arg(long, env = "SLIM_ENDPOINT")]
         slim_endpoint: Option<String>,
@@ -265,7 +265,7 @@ enum Cmd {
         to: String,
 
         /// Your local agent ID (registered with the SLIM node).
-        #[arg(long, env = "SHADI_AGENT_ID", default_value = "avatar")]
+        #[arg(long, env = "POLIS_AGENT_ID", default_value = "avatar")]
         agent_id: String,
 
         /// SLIM node endpoint.
@@ -316,7 +316,7 @@ enum Cmd {
         invitee_did: String,
 
         /// Your local agent ID, whose DID signs the request.
-        #[arg(long, env = "SHADI_AGENT_ID", default_value = "avatar")]
+        #[arg(long, env = "POLIS_AGENT_ID", default_value = "avatar")]
         agent_id: String,
 
         /// SLIM node endpoint.
@@ -359,7 +359,7 @@ enum Cmd {
         require_human: bool,
 
         /// SLIM node endpoint used for slim:<agent-id> specs (env: SLIM_ENDPOINT).
-        /// Authenticates via DID/keys (SHADI_SLIM_AUTH=did, SLIM_HUMAN_SEED,
+        /// Authenticates via DID/keys (POLIS_AUTH=did, POLIS_HUMAN_SEED,
         /// SLIM_MEMBER_DIDS) — shared secrets are not supported.
         #[arg(long, env = "SLIM_ENDPOINT", default_value = "127.0.0.1:47357")]
         slim_endpoint: String,
@@ -821,11 +821,11 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("agentbridge-traces-{}.jsonl", std::process::id()));
         std::env::remove_var("RUST_LOG");
-        std::env::set_var("SHADI_OTEL_FILE", &path);
+        std::env::set_var("POLIS_OTEL_FILE", &path);
         tracing::subscriber::with_default(subscriber(), || {
             tracing::info!("bound for the trace sink");
         });
-        std::env::remove_var("SHADI_OTEL_FILE");
+        std::env::remove_var("POLIS_OTEL_FILE");
 
         // The file writer runs on its own thread.
         let mut written = String::new();

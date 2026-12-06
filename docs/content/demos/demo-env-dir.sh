@@ -10,13 +10,13 @@
 # its own SLIM_MEMBER_DIDS to admit the moderator's invite — export it
 # per-terminal as shown in the demo.
 #
-# All DIDs below are HKDF-derived from SLIM_HUMAN_SEED (salt
+# All DIDs below are HKDF-derived from POLIS_HUMAN_SEED (salt
 # "shadi-agent-derive") with the agent names avatar / copilot / codex /
 # claude-code, so they are deterministic for this seed. Re-derive with
 # `agentbridge slim whoami` per agent if you change the seed.
 
-export SHADI_SLIM_AUTH=did                         # select DID-JWT admission
-export SLIM_HUMAN_SEED="agentbridge-dir-demo-human-root-secret"
+export POLIS_AUTH=did                         # select DID-JWT admission
+export POLIS_HUMAN_SEED="agentbridge-dir-demo-human-root-secret"
 
 export AGENTBRIDGE_TMP_DIR="${AGENTBRIDGE_TMP_DIR:-/tmp/agentbridge-dir-demo}"
 mkdir -p "$AGENTBRIDGE_TMP_DIR"

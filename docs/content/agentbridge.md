@@ -206,7 +206,7 @@ generated artifacts.
 
 ```bash
 agentbridge handoff --from claude-code --to copilot
-SHADI_AGENT_ID=claude-code agentbridge handoff \
+POLIS_AGENT_ID=claude-code agentbridge handoff \
   --from slim:claude-code --to slim:copilot --slim-endpoint 127.0.0.1:47591
 ```
 
@@ -218,9 +218,9 @@ A bare subprocess command still opens GenericStdio. `--save` /
 
 Bare tool names open a **local** `CliAdapter` (`snapshot_context` /
 `inject_context`). `slim:<id>` is A2A: `LiveA2ATaskAdapter` proves as
-`SHADI_AGENT_ID` and `SendMessage`s to `<id>`'s listener, named after the DID
+`POLIS_AGENT_ID` and `SendMessage`s to `<id>`'s listener, named after the DID
 in its lease. When
-`SHADI_AGENT_ID` matches `--from slim:<id>`, the source is that agent
+`POLIS_AGENT_ID` matches `--from slim:<id>`, the source is that agent
 acting as an A2A *client* — snapshot stays local so the process does not
 call its own listener; only the destination inject is an A2A task.
 
@@ -356,7 +356,7 @@ dir-runtime entry or local lease, so `--agents slim:copilot` uses the name in
 `--agents slim:did:key:…@<node>`.
 
 `<name>` is the agent's name, which is also its card and workload name, its
-local lease, the name `delegate --to` takes and, with `SLIM_HUMAN_SEED`, the
+local lease, the name `delegate --to` takes and, with `POLIS_HUMAN_SEED`, the
 source of its DID. It is:
 
 - `--name <NAME>` when given (ASCII letters, digits, `-` and `_`, at most 64);
@@ -538,17 +538,17 @@ Controls:
 ### DID authentication
 
 SLIM apps authenticate with a per-agent DID, not a shared secret. Set
-`SHADI_SLIM_AUTH=did` and `SLIM_HUMAN_SEED` (the human root key every agent's
-DID is derived from) or `SHADI_AGENT_KEY` (one agent's base64 signing key,
+`POLIS_AUTH=did` and `POLIS_HUMAN_SEED` (the human root key every agent's
+DID is derived from) or `POLIS_AGENT_KEY` (one agent's base64 signing key,
 usually injected from the secret store with
-`shadictl --inject-keychain agent_keys/<name>/private=SHADI_AGENT_KEY`, so the
+`shadictl --inject-keychain agent_keys/<name>/private=POLIS_AGENT_KEY`, so the
 seed never reaches the agent; set only one of the two), plus
 `SLIM_MEMBER_DIDS` — the allow-list of DIDs
 permitted to participate. `agentbridge_transport_slim::auth::require_did_auth_from_env` enforces
-this: it errors out if `SHADI_SLIM_AUTH` isn't `did`, so `register`,
+this: it errors out if `POLIS_AUTH` isn't `did`, so `register`,
 `delegate`, and `coordinate` cannot silently fall back to a shared secret.
 
-Nothing ties an injected `SHADI_AGENT_KEY` to the agent name it is used with:
+Nothing ties an injected `POLIS_AGENT_KEY` to the agent name it is used with:
 inject the wrong agent's key and the listener signs as that agent. So a
 `register` listener prints the DID it signs as and where the key came from,
 and refuses to start when another live local listener (`list --local`)

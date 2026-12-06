@@ -30,7 +30,7 @@ echo "Optional: bash scripts/agentbridge_shell5_register_cursor.sh then add slim
 echo "Optional native handoff: cargo run -p agntcy-agentbridge-cli -- handoff --from copilot --to codex"
 echo ""
 
-export SHADI_AGENT_ID=avatar
+export POLIS_AGENT_ID=avatar
 cargo run -p agntcy-agentbridge-cli -- coordinate \
   --goal "${GOAL}" \
   --agents slim:copilot,slim:codex \

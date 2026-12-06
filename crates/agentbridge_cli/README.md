@@ -114,7 +114,7 @@ shadictl --net-block --net-allow 127.0.0.1:50051 --net-allow localhost:8888 \
 
 The agent is named `<record name>-<profile>`, here `code-review-claude-code-isolated`:
 its card and workload name, its SLIM name, the name `delegate --to` takes, and,
-with `SLIM_HUMAN_SEED`, the source of its DID. `--name <NAME>` sets it instead
+with `POLIS_HUMAN_SEED`, the source of its DID. `--name <NAME>` sets it instead
 (ASCII letters, digits, `-` and `_`, at most 64); without `--record` the agent
 is named after `--tool`.
 
@@ -193,7 +193,7 @@ agentbridge list --local
 Snapshot the current session from a source tool and inject it into a destination
 tool. Bare names (`claude-code`, `copilot`, …) open local adapters (JSON
 protocol / native CLI). `slim:<id>` is A2A over SLIM: the process proves as
-`SHADI_AGENT_ID` and `SendMessage`s to the peer. When `SHADI_AGENT_ID`
+`POLIS_AGENT_ID` and `SendMessage`s to the peer. When `POLIS_AGENT_ID`
 matches `--from slim:<id>`, that agent is the A2A client — snapshot stays
 local so it does not call its own listener.
 
@@ -202,7 +202,7 @@ local so it does not call its own listener.
 agentbridge handoff --from claude-code --to copilot
 
 # Finishing agent hands off as an A2A client (collab demo)
-SHADI_AGENT_ID=claude-code agentbridge handoff \
+POLIS_AGENT_ID=claude-code agentbridge handoff \
   --from slim:claude-code --to slim:copilot --slim-endpoint 127.0.0.1:47591
 
 # Basic handoff using subprocess commands directly
@@ -317,16 +317,16 @@ stdout:  {"ok":true,"data":"fn parse(...) { ... }"}
 The `AGENTBRIDGE_*` variables below used to be `SHADI_*` (`AGENTBRIDGE_TMP_DIR`
 was `SHADI_TMP_DIR`, and so on). The old names are still read, with a warning,
 for one more release. If both are set to different values, agentbridge refuses
-to start. `SHADI_AGENT_ID`, `SHADI_SLIM_AUTH` and the other identity variables
+to start. `POLIS_AGENT_ID`, `POLIS_AUTH` and the other identity variables
 belong to polis and keep their names for now.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `SLIM_ENDPOINT` | `127.0.0.1:47357` | SLIM node address |
-| `SHADI_AGENT_ID` | `avatar` | Agent identity for SLIM/DIR |
-| `SHADI_SLIM_AUTH` | — | Must be `did` — see below |
-| `SLIM_HUMAN_SEED` | — | Human root secret DID keys are derived from |
-| `SHADI_AGENT_KEY` | — | One agent's Ed25519 signing key (base64, 32 bytes), used instead of deriving it from `SLIM_HUMAN_SEED`. Set only one of the two. Usually injected from the secret store: `shadictl --inject-keychain agent_keys/<name>/private=SHADI_AGENT_KEY` |
+| `POLIS_AGENT_ID` | `avatar` | Agent identity for SLIM/DIR |
+| `POLIS_AUTH` | — | Must be `did` — see below |
+| `POLIS_HUMAN_SEED` | — | Human root secret DID keys are derived from |
+| `POLIS_AGENT_KEY` | — | One agent's Ed25519 signing key (base64, 32 bytes), used instead of deriving it from `POLIS_HUMAN_SEED`. Set only one of the two. Usually injected from the secret store: `shadictl --inject-keychain agent_keys/<name>/private=POLIS_AGENT_KEY` |
 | `SLIM_MEMBER_DIDS` | — | Comma-separated `did:key` allow-list |
 | `AGENTBRIDGE_AUTH_REQUIRED_POLICY` | `reprove` | `reprove` / `ask` / `deny` when a remote task parks |
 | `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | — | SLIM mTLS client certificate paths (not used for gRPC) |
@@ -336,7 +336,7 @@ belong to polis and keep their names for now.
 
 > ⚠️ **Security:** `register`, `delegate`, and `coordinate` (for `slim:` agent
 > specs) authenticate to the SLIM mesh via DID/keys only — set
-> `SHADI_SLIM_AUTH=did`, `SLIM_HUMAN_SEED`, and `SLIM_MEMBER_DIDS` (see
+> `POLIS_AUTH=did`, `POLIS_HUMAN_SEED`, and `SLIM_MEMBER_DIDS` (see
 > [`docs/content/demos/demo-env.sh`](../../docs/content/demos/demo-env.sh)). Shared secrets are
 > not supported: a `register` listener forwards incoming A2A tasks to the local
 > CLI tool, so admission must be cryptographic, not a symmetric secret compiled

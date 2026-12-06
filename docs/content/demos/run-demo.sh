@@ -61,7 +61,7 @@ step "Part 1: agents joining, moderator creating channel + inviting..."
 # channel opens, and a member that isn't listening yet misses its invite.
 JOIN_PIDS=()
 for a in claude-code codex copilot cursor-agent; do
-  env SHADI_AGENT_ID="$a" "$AB" slim join --channel "$CH" --timeout-seconds 60 \
+  env POLIS_AGENT_ID="$a" "$AB" slim join --channel "$CH" --timeout-seconds 60 \
     >"$LOG/$a.log" 2>&1 &
   JOIN_PIDS+=($!)
 done
@@ -74,7 +74,7 @@ INVITES=()
 for a in claude-code codex copilot cursor-agent; do
   INVITES+=(--invite "agntcy/agentbridge/$a")
 done
-env SHADI_AGENT_ID=avatar "$AB" slim group --channel "$CH" "${INVITES[@]}" \
+env POLIS_AGENT_ID=avatar "$AB" slim group --channel "$CH" "${INVITES[@]}" \
   >"$LOG/avatar.log" 2>&1 &
 GROUP_PID=$!
 
@@ -93,7 +93,7 @@ for a in "${ALL_AGENTS[@]}"; do
   for p in "${ALL_AGENTS[@]}"; do
     [ "$p" != "$a" ] && others="${others:+$others,}$p"
   done
-  env SHADI_AGENT_ID="$a" "$AB" slim a2a-collaborate --agent-id "$a" --peer-agent-ids "$others" \
+  env POLIS_AGENT_ID="$a" "$AB" slim a2a-collaborate --agent-id "$a" --peer-agent-ids "$others" \
     --message "Hi, I am $a — reporting in" --timeout-seconds 15 >"$LOG/$a-collaborate.log" 2>&1 &
   COLLAB_PIDS+=($!)
 done
@@ -102,7 +102,7 @@ step "Part 2 done."
 
 # --- Part 3: chain a real task across the real coding-agent CLIs (agentbridge) ---
 # claude-code, codex, copilot, and cursor-agent register as live A2A/SLIM
-# adapters. The same DID identity from Part 1 carries over (SHADI_SLIM_AUTH=did).
+# adapters. The same DID identity from Part 1 carries over (POLIS_AUTH=did).
 # Outbound A2A text is DID-signed; unsigned inbound parks as AUTH_REQUIRED.
 # `list --local` reads the leases those listeners write under $AGENTBRIDGE_TMP_DIR.
 # codex checks real disk usage, copilot ranks real processes by CPU, and
@@ -133,7 +133,7 @@ for a in claude-code codex copilot cursor-agent; do
   # sandbox with network blocked by default — Seatbelt/Landlock/AppContainer
   # policies are inherited by child processes, so wrapping it in a sandbox is
   # enough to confine whatever CLI tool the adapter spawns to run a task.
-  env SHADI_AGENT_ID="$a" TMPDIR="$AGENTBRIDGE_TMP_DIR" "$SHADICTL" --net-block --net-allow "$SLIM_ENDPOINT" \
+  env POLIS_AGENT_ID="$a" TMPDIR="$AGENTBRIDGE_TMP_DIR" "$SHADICTL" --net-block --net-allow "$SLIM_ENDPOINT" \
     --write "$AGENTBRIDGE_TMP_DIR" \
     --read "$HOME" \
     --write "$HOME/.cursor" --write "$HOME/.codex" --write "$HOME/.claude" \
@@ -145,7 +145,7 @@ for a in claude-code codex copilot cursor-agent; do
 done
 # Leases appear after each listener binds; a fixed 3s sleep often lists none.
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  env SHADI_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
+  env POLIS_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1 || true
   n=$(grep -c 'slim://' "$LOG/list-local.log" 2>/dev/null || true)
   [ "${n:-0}" -ge 4 ] && break
   sleep 1
@@ -160,22 +160,22 @@ if [ "${n:-0}" -lt 4 ]; then
 fi
 
 step "Part 3: listing local listeners (agentbridge list --local)..."
-env SHADI_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1
+env POLIS_AGENT_ID=avatar "$AB" list --local >"$LOG/list-local.log" 2>&1
 
 step "Part 3: pinging cursor-agent (real CLI call)..."
-env SHADI_AGENT_ID=avatar "$AB" delegate \
+env POLIS_AGENT_ID=avatar "$AB" delegate \
   "Reply with exactly the single word: PONG" \
   --to cursor-agent --agent-id avatar --endpoint "$SLIM_ENDPOINT" \
   >"$LOG/cursor-agent-delegate.log" 2>&1
 
 step "Part 3: delegating a disk-usage check to codex (real CLI call, can take ~30s)..."
-env SHADI_AGENT_ID=avatar "$AB" delegate \
+env POLIS_AGENT_ID=avatar "$AB" delegate \
   "Run a disk usage check on this machine (e.g. df -h) and report the real output. Return only the command output, no commentary." \
   --to codex --agent-id avatar --endpoint "$SLIM_ENDPOINT" >"$LOG/codex-delegate.log" 2>&1
 DISK_REPORT=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG/codex-delegate.log" | sed -n '/^Response from/,$p' | tail -n +2)
 
 step "Part 3: delegating a top-CPU-processes check to copilot (real CLI call, can take ~30s)..."
-env SHADI_AGENT_ID=avatar "$AB" delegate \
+env POLIS_AGENT_ID=avatar "$AB" delegate \
   "Rank the top 10 processes on this machine by CPU usage (e.g. ps aux sorted by %CPU) and report the real output. Return only the command output, no commentary." \
   --to copilot --agent-id avatar --endpoint "$SLIM_ENDPOINT" >"$LOG/copilot-delegate.log" 2>&1
 CPU_REPORT=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG/copilot-delegate.log" | sed -n '/^Response from/,$p' | tail -n +2)
@@ -188,7 +188,7 @@ $DISK_REPORT
 
 === Top CPU processes (from copilot) ===
 $CPU_REPORT"
-env SHADI_AGENT_ID=avatar "$AB" delegate "$REPORT_PROMPT" --to claude-code \
+env POLIS_AGENT_ID=avatar "$AB" delegate "$REPORT_PROMPT" --to claude-code \
   --agent-id avatar --endpoint "$SLIM_ENDPOINT" >"$LOG/claude-code-delegate.log" 2>&1
 step "Part 3 done."
 

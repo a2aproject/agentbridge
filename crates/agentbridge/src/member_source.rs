@@ -1536,7 +1536,7 @@ mod tests {
         std::fs::write(
             &path,
             format!(
-                "#!/bin/sh\nenv | grep -E '^(SHADI_AGENT_KEY|SLIM_HUMAN_SEED|DIRECTORY_CLIENT_GITHUB_TOKEN)=' >> '{}'\necho '[]'\n",
+                "#!/bin/sh\nenv | grep -E '^(POLIS_AGENT_KEY|POLIS_HUMAN_SEED|DIRECTORY_CLIENT_GITHUB_TOKEN)=' >> '{}'\necho '[]'\n",
                 log.display()
             ),
         )
@@ -1545,8 +1545,8 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         wait_until_executable(&path);
         std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
-        std::env::set_var("SHADI_AGENT_KEY", "agent-key");
-        std::env::set_var("SLIM_HUMAN_SEED", "seed");
+        std::env::set_var("POLIS_AGENT_KEY", "agent-key");
+        std::env::set_var("POLIS_HUMAN_SEED", "seed");
 
         let searched = search_cids(&["--skill", "s"], &test_dir());
         let listed = RunningAgentSource {
@@ -1556,7 +1556,7 @@ mod tests {
         .resolve();
         let pulled = pull_record_json("cid", &test_dir());
 
-        for name in ["AGENTBRIDGE_DIRCTL_BINARY", "SHADI_AGENT_KEY", "SLIM_HUMAN_SEED"] {
+        for name in ["AGENTBRIDGE_DIRCTL_BINARY", "POLIS_AGENT_KEY", "POLIS_HUMAN_SEED"] {
             std::env::remove_var(name);
         }
         assert!(searched.is_ok() && listed.is_ok() && pulled.is_ok());

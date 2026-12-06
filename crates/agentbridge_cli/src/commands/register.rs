@@ -528,7 +528,7 @@ fn best_effort_did(agent_id: &str) -> Option<String> {
 
 /// Names the DID a listener for `agent_id` signs as, and refuses to start when
 /// another live local listener already holds that DID under a different name.
-/// Nothing ties an injected `SHADI_AGENT_KEY` to `agent_id`, so a key
+/// Nothing ties an injected `POLIS_AGENT_KEY` to `agent_id`, so a key
 /// provisioned for another agent would otherwise make this one answer as it.
 fn check_own_did(
     agent_id: &str,
@@ -536,10 +536,10 @@ fn check_own_did(
     registry: &LocalAdapterRegistry,
     own_pid: u32,
 ) -> Result<(), String> {
-    let source = if std::env::var("SHADI_AGENT_KEY").is_ok_and(|k| !k.trim().is_empty()) {
-        "key from SHADI_AGENT_KEY"
+    let source = if std::env::var("POLIS_AGENT_KEY").is_ok_and(|k| !k.trim().is_empty()) {
+        "key from POLIS_AGENT_KEY"
     } else {
-        "key derived from SLIM_HUMAN_SEED"
+        "key derived from POLIS_HUMAN_SEED"
     };
     eprintln!("[agentbridge] '{agent_id}' signs as {did} ({source})");
     let live = match registry.list_live() {
@@ -555,7 +555,7 @@ fn check_own_did(
     {
         Some(other) => Err(format!(
             "'{agent_id}' would sign as {did}, which the live '{}' listener (pid {}) already \
-             uses; check that SHADI_AGENT_KEY holds the key provisioned for '{agent_id}'",
+             uses; check that POLIS_AGENT_KEY holds the key provisioned for '{agent_id}'",
             other.name, other.pid
         )),
         None => Ok(()),
@@ -3227,7 +3227,7 @@ test push ... FAILED
         let err = check_own_did("claude", "did:key:zCodex", &registry, other_pid)
             .expect_err("codex's DID");
         assert!(err.contains("'codex'"), "{err}");
-        assert!(err.contains("SHADI_AGENT_KEY"), "{err}");
+        assert!(err.contains("POLIS_AGENT_KEY"), "{err}");
         check_own_did("claude", "did:key:zClaude", &registry, other_pid).expect("own DID");
         check_own_did("codex", "did:key:zCodex", &registry, other_pid).expect("same name");
         check_own_did("claude", "did:key:zCodex", &registry, std::process::id())
@@ -3926,7 +3926,7 @@ test push ... FAILED
             let text = String::from_utf8(envelope).unwrap();
             text.lines().nth(2).unwrap().to_string()
         };
-        let forged = format!("SHADI-DID-PROOF/1\n{}\n{}\ntask", impostor.did(), sig_line);
+        let forged = format!("POLIS-DID-PROOF/1\n{}\n{}\ntask", impostor.did(), sig_line);
 
         let handler = silent_handler();
         let params = A2AServiceParams::default();
@@ -4383,7 +4383,7 @@ test push ... FAILED
         let envelope = polis_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
         let envelope = String::from_utf8(envelope).unwrap();
         let signature = envelope.lines().nth(2).unwrap();
-        let forged = format!("SHADI-DID-PROOF/1\n{}\n{signature}\ntask", impostor.did());
+        let forged = format!("POLIS-DID-PROOF/1\n{}\n{signature}\ntask", impostor.did());
         let _ = handler.send_message(&params, sample_request(forged)).await;
         trace.assert_has(&["agentbridge.a2a.receive: refused a task that failed admission"]);
 
@@ -4417,7 +4417,7 @@ test push ... FAILED
         let envelope = polis_identity::seal_and_sign(&honest, None, b"task", None).unwrap();
         let envelope = String::from_utf8(envelope).unwrap();
         let signature = envelope.lines().nth(2).unwrap();
-        let forged = format!("SHADI-DID-PROOF/1\n{}\n{signature}\ntask", impostor.did());
+        let forged = format!("POLIS-DID-PROOF/1\n{}\n{signature}\ntask", impostor.did());
         let sender = polis_identity::AgentIdentity::generate().unwrap();
         let misaddressed_envelope =
             polis_identity::seal_and_sign(&sender, Some("did:key:zSomeoneElse"), b"task", None)
@@ -4638,7 +4638,7 @@ test push ... FAILED
             let text = String::from_utf8(envelope.clone()).unwrap();
             text.lines().nth(2).unwrap().to_string()
         };
-        let forged = format!("SHADI-DID-PROOF/1\n{}\n{}\ntask", impostor.did(), sig_line);
+        let forged = format!("POLIS-DID-PROOF/1\n{}\n{}\ntask", impostor.did(), sig_line);
         let replay = default_replay_cache();
         match admit_message(
             &sample_request(forged).message,
@@ -4731,7 +4731,7 @@ test push ... FAILED
             } => {
                 assert_eq!(proven, did);
                 assert_eq!(payload, "real prompt");
-                assert!(!payload.contains("SHADI-VP/1"), "{payload}");
+                assert!(!payload.contains("POLIS-VP/1"), "{payload}");
             }
             _ => panic!("a policy-off listener must admit and strip"),
         }
@@ -4893,7 +4893,7 @@ test push ... FAILED
             } => {
                 assert_eq!(proven, did);
                 assert_eq!(payload, "real prompt");
-                assert!(!payload.contains("SHADI-VP/1"), "{payload}");
+                assert!(!payload.contains("POLIS-VP/1"), "{payload}");
             }
             MessageAdmission::Forged { reason } => panic!("forged: {reason}"),
             MessageAdmission::AuthRequired { reason, .. } => panic!("auth required: {reason}"),
@@ -5451,7 +5451,7 @@ test push ... FAILED
     #[test]
     fn a_malformed_vp_layer_is_rejected_with_or_without_a_gate() {
         let (_dir, gate) = gate_fixture();
-        let (_, text) = signed(b"SHADI-VP/1\nnot-a-field\n\nprompt");
+        let (_, text) = signed(b"POLIS-VP/1\nnot-a-field\n\nprompt");
         for gate in [None, Some(&gate)] {
             match admit_message(
                 &sample_request(text.clone()).message,
@@ -6414,9 +6414,9 @@ test push ... FAILED
         members: Option<String>,
     ) -> Vec<(&'static str, Option<String>)> {
         vec![
-            ("SHADI_SLIM_AUTH", Some("did".to_string())),
+            ("POLIS_AUTH", Some("did".to_string())),
             ("AGENTBRIDGE_SLIM_ADMISSION", admission.map(str::to_string)),
-            ("SLIM_HUMAN_SEED", Some(seed.to_string())),
+            ("POLIS_HUMAN_SEED", Some(seed.to_string())),
             ("SLIM_MEMBER_DIDS", members),
             (
                 "SLIM_TLS_CERT",

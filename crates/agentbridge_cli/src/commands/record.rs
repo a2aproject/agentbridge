@@ -1644,20 +1644,20 @@ mod tests {
         std::fs::write(
             &script,
             format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{log}'\nenv | grep -c '^SLIM_HUMAN_SEED=\\|^OP_SERVICE_ACCOUNT_TOKEN=\\|^A2A_TLS_KEY=' >> '{log}'\necho '{{}}'\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{log}'\nenv | grep -c '^POLIS_HUMAN_SEED=\\|^OP_SERVICE_ACCOUNT_TOKEN=\\|^A2A_TLS_KEY=' >> '{log}'\necho '{{}}'\n",
                 log = log.display()
             ),
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
-        std::env::set_var("SLIM_HUMAN_SEED", "secret-seed");
+        std::env::set_var("POLIS_HUMAN_SEED", "secret-seed");
         std::env::set_var("OP_SERVICE_ACCOUNT_TOKEN", "ops-token");
         std::env::set_var("A2A_TLS_KEY", "/keys/a2a.key");
 
         let result = pull("bafytestcid", "localhost:1");
 
-        for name in ["SLIM_HUMAN_SEED", "OP_SERVICE_ACCOUNT_TOKEN", "A2A_TLS_KEY"] {
+        for name in ["POLIS_HUMAN_SEED", "OP_SERVICE_ACCOUNT_TOKEN", "A2A_TLS_KEY"] {
             std::env::remove_var(name);
         }
         std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");

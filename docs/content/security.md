@@ -65,8 +65,8 @@ Two independent controls apply.
 
 ### Who may send a task
 
-SLIM peers authenticate with a per-agent DID (`SHADI_SLIM_AUTH=did`, with
-`SLIM_HUMAN_SEED` or one agent's key in `SHADI_AGENT_KEY`), verified against an
+SLIM peers authenticate with a per-agent DID (`POLIS_AUTH=did`, with
+`POLIS_HUMAN_SEED` or one agent's key in `POLIS_AGENT_KEY`), verified against an
 explicit `SLIM_MEMBER_DIDS` allow-list. Shared secrets are **not** accepted for
 listeners — `require_did_auth_from_env` rejects anything else. See the
 [Secure Agent Group Demo](demos/did-agent-group.md) for the full admission

@@ -78,7 +78,7 @@ enum HandoffPeer {
         agent_id: String,
         adapter: LiveA2ATaskAdapter,
     },
-    /// The calling process *is* this agent (`SHADI_AGENT_ID` matches
+    /// The calling process *is* this agent (`POLIS_AGENT_ID` matches
     /// `slim:<id>`). Snapshot stays local so we do not A2A-deadlock on
     /// our own listener. Inject is not used on this variant.
     SelfSlim { agent_id: String },
@@ -199,10 +199,10 @@ fn open_peer(spec: &str, slim_endpoint: &str) -> anyhow::Result<HandoffPeer> {
             .split_once('@')
             .map(|(id, ep)| (id.to_string(), ep.to_string()))
             .unwrap_or_else(|| (rest.to_string(), slim_endpoint.to_string()));
-        // Prove as the calling agent (SHADI_AGENT_ID), not a synthetic
+        // Prove as the calling agent (POLIS_AGENT_ID), not a synthetic
         // "handoff" name — that DID is not on SLIM_MEMBER_DIDS and SLIM
         // drops discovery with InvalidSignature.
-        let local_id = std::env::var("SHADI_AGENT_ID").unwrap_or_else(|_| "avatar".to_string());
+        let local_id = std::env::var("POLIS_AGENT_ID").unwrap_or_else(|_| "avatar".to_string());
         if local_id == agent_id {
             return Ok(HandoffPeer::SelfSlim { agent_id });
         }
@@ -317,16 +317,16 @@ mod tests {
     fn slim_from_self_does_not_open_a2a_client_to_own_listener() {
         // Open admission: it dials nobody, so it needs no peer DID.
         let _env = crate::commands::AdmissionEnv::open();
-        let prev = std::env::var("SHADI_AGENT_ID").ok();
-        std::env::set_var("SHADI_AGENT_ID", "claude-code");
+        let prev = std::env::var("POLIS_AGENT_ID").ok();
+        std::env::set_var("POLIS_AGENT_ID", "claude-code");
         let peer = open_peer("slim:claude-code", "127.0.0.1:47357").expect("self slim");
         match peer {
             HandoffPeer::SelfSlim { agent_id } => assert_eq!(agent_id, "claude-code"),
             other => panic!("expected SelfSlim, got {}", other.label()),
         }
         match prev {
-            Some(value) => std::env::set_var("SHADI_AGENT_ID", value),
-            None => std::env::remove_var("SHADI_AGENT_ID"),
+            Some(value) => std::env::set_var("POLIS_AGENT_ID", value),
+            None => std::env::remove_var("POLIS_AGENT_ID"),
         }
     }
 
@@ -334,8 +334,8 @@ mod tests {
     fn open_peer_refuses_a_slim_peer_without_a_did_under_open_admission() {
         // Holds the env lock throughout; its drop restores both admission variables.
         let _env = crate::commands::AdmissionEnv::open();
-        let prev_agent = std::env::var_os("SHADI_AGENT_ID");
-        std::env::set_var("SHADI_AGENT_ID", "avatar");
+        let prev_agent = std::env::var_os("POLIS_AGENT_ID");
+        std::env::set_var("POLIS_AGENT_ID", "avatar");
 
         let err = open_peer("slim:peer@10.0.0.1:9", "127.0.0.1:47357")
             .err()
@@ -357,8 +357,8 @@ mod tests {
             other => panic!("expected slim peer, got {}", other.label()),
         }
         match prev_agent {
-            Some(v) => std::env::set_var("SHADI_AGENT_ID", v),
-            None => std::env::remove_var("SHADI_AGENT_ID"),
+            Some(v) => std::env::set_var("POLIS_AGENT_ID", v),
+            None => std::env::remove_var("POLIS_AGENT_ID"),
         }
     }
 
