@@ -11,11 +11,22 @@
 #
 # Every entry expires so the debt resurfaces instead of being buried.
 
-# --- rsa: a genuine vulnerability, not reachable here ------------------------
-# The only entry in this file that is an actual vulnerability. Kept in step
-# with the same advisory in .cargo/audit.toml — update both together.
+# --- unmaintained crates: notices, not vulnerabilities -----------------------
+# RUSTSEC marks these `unmaintained`; cargo-audit reports them as warnings.
+# None can be bumped from here, so each is accepted until the dependency that
+# pulls it moves on.
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2023-0071"
-ignoreUntil = 2027-03-04
-reason = "Marvin Attack, a timing sidechannel in RSA private-key operations, with no fixed release published. Reaches us through sequoia-openpgp's crypto-rust backend, behind polis_identity's opt-in openpgp feature, whose one entry point (openpgp::ed25519_public_key) parses a certificate and returns Ed25519 public key bytes; no RSA private-key operation is ever performed, so the vulnerable path is not entered."
+id = "RUSTSEC-2026-0374"
+ignoreUntil = 2027-03-05
+reason = "basic-toml is unmaintained. It is compile-time only: askama's derive macro, used by uniffi_bindgen for agntcy-slim-bindings. Clears when uniffi or askama drops it."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-03-05
+reason = "chrono is unmaintained. Nothing here depends on it directly; a2a-lf, a2a-pb, a2a-server-lf, cel, regorus, opentelemetry-stdout and pbjson-types pull it. Tracked in agntcy/agentbridge#53."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0555"
+ignoreUntil = 2027-03-05
+reason = "chrono-tz is unmaintained. Only cel and regorus pull it. Tracked in agntcy/agentbridge#53."
