@@ -21,7 +21,6 @@ These scripts default to local paths and can be overridden per terminal.
 ### Shared
 - AGENTBRIDGE_TMP_DIR: Base directory for per-agent data (default: ./\.tmp).
 - SHADI_AGENT_ID: Agent-specific suffix used for isolation.
-- SHADI_OPERATOR_PRESENTATION: Required to access secrets in SHADI.
 - SHADI_SECRET_BACKEND: Secret store backend (`onepassword` or `keychain`, default: `keychain`).
 - SHADI_OP_VAULT: 1Password vault name (default: `shadi`). Only used when backend is `onepassword`.
 - SHADI_OP_ACCOUNT: 1Password account for multi-account setups. Only used when backend is `onepassword`.
@@ -61,8 +60,8 @@ export SHADI_OP_VAULT=shadi          # optional, default: shadi
 ```
 
 The `op` CLI (1Password CLI v2) must be installed and authenticated. For CI,
-set `OP_SERVICE_ACCOUNT_TOKEN`. Then run the scripts as usual — the import
-script and all launchers will route secrets through 1Password automatically.
+set `OP_SERVICE_ACCOUNT_TOKEN`. Then run the scripts as usual; the launchers
+route secrets through 1Password automatically.
 
 The PowerShell launchers support the same environment variables and also pre-read
 1Password secrets before entering the sandbox so Windows Hello / app prompts do

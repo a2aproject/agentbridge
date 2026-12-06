@@ -42,7 +42,7 @@ coverage:
   {{ if os() == "windows" {
     ".\\scripts\\run_coverage.ps1 -Mode lcov"
   } else {
-    "SHADI_KEYCHAIN_TESTS=1 scripts/run_coverage.sh lcov"
+    "scripts/run_coverage.sh lcov"
   } }}
 
 [group('core')]
@@ -51,13 +51,8 @@ coverage-html:
   {{ if os() == "windows" {
     ".\\scripts\\run_coverage.ps1 -Mode html"
   } else {
-    "SHADI_KEYCHAIN_TESTS=1 scripts/run_coverage.sh html"
+    "scripts/run_coverage.sh html"
   } }}
-
-[group('core')]
-[doc('Run the Windows integration-oriented Cargo tests.')]
-windows-integration:
-  $env:SHADI_WINDOWS_INTEGRATION = "1"; cargo test --workspace
 
 [group('docs')]
 [doc('Build the MkDocs site locally.')]
@@ -92,18 +87,3 @@ docs-lint-links:
 [doc('Check Docs lint workflow path filters against GitHub glob rules.')]
 docs-lint-paths:
   python3 scripts/test_docs_lint_paths.py
-
-[group('profiles')]
-[doc('Print the strict built-in security profile.')]
-secure-profile-strict:
-  cargo run -p agntcy-shadi-cli -- --profile strict --print-policy
-
-[group('profiles')]
-[doc('Print the balanced built-in security profile.')]
-secure-profile-balanced:
-  cargo run -p agntcy-shadi-cli -- --profile balanced --print-policy
-
-[group('profiles')]
-[doc('Print the connected built-in security profile.')]
-secure-profile-connected:
-  cargo run -p agntcy-shadi-cli -- --profile connected --print-policy
