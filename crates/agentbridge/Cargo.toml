@@ -1,6 +1,6 @@
 [package]
 name = "agntcy-agentbridge"
-version = "0.7.2"
+version = "0.8.0"
 edition = "2021"
 rust-version.workspace = true
 description = "General-purpose agent interconnect over A2A, built on agentbridge_mas."
@@ -11,9 +11,9 @@ repository.workspace = true
 name = "agentbridge"
 
 [dependencies]
-agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.8.0", path = "../agentbridge_mas" }
-agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.5.2", path = "../agentbridge_a2a" }
-agentbridge_transport_slim = { package = "agntcy-agentbridge-transport-slim", version = "0.7.0", path = "../agentbridge_transport_slim" }
+agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.9.0", path = "../agentbridge_mas" }
+agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.6.0", path = "../agentbridge_a2a" }
+agentbridge_transport_slim = { package = "agntcy-agentbridge-transport-slim", version = "0.8.0", path = "../agentbridge_transport_slim" }
 polis_identity = { package = "agntcy-polis-identity", version = "0.6.0" }
 url = "2"
 polis_credential = { package = "agntcy-polis-credential", version = "0.2.0" }

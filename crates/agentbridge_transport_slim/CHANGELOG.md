@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.7.0...agntcy-agentbridge-transport-slim-v0.8.0) - 2026-12-06
+
+### Added
+
+- [**breaking**] adopt polis 0.6 and read its POLIS_ variables ([#142](https://github.com/agntcy/agentbridge/pull/142))
+- [**breaking**] rename the shadi wire formats, paths and API that agentbridge owns ([#138](https://github.com/agntcy/agentbridge/pull/138))
+- *(slim)* [**breaking**] name the default SLIM namespace agentbridge, not shadi ([#137](https://github.com/agntcy/agentbridge/pull/137))
+
 ## [0.7.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.6.1...agntcy-agentbridge-transport-slim-v0.7.0) - 2026-12-05
 
 ### Added
