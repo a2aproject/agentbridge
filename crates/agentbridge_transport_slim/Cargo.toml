@@ -1,6 +1,6 @@
 [package]
 name = "agntcy-agentbridge-transport-slim"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "SLIM transport integration and stdio bridge support for AgentBridge."
 license.workspace = true
