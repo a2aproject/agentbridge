@@ -1,7 +1,7 @@
 # Shared environment for the runtime discovery demo
 # (docs/content/demos/dir-runtime-discovery.md). Source this in EVERY terminal.
 export SHADI_SLIM_AUTH=did                         # select DID-JWT admission
-export SLIM_HUMAN_SEED="shadi-runtime-demo-human-root-secret"
+export SLIM_HUMAN_SEED="agentbridge-runtime-demo-human-root-secret"
 # The only DID the demo agents accept tasks from over SLIM: the "avatar" agent
 # derived from the seed above (what `agentbridge delegate` signs as). It isn't
 # an allowlist for `--a2a-listen` listeners, which need --admission-policy or
@@ -13,7 +13,7 @@ export SLIM_MEMBER_DIDS="did:key:z6Mkf19ViBaFJEbgVNY9oWqED71Wnr4kYLQiwvYbtEnEGHJ
 # (agentbridge-record/), the registry of local listeners (agentbridge-local/)
 # and the harnesses' work directory (work/). Agent terminals grant it to the
 # sandbox with --allow "$AGENTBRIDGE_TMP_DIR".
-export AGENTBRIDGE_TMP_DIR="${AGENTBRIDGE_TMP_DIR:-/tmp/shadi-runtime-demo}"
+export AGENTBRIDGE_TMP_DIR="${AGENTBRIDGE_TMP_DIR:-/tmp/agentbridge-runtime-demo}"
 mkdir -p "$AGENTBRIDGE_TMP_DIR/work"
 # The real path: the sandbox's rules don't match paths through the /tmp symlink.
 export AGENTBRIDGE_TMP_DIR="$(cd "$AGENTBRIDGE_TMP_DIR" && pwd -P)"

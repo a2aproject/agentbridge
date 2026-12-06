@@ -18,7 +18,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../../.."   # repo root
 
 # Part 3 needs a sandbox that blocks network by default: `agentbridge register
-# --slim-endpoint` refuses to start without one. SHADI's shadictl is what this
+# --slim-endpoint` refuses to start without one. shadictl is what this
 # demo uses; it lives in github.com/agntcy/shadi, so take it from PATH (or
 # $SHADICTL) and skip Part 3 when it isn't installed.
 source docs/content/demos/demo-bin.sh
@@ -28,7 +28,7 @@ source docs/content/demos/demo-bin.sh
 # matches exactly what the sandbox's --read/--write policy resolves to —
 # Seatbelt's subpath rules don't match a path accessed through the /tmp
 # symlink if the rule was generated for the canonicalized /private/tmp form.
-AGENTBRIDGE_TMP_DIR_RAW="$(mktemp -d /tmp/shadi-did-demo.XXXXXX)"
+AGENTBRIDGE_TMP_DIR_RAW="$(mktemp -d /tmp/agentbridge-did-demo.XXXXXX)"
 export AGENTBRIDGE_TMP_DIR="$(cd "$AGENTBRIDGE_TMP_DIR_RAW" && pwd -P)"
 export SLIM_ENDPOINT="127.0.0.1:47590"
 lsof -t -a -c agentbridge -iTCP:"${SLIM_ENDPOINT##*:}" -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null; sleep 1
@@ -129,7 +129,7 @@ for h in api.anthropic.com:443 chatgpt.com:443 ${DEMO_NET_ALLOW//,/ }; do GRANTS
 for d in ${DEMO_WRITE//,/ }; do GRANTS+=(--write "$d"); done
 REGISTER_PIDS=()
 for a in claude-code codex copilot cursor-agent; do
-  # register --slim-endpoint refuses to start unless it's running under a SHADI
+  # register --slim-endpoint refuses to start unless it's running under a
   # sandbox with network blocked by default — Seatbelt/Landlock/AppContainer
   # policies are inherited by child processes, so wrapping it in a sandbox is
   # enough to confine whatever CLI tool the adapter spawns to run a task.

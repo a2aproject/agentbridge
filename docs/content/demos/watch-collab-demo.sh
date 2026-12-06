@@ -4,7 +4,7 @@
 # Usage:  bash docs/content/demos/watch-collab-demo.sh
 set -uo pipefail
 
-DIR="$(ls -dt /tmp/shadi-collab-demo.*/logs 2>/dev/null | head -1)"
+DIR="$(ls -dt /tmp/agentbridge-collab-demo.*/logs 2>/dev/null | head -1)"
 if [ -z "$DIR" ]; then
   echo "No run-collab-demo.sh run found yet — start one with 'bash docs/content/demos/run-collab-demo.sh' first." >&2
   exit 1

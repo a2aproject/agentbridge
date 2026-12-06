@@ -39,7 +39,7 @@ brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
 brew install agntcy/agentbridge/agentbridge
 
 # 2. Generate mTLS material for the SLIM transport (one CA + client/server certs)
-export DEMO=/tmp/shadi-dir-demo
+export DEMO=/tmp/agentbridge-dir-demo
 bash tools/generate_slim_mtls_certs.sh "$DEMO/shadi-slim-mtls"
 
 # 3. Install dirctl if you don't already have it
@@ -118,7 +118,7 @@ publish its AgentCard to the local DIR node. `agentbridge register
 --slim-endpoint` refuses to start unless it is already running under a sandbox
 that blocks network by default. agentbridge implements none of its own — it
 probes for one, so any confinement satisfies it, `docker run --network=none`
-included. These blocks use [SHADI](https://github.com/agntcy/shadi)'s `shadictl`,
+included. These blocks use [shadi](https://github.com/agntcy/shadi)'s `shadictl`,
 whose policies are inherited by whatever CLI the adapter spawns; build it from
 that repository, it is not part of agentbridge.
 

@@ -53,10 +53,9 @@ The binary over all of the above. See the [CLI Reference](cli.md).
 
 ## What it sits on
 
-Identity, secrets and credentials come from polis. They are still vendored
-here as `shadi_identity`, `agent_secrets`, `shadi_credential` and
-`shadi_telemetry` until polis publishes its renamed crates — tracked in
-[agntcy/shadi#647](https://github.com/agntcy/shadi/issues/647).
+Identity, secrets, credentials and telemetry come from
+[polis](https://github.com/agntcy/polis), through its published
+`agntcy-polis-identity`, `-secrets`, `-credential` and `-telemetry` crates.
 
 Confinement is deliberately *not* a dependency. `register` requires that the
 process is already confined, and checks that with a small kernel probe held in

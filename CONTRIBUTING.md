@@ -139,8 +139,6 @@ Rust crate releases are driven by `.github/workflows/release-rust.yml` using
 - Five crates publish from here: `agntcy-agentbridge`, `agntcy-agentbridge-cli`,
    `agntcy-agentbridge-mas`, `agntcy-agentbridge-a2a` and
    `agntcy-agentbridge-transport-slim`.
-- The four `agntcy-shadi-*` identity crates are excluded in `release-plz.toml`.
-   They belong to agntcy/polis and only live here until it publishes them, so this workspace must not race it for a version.
 - Only `agntcy-agentbridge-cli` gets a GitHub release. It carries the signed
    `agentbridge` archives, built by `.github/workflows/agentbridge-binaries.yml`.
    Publishing that release also updates the Homebrew formula and the WinGet

@@ -10,7 +10,7 @@
 # Usage:  bash docs/content/demos/watch-demo.sh
 set -uo pipefail
 
-DIR="$(ls -dt /tmp/shadi-did-demo.*/logs 2>/dev/null | head -1)"
+DIR="$(ls -dt /tmp/agentbridge-did-demo.*/logs 2>/dev/null | head -1)"
 if [ -z "$DIR" ]; then
   echo "No run-demo.sh run found yet — start one with 'bash docs/content/demos/run-demo.sh' first." >&2
   exit 1

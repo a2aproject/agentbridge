@@ -59,7 +59,7 @@ the skills it was given, so nothing here spends tokens.
 1. Install the released CLI ([install](../install.md)); `agentbridge` must be on `PATH`.
 
     This demo also sandboxes each listener with `shadictl`, from
-    [SHADI](https://github.com/agntcy/shadi) — install it from that repository's
+    [shadi](https://github.com/agntcy/shadi) — install it from that repository's
     releases, it is not part of agentbridge. `agentbridge register` only requires *some*
     sandbox that blocks network by default, so `docker run --network=none` works
     too; the `--net-allow` grants below then become published ports.
@@ -335,7 +335,7 @@ announced agent with its DID and locator. A DID is looked up in its
 published DIR record first. Neither is verified: whatever dir-runtime reports
 is what the agent says about itself, and the DIR record's signature and DID
 aren't checked, so `delegate` marks both as unverified
-([shadi#504](https://github.com/agntcy/shadi/issues/504)).
+([agentbridge#71](https://github.com/agntcy/agentbridge/issues/71)).
 
 Press **Ctrl-C** in Terminal R: after the next scan, `dirctl runtime list` no
 longer shows the agent. Ctrl-C reaches `shadictl`, which kills `agentbridge`
@@ -457,7 +457,7 @@ Both agents run the same record, so each is named after its harness:
     ideally with a spending limit.
     `SLIM_MEMBER_DIDS` limits who can send over SLIM; a unicast listener starts
     only with `--admission-policy` or `AGENTBRIDGE_MEMBER_HUMAN_DIDS`. Keeping the credential
-    out of the harness is [shadi#486](https://github.com/agntcy/shadi/issues/486); SHADI's own secrets (such as
+    out of the harness is [agentbridge#97](https://github.com/agntcy/agentbridge/issues/97); shadi's own secrets (such as
     `SLIM_HUMAN_SEED`) are kept out of its environment by [shadi#487](https://github.com/agntcy/shadi/issues/487).
 
 The sandbox also has to let the harness read its own installation:
@@ -465,7 +465,7 @@ The sandbox also has to let the harness read its own installation:
 ~/.local/share/cursor-agent` for `cursor-agent`. cursor-agent keeps
 per-project state under its data directory only while that path is short, so
 `cursor-agent-isolated` refuses a config root longer than 67 characters: keep
-`$AGENTBRIDGE_TMP_DIR` short (the demo's `/private/tmp/shadi-runtime-demo` fits).
+`$AGENTBRIDGE_TMP_DIR` short (the demo's `/private/tmp/agentbridge-runtime-demo` fits).
 
 ### Plain profiles and the keychain
 
@@ -601,7 +601,7 @@ has no `discovery` extension, so `--skill` filters don't find it.
 
 - **Everything listed is a claim.** Runtime discovery shows what each workload
   announces; nothing verifies it yet. Card signatures will name the agent and
-  its owner verifiably ([shadi#482](https://github.com/agntcy/shadi/issues/482)), and a challenge will show that a running
+  its owner verifiably ([agentbridge#74](https://github.com/agntcy/agentbridge/issues/74)), and a challenge will show that a running
   instance holds its key ([agntcy/dir-runtime#94](https://github.com/agntcy/dir-runtime/issues/94)).
 - **Isolated harnesses don't see your login.** A real harness started with
   `--record` gets a fresh configuration, so it needs a credential it can read
@@ -616,5 +616,5 @@ has no `discovery` extension, so `--skill` filters don't find it.
 ## Next steps
 
 - `agentbridge list --live`: keep only running agents a trusted human vouches
-  for and that answer a challenge for their DID ([shadi#347](https://github.com/agntcy/shadi/issues/347), [shadi#437](https://github.com/agntcy/shadi/issues/437)).
-- Card signatures and a challenge before sending ([shadi#482](https://github.com/agntcy/shadi/issues/482), [shadi#437](https://github.com/agntcy/shadi/issues/437)).
+  for and that answer a challenge for their DID ([agentbridge#66](https://github.com/agntcy/agentbridge/issues/66), [agentbridge#68](https://github.com/agntcy/agentbridge/issues/68)).
+- Card signatures and a challenge before sending ([agentbridge#74](https://github.com/agntcy/agentbridge/issues/74), [agentbridge#68](https://github.com/agntcy/agentbridge/issues/68)).

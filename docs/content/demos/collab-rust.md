@@ -166,7 +166,7 @@ does not stall the cycle. The apply cap only runs on a successful reply.
 ## After a run
 
 The summary prints each turn's apply note and `diff`, the final `src/lib.rs`,
-and the last `cargo test`. Logs live under `/tmp/shadi-collab-demo.*/logs`
+and the last `cargo test`. Logs live under `/tmp/agentbridge-collab-demo.*/logs`
 (`lru-turns.log`, `fifo-turns.log`, per-turn `.prompt` / `.reply` / `.apply`).
 
 A live 17-hop `PROBLEM=lru` transcript (and a shorter fifo run) is in

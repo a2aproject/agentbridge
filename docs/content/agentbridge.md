@@ -459,8 +459,7 @@ set.
 register --slim-endpoint 127.0.0.1:47357
   │
   ├─ service.connect()               connect to SLIM node (TLS 1.3)
-  ├─ shadi_identity::require_did_auth_from_env()
-  │    + shadi_identity::create_app() authenticate with this agent's DID
+  ├─ require_did_auth_from_env()     authenticate with this agent's DID
   ├─ app.subscribe()                 subscribe to agntcy/shadi/<key>-a2a (and <name>-a2a)
   ├─ srv.serve()                     start the A2A/SLIMRPC event loop
   │
@@ -512,8 +511,8 @@ Controls:
 
 - **Enforced**: `register --slim-endpoint` refuses to start unless the process is
   running under a sandbox with network blocked by default
-  (`shadi_sandbox::sandbox_enforced`, which checks that the kernel refuses
-  outbound connections rather than trusting environment variables).
+  (`agentbridge::confinement::network_confined`, which checks that the kernel
+  refuses outbound connections rather than trusting environment variables).
   Seatbelt (macOS), Landlock (Linux), and AppContainer + Job Objects (Windows) sandboxes are all
   kernel-enforced and inherited by child processes, so wrapping `agentbridge
   register` in a sandbox such as `shadictl` — `shadictl --net-block --net-allow
@@ -523,8 +522,8 @@ Controls:
   `--net-allow api.example.com:443`, which without `--watch-policy` opens port
   443 to any host, or add `--watch-policy` to enforce host names
   (its network allow-list flags).
-  agentbridge has no sandboxing code of its own; it leans entirely on the same
-  enforcement `shadictl` already provides. The `--read` grant needs the SLIM
+  agentbridge only probes for confinement and provides none; it relies on
+  the enforcement `shadictl` or any other sandbox gives. The `--read` grant needs the SLIM
   mTLS client certificate directory so the listener itself can still connect.
   On macOS, `--allow /tmp` and `--read /tmp` emit both `/tmp` and
   `/private/tmp` (Seatbelt matches the kernel-resolved path). Resolving a
@@ -545,7 +544,7 @@ usually injected from the secret store with
 `shadictl --inject-keychain agent_keys/<name>/private=SHADI_AGENT_KEY`, so the
 seed never reaches the agent; set only one of the two), plus
 `SLIM_MEMBER_DIDS` — the allow-list of DIDs
-permitted to participate. `shadi_identity::require_did_auth_from_env` enforces
+permitted to participate. `agentbridge_transport_slim::auth::require_did_auth_from_env` enforces
 this: it errors out if `SHADI_SLIM_AUTH` isn't `did`, so `register`,
 `delegate`, and `coordinate` cannot silently fall back to a shared secret.
 
