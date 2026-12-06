@@ -19,7 +19,7 @@ if ! command -v copilot &>/dev/null; then
   exit 1
 fi
 
-echo "Registering Copilot on ${SLIM_ENDPOINT} as agntcy/shadi/copilot-a2a ..."
+echo "Registering Copilot on ${SLIM_ENDPOINT} as agntcy/agentbridge/copilot-a2a ..."
 echo "Log: ${LOG_FILE}"
 
 cd "${ROOT_DIR}"

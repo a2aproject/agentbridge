@@ -20,11 +20,11 @@ bash docs/content/demos/run-demo.sh
 [18:19:24] Part 2 done.
 
 ================ MODERATOR (avatar) ================
-created channel agntcy/shadi/dev-room as moderator agntcy/shadi/avatar (did:key:z6Mkix7t…) — human did:key:z6MkhVTm…
-invited agntcy/shadi/claude-code to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-invited agntcy/shadi/codex to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-invited agntcy/shadi/copilot to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
-invited agntcy/shadi/cursor-agent to agntcy/shadi/dev-room (moderator did:key:z6Mkix7t…)
+created channel agntcy/agentbridge/dev-room as moderator agntcy/agentbridge/avatar (did:key:z6Mkix7t…) — human did:key:z6MkhVTm…
+invited agntcy/agentbridge/claude-code to agntcy/agentbridge/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/agentbridge/codex to agntcy/agentbridge/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/agentbridge/copilot to agntcy/agentbridge/dev-room (moderator did:key:z6Mkix7t…)
+invited agntcy/agentbridge/cursor-agent to agntcy/agentbridge/dev-room (moderator did:key:z6Mkix7t…)
 broadcast "Hi, I am avatar — reporting in" to 4 peer(s); received:
   Hi, I am cursor-agent — reporting in
   Hi, I am codex — reporting in

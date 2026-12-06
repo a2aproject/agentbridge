@@ -81,7 +81,7 @@ connection presents the token, so log in again before a run that could
 outlast it. An expired token shows up as a `link negotiation error` right
 after connecting.
 
-The agent names (`agntcy/shadi/<tool>-a2a`) and the DID seed in
+The agent names (`agntcy/agentbridge/<tool>-a2a`) and the DID seed in
 `demo-env.sh` are fixed and public. On a node shared with others, run one
 demo at a time, and expect that anyone else who can connect can also reach
 your listeners.
@@ -95,7 +95,7 @@ your listeners.
   caps hops at `MAX_CYCLES × N` (N is the agent count). Narrow the set
   with `COLLAB_AGENTS=goose,claude-code`.
 - **Agents are A2A servers and clients** — the coding prompt is an A2A
-  `SendMessage` from `avatar` to `agntcy/shadi/<tool>-a2a`. After the CLI
+  `SendMessage` from `avatar` to `agntcy/agentbridge/<tool>-a2a`. After the CLI
   replies with `NEXT <peer>`, that same `register` process sends the
   **turn** (last `REPLACE`/`NEXT`, goal, `src/lib.rs`, last `cargo test`)
   as `HANDOFF from …` (`…/<tool>-a2a-client` → `…/<peer>-a2a`). The

@@ -137,10 +137,10 @@ SHADI_AGENT_ID=copilot shadictl --net-block \
 
 ```text
 Registered Copilot adapter (agent id: copilot)
-Starting SLIM A2A listener on 127.0.0.1:47660 as agntcy/shadi/copilot-a2a ...
+Starting SLIM A2A listener on 127.0.0.1:47660 as agntcy/agentbridge/copilot-a2a ...
 Publishing AgentCard for 'copilot' to 127.0.0.1:8888...
 Published. CID: baeareiccmurazht4fdrmlcl3optjab7qvybnejojjappzfgjhmgqx6dd5u
-[agentbridge] ready — listening on agntcy/shadi/copilot-a2a
+[agentbridge] ready — listening on agntcy/agentbridge/copilot-a2a
 ```
 
 `--allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local"` lets each listener write its
@@ -204,7 +204,7 @@ candidate, and then stays attached as moderator until interrupted:
 
 ```bash
 SHADI_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/shadi/dir-room \
+  --channel agntcy/agentbridge/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --dir-server "$DEMO_DIR_SERVER"
 ```
@@ -213,15 +213,15 @@ SHADI_AGENT_ID=avatar agentbridge slim group \
 Resolved 2 candidate member(s):
   codex     did=did:key:z6MkjFJX8CHfgsZKWpS2FfQz38KyzHkf2mDo1vKJ9rMfSUvg  slim://127.0.0.1:47660
   copilot   did=did:key:z6MkfGB4nkEoDvT6KgdPbobdXqnWh5K8jQSy3Ho5Ga6CdJFb  slim://127.0.0.1:47660
-created channel agntcy/shadi/dir-room as moderator agntcy/shadi/avatar (did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76)
-agent agntcy/shadi/avatar
+created channel agntcy/agentbridge/dir-room as moderator agntcy/agentbridge/avatar (did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76)
+agent agntcy/agentbridge/avatar
   auth:  did
   role:  moderator
   did:   did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76
   human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
-invited agntcy/shadi/copilot-a2a to agntcy/shadi/dir-room (moderator did:key:z6MkwE1Y…)
-invited agntcy/shadi/codex-a2a to agntcy/shadi/dir-room (moderator did:key:z6MkwE1Y…)
-channel agntcy/shadi/dir-room is open with 2 invited member(s); interrupt to close it
+invited agntcy/agentbridge/copilot-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6MkwE1Y…)
+invited agntcy/agentbridge/codex-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6MkwE1Y…)
+channel agntcy/agentbridge/dir-room is open with 2 invited member(s); interrupt to close it
 ```
 
 In `shadictl` this was `slim create-group`, which only built the trust set and
@@ -231,7 +231,7 @@ here, so `slim group` does both and stays in the foreground instead.
 ## 6. Two ways to be invited
 
 A resolved `--members` candidate is invited **at the listener its DID implies** —
-the `agntcy/shadi/<tool>-a2a` adapter step 4 registered, which is already running
+the `agntcy/agentbridge/<tool>-a2a` adapter step 4 registered, which is already running
 and needs no further action. That is why the invites above name `copilot-a2a`
 rather than `copilot`.
 
@@ -239,7 +239,7 @@ A peer that instead joins by hand registers under **its own** name:
 
 ```bash
 SHADI_AGENT_ID=copilot agentbridge slim join \
-  --channel agntcy/shadi/dir-room --timeout-seconds 120
+  --channel agntcy/agentbridge/dir-room --timeout-seconds 120
 ```
 
 That name is not derivable from a DID, so the moderator has to be told it
@@ -248,9 +248,9 @@ literally — which is what `--invite` is for, and it combines freely with
 
 ```bash
 SHADI_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/shadi/dir-room \
+  --channel agntcy/agentbridge/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
-  --invite agntcy/shadi/copilot \
+  --invite agntcy/agentbridge/copilot \
   --dir-server "$DEMO_DIR_SERVER"
 ```
 
@@ -289,7 +289,7 @@ with no Directory round trip:
 
 ```bash
 SHADI_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/shadi/dir-room \
+  --channel agntcy/agentbridge/dir-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --members "explicit:claude-code=did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \
   --dir-server "$DEMO_DIR_SERVER"
@@ -312,7 +312,7 @@ invocation:
 
 ```bash
 SHADI_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/shadi/multi-source-room \
+  --channel agntcy/agentbridge/multi-source-room \
   --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
   --members "did:did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \
   --members "explicit:trusted-bot=did:key:z6Mk...@10.0.0.5:47560" \

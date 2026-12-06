@@ -19,7 +19,7 @@ if ! command -v codex &>/dev/null; then
   exit 1
 fi
 
-echo "Registering Codex on ${SLIM_ENDPOINT} as agntcy/shadi/codex-a2a ..."
+echo "Registering Codex on ${SLIM_ENDPOINT} as agntcy/agentbridge/codex-a2a ..."
 echo "Log: ${LOG_FILE}"
 
 cd "${ROOT_DIR}"

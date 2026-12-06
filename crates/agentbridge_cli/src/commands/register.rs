@@ -78,7 +78,7 @@ impl<'a> ListenerOptions<'a> {
 /// Start a registered adapter server for a named tool.
 ///
 /// When `slim_endpoint` is provided the adapter is also exposed as an A2A
-/// service over SLIMRPC, reachable at `agntcy/shadi/<name>-a2a`. When
+/// service over SLIMRPC, reachable at `agntcy/agentbridge/<name>-a2a`. When
 /// `a2a_listen` is provided it is exposed on an official A2A unicast binding
 /// (`grpc`, `jsonrpc`, or `http+json`) at that `host:port`. When `dir_publish`
 /// is provided, the adapter's real `AgentCard` is published to the Agent
@@ -197,7 +197,7 @@ impl NameSource {
 }
 
 /// The id the agent runs as: its card's and descriptor's `name`, its SLIM
-/// name `agntcy/shadi/<id>-a2a`, its DID (derived from the human seed and the
+/// name `agntcy/agentbridge/<id>-a2a`, its DID (derived from the human seed and the
 /// id), and its local listener lease.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentName {
@@ -1592,7 +1592,7 @@ fn admission_banner(mode: agentbridge_transport_slim::auth::SlimAdmission, membe
 
 /// Start a SLIM A2A listener that forwards incoming tasks to `adapter`.
 ///
-/// Listens indefinitely under `agntcy/shadi/<agent_id>-a2a` until Ctrl-C.
+/// Listens indefinitely under `agntcy/agentbridge/<agent_id>-a2a` until Ctrl-C.
 /// Coding-agent adapters authenticate via DID/keys only: closed admission through
 /// [`agentbridge_transport_slim::auth::require_did_auth_from_env`], open admission through
 /// [`agentbridge_transport_slim::auth::SlimAuth::did_open`]. Startup checks run in this order: the
@@ -3176,7 +3176,7 @@ test push ... FAILED
         let by_did = resolve_handoff_target("did:key:zCopilot", None, &registry).expect("did");
         assert_eq!(by_did.a2a_url, target.a2a_url);
         // A lease from before agntcy/shadi#563 names no SLIM name.
-        assert_eq!(target.slim_name, "agntcy/shadi/copilot-a2a");
+        assert_eq!(target.slim_name, "agntcy/agentbridge/copilot-a2a");
 
         // With no lease, a NEXT to a DID goes to that DID's name.
         let did = polis_identity::AgentIdentity::generate().unwrap().did();
@@ -3268,7 +3268,7 @@ test push ... FAILED
         let nodid = |a2a_url: Option<&str>, a2a_binding: Option<A2ABinding>| HandoffTarget {
             peer_agent_id: "nodid".to_string(),
             peer_did: None,
-            slim_name: "agntcy/shadi/nodid-a2a".to_string(),
+            slim_name: "agntcy/agentbridge/nodid-a2a".to_string(),
             a2a_url: a2a_url.map(str::to_string),
             a2a_binding,
             slim_endpoint: Some("127.0.0.1:47357".to_string()),
@@ -3673,7 +3673,7 @@ test push ... FAILED
             .expect("the listener answers with its card");
         assert_eq!(
             card.supported_interfaces[0].url,
-            "slim://slim.example.org:443/agntcy/shadi/zKey-a2a"
+            "slim://slim.example.org:443/agntcy/agentbridge/zKey-a2a"
         );
     }
 
@@ -4577,7 +4577,7 @@ test push ... FAILED
             .expect("card body");
         let card = String::from_utf8_lossy(&body);
         assert!(
-            card.contains("slim://127.0.0.1:47357/agntcy/shadi/claude-code-a2a"),
+            card.contains("slim://127.0.0.1:47357/agntcy/agentbridge/claude-code-a2a"),
             "{card}"
         );
         assert!(card.contains("http://127.0.0.1:4310"), "{card}");
@@ -5568,7 +5568,7 @@ test push ... FAILED
 
     #[test]
     fn parse_name_accepts_qualified_and_rejects_bare() {
-        assert!(parse_name("agntcy/shadi/copilot-a2a").is_ok());
+        assert!(parse_name("agntcy/agentbridge/copilot-a2a").is_ok());
         assert!(parse_name("bare").is_err());
     }
 
@@ -5585,7 +5585,7 @@ test push ... FAILED
         assert_eq!(card.supported_interfaces.len(), 1);
         let iface = &card.supported_interfaces[0];
         assert_eq!(iface.protocol_binding, TRANSPORT_PROTOCOL_SLIMRPC);
-        assert_eq!(iface.url, "slim://127.0.0.1:47357/agntcy/shadi/copilot-a2a");
+        assert_eq!(iface.url, "slim://127.0.0.1:47357/agntcy/agentbridge/copilot-a2a");
     }
 
     #[test]
@@ -5594,7 +5594,7 @@ test push ... FAILED
             let card = build_agent_card("copilot", None, Some(endpoint), None, A2ABinding::Grpc);
             assert_eq!(
                 card.supported_interfaces[0].url,
-                "slim://node:47357/agntcy/shadi/copilot-a2a",
+                "slim://node:47357/agntcy/agentbridge/copilot-a2a",
                 "{endpoint}"
             );
         }
@@ -5611,7 +5611,7 @@ test push ... FAILED
         );
         assert_eq!(
             card.supported_interfaces[0].url,
-            "slim://node:47357/agntcy/shadi/zKey-a2a"
+            "slim://node:47357/agntcy/agentbridge/zKey-a2a"
         );
     }
 
@@ -5637,7 +5637,7 @@ test push ... FAILED
         );
         assert_eq!(
             card.supported_interfaces[0].url,
-            "slim://slim.example.org:443/agntcy/shadi/zKey-a2a"
+            "slim://slim.example.org:443/agntcy/agentbridge/zKey-a2a"
         );
         let card = serde_json::to_string(&card).expect("card serializes");
         assert!(!card.contains("127.0.0.1"), "{card}");
@@ -5668,7 +5668,7 @@ test push ... FAILED
                 A2ABinding::Grpc,
             );
             assert!(
-                card.supported_interfaces[0].url.ends_with("/agntcy/shadi/zKey-a2a"),
+                card.supported_interfaces[0].url.ends_with("/agntcy/agentbridge/zKey-a2a"),
                 "{advertise:?}: {}",
                 card.supported_interfaces[0].url
             );
@@ -6117,13 +6117,13 @@ test push ... FAILED
                 let destination = if i < 3 {
                     agentbridge::member_source::did_slim_name(&callee).unwrap()
                 } else {
-                    "agntcy/shadi/callee-a2a".to_string()
+                    "agntcy/agentbridge/callee-a2a".to_string()
                 };
                 std::thread::spawn(move || {
                     let adapter = egress::live_adapter(LiveA2ATaskAdapterConfig {
                         endpoint,
                         agent_id: "caller".to_string(),
-                        local_name: Some("agntcy/shadi/caller-a2a".to_string()),
+                        local_name: Some("agntcy/agentbridge/caller-a2a".to_string()),
                         peer_agent_id: "callee".to_string(),
                         destination: Some(destination),
                         a2a_url: None,
@@ -6311,7 +6311,7 @@ test push ... FAILED
             let connection_id = service
                 .connect(access.client_config(endpoint))
                 .map_err(|e| e.to_string())?;
-            let local = Arc::new(parse_name(&format!("agntcy/shadi/{agent_id}-text-sender"))?);
+            let local = Arc::new(parse_name(&format!("agntcy/agentbridge/{agent_id}-text-sender"))?);
             let remote = agentbridge::member_source::did_slim_name(peer_did)
                 .ok_or_else(|| format!("{peer_did} has no SLIM name"))?;
             let remote = Arc::new(parse_name(&remote)?);

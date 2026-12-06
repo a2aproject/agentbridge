@@ -301,8 +301,8 @@ mod tests {
     use polis_identity::{issue_binding, seal_and_sign, verify_grant, AgentIdentity};
 
     const NOW: u64 = 1_700_000_000;
-    const ROOM: &str = "agntcy/shadi/review-room";
-    const PEER: &str = "agntcy/shadi/copilot";
+    const ROOM: &str = "agntcy/agentbridge/review-room";
+    const PEER: &str = "agntcy/agentbridge/copilot";
 
     #[derive(Default)]
     struct Invites(Mutex<Vec<(Vec<u8>, InviteRequest)>>);
@@ -594,7 +594,7 @@ mod tests {
         for _ in 0..5 {
             let (state, reply) = unheld
                 .executor
-                .handle(&as_task_for(&unheld, "agntcy/shadi/elsewhere", false), NOW);
+                .handle(&as_task_for(&unheld, "agntcy/agentbridge/elsewhere", false), NOW);
             assert_eq!(state, TaskState::Rejected, "{reply}");
             assert!(!reply.contains("replay"), "{reply}");
         }
@@ -761,8 +761,8 @@ mod tests {
             Some("refused: refused by the owner's policy")
         );
         assert_eq!(
-            owner_service_name("agntcy/shadi/avatar"),
-            "agntcy/shadi/avatar-owner"
+            owner_service_name("agntcy/agentbridge/avatar"),
+            "agntcy/agentbridge/avatar-owner"
         );
     }
 }

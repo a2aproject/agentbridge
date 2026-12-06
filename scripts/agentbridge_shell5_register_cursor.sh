@@ -19,7 +19,7 @@ if ! command -v cursor-agent &>/dev/null; then
   exit 1
 fi
 
-echo "Registering Cursor Agent on ${SLIM_ENDPOINT} as agntcy/shadi/cursor-agent-a2a ..."
+echo "Registering Cursor Agent on ${SLIM_ENDPOINT} as agntcy/agentbridge/cursor-agent-a2a ..."
 echo "Log: ${LOG_FILE}"
 
 cd "${ROOT_DIR}"

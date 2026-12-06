@@ -15,7 +15,7 @@ use crate::SlimSession;
 
 const DEFAULT_SLIM_ENDPOINT: &str = "127.0.0.1:47357";
 const DEFAULT_LOCAL_ORG: &str = "agntcy";
-const DEFAULT_LOCAL_NAMESPACE: &str = "shadi";
+const DEFAULT_LOCAL_NAMESPACE: &str = "agentbridge";
 const DEFAULT_LOCAL_APP: &str = "agent";
 const DEFAULT_SHARED_SECRET_KEY: &str = "secops/slim_shared_secret";
 
@@ -476,14 +476,14 @@ mod tests {
     fn given_agent_id_when_resolving_local_name_then_it_uses_canonical_components() {
         let resolved = resolve_local_name_value(None, Some("avatar")).expect("local name");
 
-        assert_eq!(resolved, "agntcy/shadi/avatar");
+        assert_eq!(resolved, "agntcy/agentbridge/avatar");
     }
 
     #[test]
     fn given_missing_agent_id_when_resolving_local_name_then_default_app_is_used() {
         let resolved = resolve_local_name_value(None, None).expect("local name");
 
-        assert_eq!(resolved, "agntcy/shadi/agent");
+        assert_eq!(resolved, "agntcy/agentbridge/agent");
     }
 
     #[test]
@@ -504,14 +504,14 @@ mod tests {
     #[test]
     fn given_group_bootstrap_when_describing_then_it_reports_group_mode() {
         let bootstrap = NativeSlimBootstrap::GroupJoin {
-            channel: "agntcy/shadi/secops-room".to_string(),
+            channel: "agntcy/agentbridge/secops-room".to_string(),
             timeout: Some(Duration::from_secs(30)),
         };
 
         assert_eq!(bootstrap.description(), "group");
         match bootstrap {
             NativeSlimBootstrap::GroupJoin { channel, .. } => {
-                assert_eq!(channel, "agntcy/shadi/secops-room");
+                assert_eq!(channel, "agntcy/agentbridge/secops-room");
             }
             other => panic!("unexpected bootstrap: {:?}", other),
         }
@@ -520,7 +520,7 @@ mod tests {
     #[test]
     fn given_point_to_point_bootstrap_when_describing_then_it_reports_point_to_point_mode() {
         let bootstrap = NativeSlimBootstrap::PointToPoint {
-            destination: "agntcy/shadi/avatar".to_string(),
+            destination: "agntcy/agentbridge/avatar".to_string(),
         };
 
         assert_eq!(bootstrap.description(), "point-to-point");
@@ -647,7 +647,7 @@ mod tests {
         let endpoint = reserve_test_endpoint();
         let participant_tls = test_client_tls_material(&tls_dir, "secops-a");
         let server_tls = test_server_tls_material(&tls_dir);
-        let participant_name = Arc::new(parse_name("agntcy/shadi/secops-a").expect("participant name"));
+        let participant_name = Arc::new(parse_name("agntcy/agentbridge/secops-a").expect("participant name"));
 
         let node_service = Service::new(format!("agent-transport-native-node-{}", std::process::id()));
         node_service
@@ -711,7 +711,7 @@ mod tests {
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
 
         let session = NativeSlimSession::from_env(NativeSlimBootstrap::PointToPoint {
-            destination: "agntcy/shadi/secops-a".to_string(),
+            destination: "agntcy/agentbridge/secops-a".to_string(),
         })
         .expect("native point-to-point session");
         let session_id = session.session_id().expect("native session id");
@@ -724,7 +724,7 @@ mod tests {
             .expect("participant thread panicked")
             .expect("participant session result");
 
-        assert_eq!(session.local_name(), "agntcy/shadi/avatar");
+        assert_eq!(session.local_name(), "agntcy/agentbridge/avatar");
         assert_eq!(reply, b"reply".to_vec());
         assert_eq!(participant_payload, b"hello".to_vec());
         assert_eq!(session_id, participant_session_id);
@@ -761,7 +761,7 @@ mod tests {
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
 
         let err = match NativeSlimSession::from_env(NativeSlimBootstrap::GroupJoin {
-            channel: "agntcy/shadi/secops-room".to_string(),
+            channel: "agntcy/agentbridge/secops-room".to_string(),
             timeout: Some(Duration::from_millis(250)),
         }) {
             Ok(_) => panic!("expected group join timeout"),

@@ -808,7 +808,7 @@ fn slim_name(agent_id: &str) -> String {
     if agent_id.contains('/') {
         agent_id.to_string()
     } else {
-        format!("agntcy/shadi/{}", agent_id)
+        format!("agntcy/agentbridge/{}", agent_id)
     }
 }
 
@@ -929,7 +929,7 @@ mod tests {
 
     #[test]
     fn slim_name_canonicalizes_bare_agent_ids() {
-        assert_eq!(slim_name("avatar"), "agntcy/shadi/avatar");
+        assert_eq!(slim_name("avatar"), "agntcy/agentbridge/avatar");
         assert_eq!(slim_name("agntcy/other/agent"), "agntcy/other/agent");
     }
 
@@ -1069,9 +1069,9 @@ mod tests {
 
     #[test]
     fn a2a_agent_card_exposes_slimrpc_interface() {
-        let card = a2a_agent_card("agntcy/shadi/secops-a", "slimrpc://agntcy/shadi/secops-a");
+        let card = a2a_agent_card("agntcy/agentbridge/secops-a", "slimrpc://agntcy/agentbridge/secops-a");
 
-        assert_eq!(card.name, "agentbridge A2A Peer (agntcy/shadi/secops-a)");
+        assert_eq!(card.name, "agentbridge A2A Peer (agntcy/agentbridge/secops-a)");
         assert_eq!(card.supported_interfaces.len(), 1);
         assert_eq!(
             card.supported_interfaces[0].protocol_binding,
@@ -1083,7 +1083,7 @@ mod tests {
     #[test]
     fn slim_a2a_executor_emits_status_and_completed_task() {
         let executor = SlimA2AExecutor {
-            agent_name: "agntcy/shadi/secops-a".to_string(),
+            agent_name: "agntcy/agentbridge/secops-a".to_string(),
         };
         let events = futures::executor::block_on(async {
             executor
@@ -1107,7 +1107,7 @@ mod tests {
                 assert_eq!(task.id, "task-1");
                 assert_eq!(
                     readable_message_text(task.status.message.as_ref().expect("task message")),
-                    "echo:agntcy/shadi/secops-a:hello executor"
+                    "echo:agntcy/agentbridge/secops-a:hello executor"
                 );
                 assert_eq!(task.history.as_ref().expect("history").len(), 1);
             }
@@ -1118,7 +1118,7 @@ mod tests {
     #[test]
     fn slim_a2a_executor_cancel_marks_task_canceled() {
         let executor = SlimA2AExecutor {
-            agent_name: "agntcy/shadi/secops-a".to_string(),
+            agent_name: "agntcy/agentbridge/secops-a".to_string(),
         };
         let events = futures::executor::block_on(async {
             executor
@@ -1141,8 +1141,8 @@ mod tests {
     async fn slim_a2a_handler_routes_requests_and_push_configs() {
         let request_seen = Arc::new(Notify::new());
         let handler = SlimA2AHandler::new(
-            "agntcy/shadi/secops-a".to_string(),
-            "slimrpc://agntcy/shadi/secops-a".to_string(),
+            "agntcy/agentbridge/secops-a".to_string(),
+            "slimrpc://agntcy/agentbridge/secops-a".to_string(),
             request_seen.clone(),
         );
         let params: A2AServiceParams = HashMap::new();
@@ -1264,7 +1264,7 @@ mod tests {
             .get_extended_agent_card(&params, GetExtendedAgentCardRequest { tenant: None })
             .await
             .expect("extended agent card");
-        assert_eq!(card.supported_interfaces[0].url, "slimrpc://agntcy/shadi/secops-a");
+        assert_eq!(card.supported_interfaces[0].url, "slimrpc://agntcy/agentbridge/secops-a");
     }
 
     fn push_request() -> SendMessageRequest {
@@ -1280,8 +1280,8 @@ mod tests {
 
     fn secops_handler() -> SlimA2AHandler {
         SlimA2AHandler::new(
-            "agntcy/shadi/secops-a".to_string(),
-            "slimrpc://agntcy/shadi/secops-a".to_string(),
+            "agntcy/agentbridge/secops-a".to_string(),
+            "slimrpc://agntcy/agentbridge/secops-a".to_string(),
             Arc::new(Notify::new()),
         )
     }

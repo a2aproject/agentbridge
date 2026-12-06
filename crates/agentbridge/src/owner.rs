@@ -476,8 +476,8 @@ mod tests {
     use polis_identity::verify_grant;
 
     const NOW: u64 = 1_700_000_000;
-    const ROOM: &str = "agntcy/shadi/review-room";
-    const PEER: &str = "agntcy/shadi/copilot";
+    const ROOM: &str = "agntcy/agentbridge/review-room";
+    const PEER: &str = "agntcy/agentbridge/copilot";
 
     struct Cast {
         owner: AgentIdentity,
@@ -743,7 +743,7 @@ mod tests {
         let cast = cast();
         let mut owner = owner(&cast, r#"{"default": "allow"}"#);
         let outcome = owner
-            .request(request(&cast, "agntcy/shadi/someone-elses", None), NOW)
+            .request(request(&cast, "agntcy/agentbridge/someone-elses", None), NOW)
             .unwrap();
         assert!(
             matches!(outcome, Outcome::Refused(ref r) if r.contains("not a channel")),

@@ -11,7 +11,7 @@ use slim_bindings::{
 
 const DEFAULT_SLIM_ENDPOINT: &str = "127.0.0.1:47357";
 const DEFAULT_LOCAL_ORG: &str = "agntcy";
-const DEFAULT_LOCAL_NAMESPACE: &str = "shadi";
+const DEFAULT_LOCAL_NAMESPACE: &str = "agentbridge";
 const DEFAULT_LOCAL_APP: &str = "agent";
 const DEFAULT_SHARED_SECRET_KEY: &str = "secops/slim_shared_secret";
 
@@ -883,21 +883,21 @@ mod tests {
     fn format_create_channel_message_covers_all_modes() {
         // Shared-secret: legacy text, no DID.
         assert_eq!(
-            format_create_channel_message("agntcy/shadi/room", "agntcy/shadi/avatar", None),
-            "created group session for channel agntcy/shadi/room as agntcy/shadi/avatar"
+            format_create_channel_message("agntcy/agentbridge/room", "agntcy/agentbridge/avatar", None),
+            "created group session for channel agntcy/agentbridge/room as agntcy/agentbridge/avatar"
         );
         // DID, no human DID.
         let did = format_create_channel_message(
-            "agntcy/shadi/room",
-            "agntcy/shadi/avatar",
+            "agntcy/agentbridge/room",
+            "agntcy/agentbridge/avatar",
             Some(("did:key:zMOD".to_string(), None)),
         );
-        assert!(did.contains("as moderator agntcy/shadi/avatar (did:key:zMOD)"), "{did}");
+        assert!(did.contains("as moderator agntcy/agentbridge/avatar (did:key:zMOD)"), "{did}");
         assert!(!did.contains("human"), "{did}");
         // DID + human DID.
         let both = format_create_channel_message(
-            "agntcy/shadi/room",
-            "agntcy/shadi/avatar",
+            "agntcy/agentbridge/room",
+            "agntcy/agentbridge/avatar",
             Some(("did:key:zMOD".to_string(), Some("did:key:zHUMAN".to_string()))),
         );
         assert!(both.contains("(did:key:zMOD)"), "{both}");
@@ -907,17 +907,17 @@ mod tests {
     #[test]
     fn format_invite_message_covers_all_modes() {
         assert_eq!(
-            format_invite_message("agntcy/shadi/secops-a", "agntcy/shadi/room", None),
-            "invited agntcy/shadi/secops-a to agntcy/shadi/room"
+            format_invite_message("agntcy/agentbridge/secops-a", "agntcy/agentbridge/room", None),
+            "invited agntcy/agentbridge/secops-a to agntcy/agentbridge/room"
         );
         let did = format_invite_message(
-            "agntcy/shadi/secops-a",
-            "agntcy/shadi/room",
+            "agntcy/agentbridge/secops-a",
+            "agntcy/agentbridge/room",
             Some(("did:key:zMOD".to_string(), Some("did:key:zHUMAN".to_string()))),
         );
         assert_eq!(
             did,
-            "invited agntcy/shadi/secops-a to agntcy/shadi/room (moderator did:key:zMOD)"
+            "invited agntcy/agentbridge/secops-a to agntcy/agentbridge/room (moderator did:key:zMOD)"
         );
     }
 
@@ -936,7 +936,7 @@ mod tests {
         assert!(out.contains("role:  moderator"), "{out}");
         assert!(out.contains("auth:  did"), "{out}");
         assert!(out.contains("did:key:zHUMAN"), "{out}");
-        assert!(out.contains("agntcy/shadi/avatar"), "{out}");
+        assert!(out.contains("agntcy/agentbridge/avatar"), "{out}");
     }
 
     #[test]
@@ -1017,14 +1017,14 @@ mod tests {
     fn given_agent_id_when_resolving_local_name_then_it_uses_canonical_components() {
         let resolved = resolve_local_name_value(None, Some("avatar")).expect("local name");
 
-        assert_eq!(resolved, "agntcy/shadi/avatar");
+        assert_eq!(resolved, "agntcy/agentbridge/avatar");
     }
 
     #[test]
     fn given_missing_agent_id_when_resolving_local_name_then_default_app_is_used() {
         let resolved = resolve_local_name_value(None, None).expect("local name");
 
-        assert_eq!(resolved, "agntcy/shadi/agent");
+        assert_eq!(resolved, "agntcy/agentbridge/agent");
     }
 
     #[test]
@@ -1045,23 +1045,23 @@ mod tests {
     #[test]
     fn given_status_when_state_has_values_then_it_reports_them() {
         let _guard = lock_env();
-        let _local_name = ScopedEnvVar::set("AGENTBRIDGE_SLIM_LOCAL_NAME", "agntcy/shadi/custom");
+        let _local_name = ScopedEnvVar::set("AGENTBRIDGE_SLIM_LOCAL_NAME", "agntcy/agentbridge/custom");
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", "10.0.0.9:8855");
 
         let mut state = SlimShellState::new();
         state.connection_id = Some(17);
-        state.active_channel = Some("agntcy/shadi/secops-room".to_string());
+        state.active_channel = Some("agntcy/agentbridge/secops-room".to_string());
         state.node_started = true;
 
         let status = state.status().expect("status");
 
-        assert_eq!(status.local_name, "agntcy/shadi/custom");
+        assert_eq!(status.local_name, "agntcy/agentbridge/custom");
         assert_eq!(status.endpoint, "10.0.0.9:8855");
         assert!(status.node_started);
         assert_eq!(status.connection_id, Some(17));
         assert_eq!(
             status.active_channel.as_deref(),
-            Some("agntcy/shadi/secops-room")
+            Some("agntcy/agentbridge/secops-room")
         );
         assert_eq!(status.active_session_id, None);
     }
@@ -1080,10 +1080,10 @@ mod tests {
     fn given_state_when_shutting_down_then_runtime_fields_are_cleared() {
         let mut state = SlimShellState::new();
         state.connection_id = Some(5);
-        state.local_name = Some(Arc::new(parse_name("agntcy/shadi/avatar").expect("name")));
+        state.local_name = Some(Arc::new(parse_name("agntcy/agentbridge/avatar").expect("name")));
         state.shared_secret = Some("shared-secret".to_string());
-        state.active_channel = Some("agntcy/shadi/secops-room".to_string());
-        state.subscribed_channel = Some("agntcy/shadi/secops-room".to_string());
+        state.active_channel = Some("agntcy/agentbridge/secops-room".to_string());
+        state.subscribed_channel = Some("agntcy/agentbridge/secops-room".to_string());
         state.node_started = true;
 
         state.shutdown();
@@ -1099,10 +1099,10 @@ mod tests {
     #[test]
     fn given_existing_channel_subscription_when_ensuring_then_it_is_a_noop() {
         let mut state = SlimShellState::new();
-        state.subscribed_channel = Some("agntcy/shadi/secops-room".to_string());
+        state.subscribed_channel = Some("agntcy/agentbridge/secops-room".to_string());
 
         state
-            .ensure_channel_subscription("agntcy/shadi/secops-room")
+            .ensure_channel_subscription("agntcy/agentbridge/secops-room")
             .expect("same subscription");
     }
 
@@ -1117,11 +1117,11 @@ mod tests {
     #[test]
     fn given_cached_local_name_when_loading_then_it_is_reused() {
         let mut state = SlimShellState::new();
-        state.local_name = Some(Arc::new(parse_name("agntcy/shadi/avatar").expect("name")));
+        state.local_name = Some(Arc::new(parse_name("agntcy/agentbridge/avatar").expect("name")));
 
         assert_eq!(
             state.local_name().expect("local name").to_string(),
-            parse_name("agntcy/shadi/avatar")
+            parse_name("agntcy/agentbridge/avatar")
                 .expect("expected name")
                 .to_string()
         );
@@ -1130,11 +1130,11 @@ mod tests {
     #[test]
     fn given_cached_local_name_when_stringifying_then_it_is_returned() {
         let mut state = SlimShellState::new();
-        state.local_name = Some(Arc::new(parse_name("agntcy/shadi/avatar").expect("name")));
+        state.local_name = Some(Arc::new(parse_name("agntcy/agentbridge/avatar").expect("name")));
 
         assert_eq!(
             state.local_name_string().expect("local name string"),
-            parse_name("agntcy/shadi/avatar")
+            parse_name("agntcy/agentbridge/avatar")
                 .expect("expected name")
                 .to_string()
         );
@@ -1268,7 +1268,7 @@ mod tests {
         thread::sleep(Duration::from_millis(250));
 
         let err = state
-            .invite_participant("agntcy/shadi/secops-a")
+            .invite_participant("agntcy/agentbridge/secops-a")
             .expect_err("invite without active session");
 
         assert!(err.contains("no active SLIM session"));
@@ -1344,9 +1344,9 @@ mod tests {
         let endpoint = reserve_test_endpoint();
         let moderator_tls = test_client_tls_material(&tls_dir, "avatar");
         let participant_name =
-            Arc::new(parse_name("agntcy/shadi/secops-a").expect("participant name"));
+            Arc::new(parse_name("agntcy/agentbridge/secops-a").expect("participant name"));
         let channel_name =
-            Arc::new(parse_name("agntcy/shadi/secops-room").expect("channel name"));
+            Arc::new(parse_name("agntcy/agentbridge/secops-room").expect("channel name"));
 
         let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
@@ -1369,7 +1369,7 @@ mod tests {
         let moderator_handle = thread::spawn(move || -> Result<(u32, String), String> {
             let moderator_service =
                 Service::new(format!("agentbridge-test-moderator-{}", std::process::id()));
-            let moderator_name = Arc::new(parse_name("agntcy/shadi/avatar").expect("moderator name"));
+            let moderator_name = Arc::new(parse_name("agntcy/agentbridge/avatar").expect("moderator name"));
             let connection_id = moderator_service
                 .connect(moderator_tls.client_config(&endpoint_for_moderator))
                 .map_err(format_slim_error)?;
@@ -1414,7 +1414,7 @@ mod tests {
         start_tx.send(()).expect("start moderator flow");
 
         let join_message = state
-            .join_group_session("agntcy/shadi/secops-room", Some(Duration::from_secs(20)))
+            .join_group_session("agntcy/agentbridge/secops-room", Some(Duration::from_secs(20)))
             .expect("join group session");
         assert!(join_message.contains("joined group session"));
 
@@ -1454,9 +1454,9 @@ mod tests {
         let participant_tls = test_client_tls_material(&tls_dir, "secops-a");
         let endpoint = reserve_test_endpoint();
         let participant_name =
-            Arc::new(parse_name("agntcy/shadi/secops-a").expect("participant name"));
+            Arc::new(parse_name("agntcy/agentbridge/secops-a").expect("participant name"));
         let channel_name =
-            Arc::new(parse_name("agntcy/shadi/secops-room").expect("channel name"));
+            Arc::new(parse_name("agntcy/agentbridge/secops-room").expect("channel name"));
 
         let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
         let _endpoint = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
@@ -1523,7 +1523,7 @@ mod tests {
             .expect("participant ready");
 
         let create_message = state
-            .create_group_session("agntcy/shadi/secops-room")
+            .create_group_session("agntcy/agentbridge/secops-room")
             .expect("create group session");
         assert!(create_message.contains("created group session"));
 
@@ -1532,7 +1532,7 @@ mod tests {
         assert_eq!(
             created_status.active_channel.as_deref(),
             Some(
-                parse_name("agntcy/shadi/secops-room")
+                parse_name("agntcy/agentbridge/secops-room")
                     .expect("expected channel name")
                     .to_string()
                     .as_str(),
@@ -1541,10 +1541,10 @@ mod tests {
         let session_id = created_status.active_session_id.expect("active session id");
 
         let invite_message = state
-            .invite_participant("agntcy/shadi/secops-a")
+            .invite_participant("agntcy/agentbridge/secops-a")
             .expect("invite participant");
         assert!(invite_message.contains("invited"));
-        assert!(invite_message.contains("agntcy/shadi/secops-a"));
+        assert!(invite_message.contains("agntcy/agentbridge/secops-a"));
 
         let joined_session_id = participant_handle
             .join()

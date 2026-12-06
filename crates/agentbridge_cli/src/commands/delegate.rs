@@ -13,7 +13,7 @@ use agentbridge_mas::{
 /// Delegate a single task to a remote agentbridge adapter over A2A.
 ///
 /// `--to` is the portable name: a DID (`did:key:…`), a local tool alias,
-/// or the SLIM channel (`agntcy/shadi/<name>-a2a`). The locator is looked
+/// or the SLIM channel (`agntcy/agentbridge/<name>-a2a`). The locator is looked
 /// up from the current lease (or DIR): a SLIM node (`slim://host:port`)
 /// and/or a unicast URL. `--a2a-url` overrides the locator only.
 ///
@@ -692,7 +692,7 @@ mod tests {
         assert_eq!(peer.preferred_locator(), None);
         assert_eq!(
             agentbridge::member_source::slim_destination(&peer),
-            "agntcy/shadi/zUnlisted-a2a"
+            "agntcy/agentbridge/zUnlisted-a2a"
         );
 
         // Only a did:key has a SLIM name to try.
@@ -871,7 +871,7 @@ mod tests {
         let peer = apply_locator_override(
             "did:key:zSlim",
             Err("not on this host".to_string()),
-            Some("slim://127.0.0.1:47357/agntcy/shadi/copilot-a2a"),
+            Some("slim://127.0.0.1:47357/agntcy/agentbridge/copilot-a2a"),
             None,
         )
         .expect("slim locator");

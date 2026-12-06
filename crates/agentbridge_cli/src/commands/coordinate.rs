@@ -1218,7 +1218,7 @@ fn build_agents_with(
             let config = LiveA2ATaskAdapterConfig {
                 endpoint: target.endpoint,
                 agent_id: "coordinator".to_string(),
-                local_name: Some(format!("agntcy/shadi/coordinator-{session}-a2a-client")),
+                local_name: Some(format!("agntcy/agentbridge/coordinator-{session}-a2a-client")),
                 peer_agent_id: agent_id.clone(),
                 destination: Some(target.destination),
                 a2a_url: None,
@@ -1288,7 +1288,7 @@ mod tests {
         assert_eq!(peer.did, "did:key:z6MkUnknown");
         // Its listener's name comes from the DID, and the node is the run's.
         let target = slim_target("did:key:z6MkUnknown", None, Some(&peer), "127.0.0.1:47357");
-        assert_eq!(target.destination, "agntcy/shadi/z6MkUnknown-a2a");
+        assert_eq!(target.destination, "agntcy/agentbridge/z6MkUnknown-a2a");
         assert_eq!(target.endpoint, "127.0.0.1:47357");
         assert_eq!(target.peer_did.as_deref(), Some("did:key:z6MkUnknown"));
     }
@@ -1347,13 +1347,13 @@ mod tests {
                     "copilot",
                     "did:key:zOne",
                     Some("node-a:47357"),
-                    Some("agntcy/shadi/zOne-a2a"),
+                    Some("agntcy/agentbridge/zOne-a2a"),
                 ),
                 candidate(
                     "copilot",
                     "did:key:zOne",
                     Some("node-b:47357"),
-                    Some("agntcy/shadi/zOne-a2a"),
+                    Some("agntcy/agentbridge/zOne-a2a"),
                 ),
             ])
         };
@@ -1362,7 +1362,7 @@ mod tests {
         assert_eq!(peer.did, "did:key:zOne");
         // Only the node was in doubt, so the run's own endpoint decides it.
         let target = slim_target("copilot", None, Some(&peer), "run-node:47357");
-        assert_eq!(target.destination, "agntcy/shadi/zOne-a2a");
+        assert_eq!(target.destination, "agntcy/agentbridge/zOne-a2a");
         assert_eq!(target.endpoint, "run-node:47357");
         assert_eq!(target.peer_did.as_deref(), Some("did:key:zOne"));
     }
@@ -1391,7 +1391,7 @@ mod tests {
             "copilot",
             "did:key:zAnnounced",
             Some("https://node-b:47357"),
-            Some("agntcy/shadi/zAnnounced-a2a"),
+            Some("agntcy/agentbridge/zAnnounced-a2a"),
         );
         let peer = resolve_peer_from(
             "copilot",
@@ -1402,7 +1402,7 @@ mod tests {
         )
         .expect("dir-runtime reported it");
         let target = slim_target("copilot", None, Some(&peer), "127.0.0.1:47357");
-        assert_eq!(target.destination, "agntcy/shadi/zAnnounced-a2a");
+        assert_eq!(target.destination, "agntcy/agentbridge/zAnnounced-a2a");
         assert_eq!(
             target.endpoint, "https://node-b:47357",
             "the announced node keeps its scheme"
@@ -1421,7 +1421,7 @@ mod tests {
         );
         assert!(peer.is_none());
         let target = slim_target("copilot", None, None, "127.0.0.1:47357");
-        assert_eq!(target.destination, "agntcy/shadi/copilot-a2a");
+        assert_eq!(target.destination, "agntcy/agentbridge/copilot-a2a");
         assert_eq!(target.peer_did, None);
     }
 
@@ -1450,11 +1450,11 @@ mod tests {
             "copilot",
             "did:key:zOne",
             Some("node-b:47357"),
-            Some("agntcy/shadi/zOne-a2a"),
+            Some("agntcy/agentbridge/zOne-a2a"),
         );
         let target = slim_target("copilot", Some("node-c:47357"), Some(&peer), "node-a:47357");
         assert_eq!(target.endpoint, "node-c:47357");
-        assert_eq!(target.destination, "agntcy/shadi/zOne-a2a");
+        assert_eq!(target.destination, "agntcy/agentbridge/zOne-a2a");
     }
 
     struct MockTool;

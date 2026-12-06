@@ -4,7 +4,7 @@ Send one prompt to a registered adapter over A2A. You are the A2A
 client; `agentbridge` proves as `--agent-id`.
 
 `--to` is the **portable name**: a DID from `list --local`, a local
-alias (`copilot`), or the SLIM channel (`agntcy/shadi/copilot-a2a`).
+alias (`copilot`), or the SLIM channel (`agntcy/agentbridge/copilot-a2a`).
 The locator is the local SLIM node (`slim://host:port`) and/or a unicast
 URL; look the DID up again (or pass `--a2a-url` as an override).
 

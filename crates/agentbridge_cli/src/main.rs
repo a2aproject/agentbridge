@@ -31,7 +31,7 @@ enum Cmd {
         tool: String,
 
         /// The agent's name: its card's and announced workload's name, its SLIM
-        /// name (agntcy/shadi/<NAME>-a2a), the name `delegate --to` reaches it
+        /// name (agntcy/agentbridge/<NAME>-a2a), the name `delegate --to` reaches it
         /// by, and, with SLIM_HUMAN_SEED, its DID, so each name is its own
         /// identity. ASCII letters, digits, '-' and '_', at most 64. Defaults to
         /// `<record name>-<tool>` with --record, else to --tool.
@@ -1159,11 +1159,11 @@ mod tests {
             "agentbridge",
             "request-invite",
             "--owner",
-            "agntcy/shadi/avatar",
+            "agntcy/agentbridge/avatar",
             "--channel",
-            "agntcy/shadi/review-room",
+            "agntcy/agentbridge/review-room",
             "--invitee-name",
-            "agntcy/shadi/copilot",
+            "agntcy/agentbridge/copilot",
             "--invitee-did",
             "did:key:zPeer",
         ])
@@ -1180,9 +1180,9 @@ mod tests {
                 assert_eq!(
                     [owner, channel, invitee_name, invitee_did],
                     [
-                        "agntcy/shadi/avatar",
-                        "agntcy/shadi/review-room",
-                        "agntcy/shadi/copilot",
+                        "agntcy/agentbridge/avatar",
+                        "agntcy/agentbridge/review-room",
+                        "agntcy/agentbridge/copilot",
                         "did:key:zPeer"
                     ]
                 );
@@ -1195,11 +1195,11 @@ mod tests {
             "agentbridge",
             "request-invite",
             "--owner",
-            "agntcy/shadi/avatar",
+            "agntcy/agentbridge/avatar",
             "--channel",
-            "agntcy/shadi/review-room",
+            "agntcy/agentbridge/review-room",
             "--invitee-name",
-            "agntcy/shadi/copilot",
+            "agntcy/agentbridge/copilot",
             "--invitee-did",
             "did:key:zPeer",
             "--owner-did",
