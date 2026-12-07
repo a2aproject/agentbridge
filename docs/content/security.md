@@ -33,7 +33,7 @@ delegate, or coordinate task — not the node credential.
 |---|---|---|---|
 | Node | May this process join the mesh? | `slim login` / SPIRE SVID / shared secret | SLIM |
 | Application | Which agent sent this message? | Agent `did:key` signed over the payload | polis / agentbridge |
-| Human binding | Which human does that agent belong to? | Attestation over the agent DID | Not on the wire yet (#141) |
+| Human binding | Which human does that agent belong to? | `POLIS-AGENT-BINDING/1`: the human's signature over the agent DID, from their SSH key or a certificate issued for it, inside the sealed agent proof | The listener, when `AGENTBRIDGE_MEMBER_HUMAN_DIDS` is set |
 | Channel grant | May this participant join or leave that channel? | The channel owner's signature over the channel, participant, action, role, expiry and a nonce, in the SLIM channel manager's grant format | Whoever performs the change: the owner's moderator today, the channel manager later (#420) |
 
 Rules that must stay true when SLIM node auth is adopted:
@@ -119,9 +119,12 @@ own** and links none in.
 - **Stopped**: A peer presenting another agent's DID, when the DID is proven
   from a signature over the message (`SessionContext.did_proven`) rather than
   from a locally set flag.
-- **Open**: Which *human* an agent belongs to is carried for display and is
-  not verified on the wire. Tracked in
-  [agntcy/shadi#141](https://github.com/agntcy/shadi/issues/141).
+- **Stopped, when a listener sets `AGENTBRIDGE_MEMBER_HUMAN_DIDS`**: An agent
+  claiming a human it doesn't belong to. The listener verifies the
+  `POLIS-AGENT-BINDING/1` certificate inside the sealed agent proof: the
+  human's signature, that its agent DID is the message signer, and that the
+  human is listed. Without it, which human an agent belongs to
+  (`SLIM_HUMAN_DID`) is only displayed.
 
 ### Listener exposure
 
@@ -139,7 +142,7 @@ own** and links none in.
 | Message tampering | MLS integrity | Blocked |
 | Unconfined listener | Kernel-probed confinement gate | Blocked |
 | Agent identity substitution | Proven DID over the payload | Blocked |
-| Human binding forgery | — | Not on the wire yet |
+| Human binding forgery | Signature under the named human DID; its agent DID must be the message signer; the human must be listed | Blocked when a listener requires a binding |
 
 !!! warning "Non-goals and residual risks"
 

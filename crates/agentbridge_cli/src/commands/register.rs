@@ -6185,6 +6185,54 @@ test push ... FAILED
         assert!(json.contains("callee heard: ping open"), "{json}");
     }
 
+    /// agntcy/agentbridge#72: the live adapter `delegate` sends with signs a
+    /// binding from the human key `AGENTBRIDGE_HUMAN_KEY` names, so a listener that
+    /// admits agents by human DID runs its task. Without the key, the same send
+    /// is parked for a binding and never runs.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_live_adapter_binds_its_agent_to_the_human_key() {
+        const CHILD: &str = "AGENTBRIDGE_TEST_72_CHILD";
+        let _guard = super::super::test_env_lock();
+        if !in_child_process("the_live_adapter_binds_its_agent_to_the_human_key", CHILD) {
+            return;
+        }
+        let send = |mesh: &OpenMesh, task_id: &str| {
+            let callee = mesh.agent("callee").did();
+            let adapter = egress::live_adapter(LiveA2ATaskAdapterConfig {
+                endpoint: mesh.endpoint.clone(),
+                agent_id: "stranger".to_string(),
+                local_name: None,
+                peer_agent_id: "callee".to_string(),
+                destination: Some(agentbridge::member_source::did_slim_name(&callee).unwrap()),
+                a2a_url: None,
+                a2a_binding: None,
+                peer_did: Some(callee),
+            });
+            adapter
+                .dispatch(TaskEnvelope {
+                    task_id: task_id.to_string(),
+                    pattern: PatternKind::Development,
+                    epoch: Epoch(0),
+                    correlation_id: None,
+                    body: b"ping bound".to_vec(),
+                })
+                .map(|()| adapter.dispatches().unwrap().remove(0).response)
+        };
+        // One mesh per case: the environment is set before the node and the
+        // listener start, never while their threads read it.
+        let unbound = with_open_listener_env("shadi-72-test-seed", false, |mesh| {
+            send(mesh, "issue-72-unbound")
+        });
+        let bound = with_open_listener_env("shadi-72-test-seed", true, |mesh| {
+            send(mesh, "issue-72-bound")
+        });
+        let unbound = unbound.expect_err("an unbound send must not run");
+        assert!(unbound.contains("AUTH_REQUIRED"), "{unbound}");
+        let bound = bound.unwrap_or_else(|err| panic!("the bound send failed: {err}"));
+        assert!(bound.contains("callee heard: ping bound"), "{bound}");
+    }
+
     /// Open admission binds each message to its SLIM session: a caller the
     /// transport admitted cannot pass off another agent's signed, bound message.
     /// The envelope is valid (the agent it names signed it, and its human is
@@ -6263,13 +6311,33 @@ test push ... FAILED
     /// Runs `body` against an open mesh, then tears it down and restores the env.
     #[cfg(not(windows))]
     fn with_open_listener<T>(seed: &'static str, body: impl FnOnce(&OpenMesh) -> T) -> T {
+        with_open_listener_env(seed, false, body)
+    }
+
+    /// [`with_open_listener`], with `AGENTBRIDGE_HUMAN_KEY` naming the mesh's human
+    /// key when `bind_human_key` is set, so the live adapter signs bindings.
+    #[cfg(not(windows))]
+    fn with_open_listener_env<T>(
+        seed: &'static str,
+        bind_human_key: bool,
+        body: impl FnOnce(&OpenMesh) -> T,
+    ) -> T {
         let dir = tempfile::tempdir().unwrap();
         let tls = generate_slim_mtls(dir.path());
-        let human = polis_identity::AgentIdentity::generate().unwrap();
+        // The human is an OpenSSH key on disk, as `AGENTBRIDGE_HUMAN_KEY` names one.
+        let (pem, _) = polis_identity::ssh::generate_ed25519_openssh("human", None).unwrap();
+        let human_key = dir.path().join("human_ed25519");
+        std::fs::write(&human_key, &pem).unwrap();
+        let human = polis_identity::AgentIdentity::from_signing_key_bytes(
+            &polis_identity::ssh::seed_from_openssh_private_key(pem.as_bytes(), None).unwrap(),
+        );
         let mut env = mtls_mesh_env(&tls, dir.path(), seed, Some("open"), None);
         for (key, value) in &mut env {
             if *key == "AGENTBRIDGE_MEMBER_HUMAN_DIDS" {
                 *value = Some(human.did());
+            }
+            if *key == "AGENTBRIDGE_HUMAN_KEY" && bind_human_key {
+                *value = Some(human_key.to_string_lossy().into_owned());
             }
         }
         let saved = set_env(&env);
@@ -6433,6 +6501,9 @@ test push ... FAILED
             ("AGENTBRIDGE_TMP_DIR", Some(tmp.display().to_string())),
             ("SLIM_AUTH_TOKEN_FILE", None),
             ("AGENTBRIDGE_MEMBER_HUMAN_DIDS", None),
+            ("AGENTBRIDGE_HUMAN_KEY", None),
+            ("AGENTBRIDGE_HUMAN_BINDING", None),
+            ("POLIS_SSH_PASSPHRASE", None),
         ]
     }
 

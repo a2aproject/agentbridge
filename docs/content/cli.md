@@ -91,6 +91,34 @@ agentbridge delegate --to did:key:z6Mk... "write the parser tests"
 | `--endpoint <ADDR>` | SLIM node (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
 | `--a2a-url <URL>` | Locator override. Does **not** identify the peer — still pass `--to did:key:…` |
 | `--context-id <ID>` | A2A context to send in. Tasks in one context continue a single harness session on the peer. Omitted, it derives one from `IOC_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_SESSION_ID`; pass empty for an independent task |
+| `--human-key <PATH>` | Your OpenSSH Ed25519 private key. Each task carries a binding it signs for your agent DID, valid for five minutes, which a listener with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` requires. An encrypted key is opened with `POLIS_SSH_PASSPHRASE` |
+| `--binding <PATH>` | A binding certificate issued for your agent DID elsewhere (agntcy/shadi#354), attached to each task as it is. When it names your agent it is used instead of `--human-key`, and fails the send if it has expired or doesn't verify; one naming another agent is skipped, with a note, for `--human-key` or no binding |
+
+Without either flag, `delegate` uses `AGENTBRIDGE_HUMAN_BINDING`, else
+`AGENTBRIDGE_HUMAN_KEY`: a flag on the command line always wins over the
+environment.
+
+A listener started with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` runs a task only from an
+agent bound to one of those humans. `POLIS_HUMAN_SEED` or `POLIS_AGENT_KEY`
+still provides the agent's own DID; `--human-key` / `AGENTBRIDGE_HUMAN_KEY` is
+separate and supplies the human key that signs the binding, or
+`--binding` / `AGENTBRIDGE_HUMAN_BINDING` a certificate it signed earlier.
+`agentbridge slim whoami` prints the human DID of that certificate or key —
+check that it matches an entry in an existing listener's
+`AGENTBRIDGE_MEMBER_HUMAN_DIDS` (an unlisted human DID is rejected, not parked as
+`AUTH_REQUIRED`), or update that allow-list. A certificate names one agent:
+run `whoami` with the agent ID you send as (`POLIS_AGENT_ID=avatar`, the
+`delegate` default; `whoami` otherwise uses `agent`). With
+`AGENTBRIDGE_HUMAN_BINDING` or `AGENTBRIDGE_HUMAN_KEY` set, every command that sends a
+task (`delegate`, `handoff`, `request-invite`, `coordinate`, and a
+listener's own sends) attaches the binding. A command sending as another
+agent than the certificate names, such as `coordinate` (`coordinator`),
+signs with `AGENTBRIDGE_HUMAN_KEY` instead, or sends unbound when it isn't set; the
+same goes for `--binding` and `--human-key`, and `delegate` says so. These
+commands pick the certificate or key again for every task they send, so a
+reissued certificate is used from the next one. `coordinate` checks the
+certificate or key once before a run with `slim:` agents, so one it can't use
+stops the run before it starts.
 
 ## `agentbridge coordinate`
 

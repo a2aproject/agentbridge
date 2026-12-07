@@ -247,12 +247,11 @@ fn lookup_failure(message: String, err: &polis_secrets::SecretError) -> String {
 }
 
 /// These commands read process-wide environment variables, so their tests
-/// serialise on one lock rather than racing each other.
+/// serialise on the crate's one lock rather than racing each other, or the
+/// tests of other modules that set the same variables.
 #[cfg(test)]
 pub(crate) fn lock_test_env() -> std::sync::MutexGuard<'static, ()> {
-    test_store::env_lock()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    crate::commands::test_env_lock()
 }
 
 #[cfg(test)]
@@ -287,11 +286,6 @@ mod test_store {
     pub(super) fn get_failures() -> &'static Mutex<GetFailures> {
         static FAILURES: OnceLock<Mutex<GetFailures>> = OnceLock::new();
         FAILURES.get_or_init(|| Mutex::new(HashMap::new()))
-    }
-
-    pub(super) fn env_lock() -> &'static Mutex<()> {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| Mutex::new(()))
     }
 
     pub(super) struct Fake;
