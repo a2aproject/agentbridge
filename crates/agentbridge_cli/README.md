@@ -327,7 +327,7 @@ belong to polis and keep their names for now.
 | `POLIS_AUTH` | — | Must be `did` — see below |
 | `POLIS_HUMAN_SEED` | — | Human root secret DID keys are derived from |
 | `POLIS_AGENT_KEY` | — | One agent's Ed25519 signing key (base64, 32 bytes), used instead of deriving it from `POLIS_HUMAN_SEED`. Set only one of the two. Usually injected from the secret store: `shadictl --inject-keychain agent_keys/<name>/private=POLIS_AGENT_KEY` |
-| `SLIM_MEMBER_DIDS` | — | Comma-separated `did:key` allow-list; the agent's own DID is added to it |
+| `SLIM_MEMBER_DIDS` | — | Comma-separated `did:key` allow-list; the agent's own DID is added to it. In a group every participant must list every other member, the moderator included |
 | `AGENTBRIDGE_AUTH_REQUIRED_POLICY` | `reprove` | `reprove` / `ask` / `deny` when a remote task parks |
 | `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | — | SLIM mTLS client certificate paths (not used for gRPC) |
 | `SLIM_TLS_CA` | — | CA certificate for SLIM server verification |
