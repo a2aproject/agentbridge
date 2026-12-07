@@ -1609,6 +1609,12 @@ struct SlimNode<'a> {
     advertised: &'a str,
 }
 
+/// SLIM accepts only `[a-z0-9-]` in a service name and `Service::new` panics on
+/// anything else, so the name carries no agent id: those hold `_` and capitals.
+fn listener_service_name() -> String {
+    format!("agentbridge-listener-{}", std::process::id())
+}
+
 fn run_slim_listener(
     agent_id: &str,
     adapter: Arc<dyn CliAdapter>,
@@ -1637,11 +1643,7 @@ fn run_slim_listener(
 
     let access = ClientAccess::from_env(Some(agent_id))?;
 
-    let service = Service::new(format!(
-        "agentbridge-listener-{}-{}",
-        agent_id,
-        std::process::id()
-    ));
+    let service = Service::new(listener_service_name());
     let connection_id = service
         .connect(access.client_config(endpoint))
         .map_err(|e| format!("SLIM connect failed: {e:?}"))?;
@@ -2750,6 +2752,15 @@ fn publish_card_to_dir(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn listener_service_name_is_one_slim_accepts() {
+        let name = listener_service_name();
+        assert!(name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
+        Service::new(name);
+    }
+
     #[test]
     fn agent_is_named_after_its_profile_without_record_or_name() {
         let name = agent_name(None, None, "claude-code").unwrap();
