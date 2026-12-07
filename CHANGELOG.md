@@ -7,6 +7,17 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.7.0...agntcy-agentbridge-cli-v0.8.0) - 2026-12-07
+
+### Added
+
+- [**breaking**] retire --dir-publish for --dir-announce ([#148](https://github.com/agntcy/agentbridge/pull/148))
+
+### Fixed
+
+- *(slim)* add an agent's own DID to its SLIM allow-list ([#151](https://github.com/agntcy/agentbridge/pull/151))
+- *(register)* keep the agent id out of the SLIM service name ([#144](https://github.com/agntcy/agentbridge/pull/144))
+
 ## [0.7.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.6.0...agntcy-agentbridge-cli-v0.7.0) - 2026-12-06
 
 ### Added
