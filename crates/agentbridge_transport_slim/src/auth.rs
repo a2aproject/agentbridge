@@ -410,7 +410,8 @@ pub fn build_did_auth(
 }
 
 fn did_auth_for(agent: &AgentIdentity, member_dids: &str) -> Result<SlimAuth, IdentityError> {
-    let dids: Vec<&str> = member_dids
+    let own_did = agent.did();
+    let mut dids: Vec<&str> = member_dids
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -419,6 +420,11 @@ fn did_auth_for(agent: &AgentIdentity, member_dids: &str) -> Result<SlimAuth, Id
         return Err(IdentityError::Config(
             "member DID allow-list is empty".to_string(),
         ));
+    }
+    // SLIM's MLS Welcome verifies every member credential, this agent's own
+    // among them, so a member that left itself out never completes a join.
+    if !dids.contains(&own_did.as_str()) {
+        dids.push(own_did.as_str());
     }
     SlimAuth::did(agent, dids)
 }
@@ -829,6 +835,36 @@ mod tests {
         let members = format!("{}, {}", a.did(), p.did());
         let auth = build_did_auth(b"seed", &members, "agent-x").expect("did auth");
         assert!(matches!(auth, SlimAuth::Did { .. }));
+    }
+
+    fn allow_list_kids(auth: &SlimAuth) -> Vec<String> {
+        let SlimAuth::Did {
+            members: SlimMembers::AllowList { jwks },
+            ..
+        } = auth
+        else {
+            panic!("expected an allow-list");
+        };
+        let jwks: Value = serde_json::from_str(jwks).unwrap();
+        jwks["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| key["kid"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn the_allow_list_always_holds_the_agents_own_did() {
+        let own = AgentIdentity::derive(b"seed", "agent-x").unwrap().did();
+        let peer = AgentIdentity::derive(b"seed", "peer").unwrap().did();
+
+        let left_out = build_did_auth(b"seed", &peer, "agent-x").unwrap();
+        assert_eq!(allow_list_kids(&left_out), vec![peer.clone(), own.clone()]);
+
+        // Already listed: once, not twice.
+        let listed = build_did_auth(b"seed", &format!("{own},{peer}"), "agent-x").unwrap();
+        assert_eq!(allow_list_kids(&listed), vec![own, peer]);
     }
 
     #[test]
