@@ -12,15 +12,6 @@ This is a separate, additive demo from
 as written; nothing here changes it. `slim group`'s channel creation and
 inviting, and `slim join`, are untouched by any of this.
 
-!!! warning "The channel doesn't open yet"
-    Announcing, listing and resolving members work, and steps 1–5 show real
-    output. Opening the channel then needs the moderator's DID in its own
-    `SLIM_MEMBER_DIDS`
-    ([#146](https://github.com/agntcy/agentbridge/issues/146)), and the invite
-    to a resolved member, a `register` listener, is never acknowledged
-    ([#147](https://github.com/agntcy/agentbridge/issues/147)). Step 5 stops at
-    the first invite.
-
 ## What this shows
 
 - **Agents announced while they run** — `agentbridge register --dir-announce`
@@ -119,13 +110,18 @@ Leave this running for the rest of the demo.
 
 ## 3. Register two agents, announced to runtime discovery
 
-Each agent terminal needs the moderator's DID in its own `SLIM_MEMBER_DIDS`
-(to admit the moderator's future invite) — get it once with `slim whoami`:
+A listener joins the group only if every member's DID is in its own
+`SLIM_MEMBER_DIDS`, so each one lists the moderator and the other listener.
+Until [#147](https://github.com/agntcy/agentbridge/issues/147) is fixed it
+lists itself too, so both terminals take the same three DIDs. Get them with
+`slim whoami`:
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-POLIS_AGENT_ID=avatar agentbridge slim whoami | grep did:
+for a in avatar copilot codex; do POLIS_AGENT_ID=$a agentbridge slim whoami | grep did:; done
 #   did:   did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb
+#   did:   did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA
+#   did:   did:key:z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu
 ```
 
 **Terminal copilot** and **Terminal codex** — register a real listener and
@@ -139,7 +135,7 @@ repository, it is not part of agentbridge.
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-export SLIM_MEMBER_DIDS="did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb"
+export SLIM_MEMBER_DIDS="did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb,did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA,did:key:z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu"
 POLIS_AGENT_ID=copilot shadictl --net-block \
   --net-allow "$SLIM_ENDPOINT" --net-allow schema.oasf.outshift.com:443 \
   --net-allow 127.0.0.1:19953 \
@@ -156,14 +152,15 @@ Registered copilot adapter from profile (agent id: copilot, from the profile; di
 [agentbridge] serving the agent card on http://127.0.0.1:19953/.well-known/agent-card.json
 Starting SLIM A2A listener on 127.0.0.1:47660 as agntcy/agentbridge/z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA-a2a ...
 [agentbridge] 'copilot' signs as did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA (key derived from POLIS_HUMAN_SEED)
-SLIM admission: closed (SLIM_MEMBER_DIDS allow-list, 1 DID)
+SLIM admission: closed (SLIM_MEMBER_DIDS allow-list, 3 DIDs)
 [agentbridge] ready — listening on agntcy/agentbridge/z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA-a2a
 [agentbridge] announced to dir-runtime as copilot-839g5aVMgQKA-25772 (/Users/you/.agntcy/dir-runtime/workloads.d/copilot-839g5aVMgQKA-25772.json)
 [agentbridge] Press Ctrl-C to stop.
 ```
 
-Repeat in **Terminal codex** with `--tool codex`, `POLIS_AGENT_ID=codex` and
-its own card port (`19954` in both `--net-allow` and `--card-listen`).
+Repeat in **Terminal codex** with the same `SLIM_MEMBER_DIDS`, `--tool codex`,
+`POLIS_AGENT_ID=codex` and its own card port (`19954` in both `--net-allow`
+and `--card-listen`).
 
 The sandbox needs what each flag does:
 
@@ -227,21 +224,23 @@ POLIS_AGENT_ID=avatar agentbridge slim group \
 
 ```text
 Resolved 2 candidate member(s):
-  copilot  did=did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA  slim://127.0.0.1:47660
   codex  did=did:key:z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu  slim://127.0.0.1:47660
+  copilot  did=did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA  slim://127.0.0.1:47660
 created channel agntcy/agentbridge/dir-room as moderator agntcy/agentbridge/avatar (did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb)
 agent agntcy/agentbridge/avatar
   auth:  did
   role:  moderator
   did:   did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb
   human: <unset SLIM_HUMAN_DID>
-error: Session error: failed to add participant to session: message send retries exhausted for id=2064043512
+invited agntcy/agentbridge/z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb)
+invited agntcy/agentbridge/z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb)
+channel agntcy/agentbridge/dir-room is open with 2 invited member(s); interrupt to close it
 ```
 
-The resolved candidates are the two agents from step 4. The error is
-[#147](https://github.com/agntcy/agentbridge/issues/147): the invite goes to
-the listener the candidate's DID implies, `agntcy/agentbridge/<key>-a2a`, and
-never gets an answer, so the channel doesn't fill.
+The resolved candidates are the two agents from step 4, and each invite goes
+to the listener the candidate's DID implies, `agntcy/agentbridge/<key>-a2a`.
+If a listener's `SLIM_MEMBER_DIDS` leaves out the other one, the second invite
+fails with `message send retries exhausted`.
 
 `running:` trusts what the agents say about themselves: any workload the
 daemon reports with a matching skill gets its DID into the group's trust set.
@@ -297,8 +296,7 @@ since there is nothing yet for discovery to find:
   other demo. `slim group` likewise stays in the foreground as moderator.
 - **This demo hasn't been captured as a single scripted run** (unlike
   [`run-demo.sh`](run-demo.sh) for the other one). Steps 1–5 were run live
-  against a local `dirctl daemon`; the invite and join handshakes are blocked by
-  the two issues above.
+  against a local `dirctl daemon`.
 
 ## Next steps
 
