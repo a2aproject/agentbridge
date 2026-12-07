@@ -133,7 +133,7 @@ What the agent card advertises:
 - `--version <semver>` is the agent's version (default: agentbridge's).
 - `--advertise-url <url>` is the address clients use for `--a2a-listen` when
   it differs from the listen address, e.g. a published container port.
-  Publishing a wildcard listen address (`0.0.0.0`) to DIR needs it.
+  Announcing a wildcard listen address (`0.0.0.0`) with `--dir-announce` needs it.
 - `--oasf-schema-url` and `--oasf-schema-version` (default
   `https://schema.oasf.outshift.com` 1.1.0) name the schema the skills and
   domains come from: the card's extension is

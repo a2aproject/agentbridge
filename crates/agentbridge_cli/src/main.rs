@@ -50,6 +50,14 @@ enum Cmd {
         #[arg(long, hide = true)]
         dir_publish: bool,
 
+        /// Retired with `--dir-publish`; kept so the old command reaches that pointer.
+        #[arg(long, hide = true)]
+        dir_server: Option<String>,
+
+        /// Retired with `--dir-publish`; kept so the old command reaches that pointer.
+        #[arg(long, hide = true)]
+        gh_token: Option<String>,
+
         /// Start a SLIM A2A listener so remote callers can reach this adapter.
         /// Authenticates via DID/keys (POLIS_AUTH=did, POLIS_HUMAN_SEED,
         /// SLIM_MEMBER_DIDS) — shared secrets are not supported.
@@ -528,6 +536,8 @@ fn main() {
             command,
             args,
             dir_publish,
+            dir_server,
+            gh_token,
             slim_endpoint,
             slim_advertise,
             a2a_listen,
@@ -589,9 +599,9 @@ fn main() {
                 oasf_schema_version,
                 skip_validation: skip_oasf_validation,
             };
-            let result = if dir_publish {
+            let result = if dir_publish || dir_server.is_some() || gh_token.is_some() {
                 Err(anyhow::anyhow!(
-                    "--dir-publish is gone: pass --dir-announce, so runtime discovery (dir-runtime) \
+                    "--dir-publish, --dir-server and --gh-token are gone: pass --dir-announce, so runtime discovery (dir-runtime) \
                      finds the agent while it runs"
                 ))
             } else if needs_listener {
@@ -953,15 +963,48 @@ mod tests {
         }
     }
 
-    /// The retired flag still parses, so `main` can say what replaced it
+    /// The retired flags still parse, so `main` can say what replaced them
     /// rather than clap reporting an unknown argument.
     #[test]
-    fn the_retired_dir_publish_flag_still_parses() {
-        let cli = Cli::try_parse_from(["agentbridge", "register", "--tool", "copilot", "--dir-publish"])
-            .expect("parse");
+    fn the_retired_dir_publish_flags_still_parse() {
+        use clap::CommandFactory;
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "copilot",
+            "--dir-publish",
+            "--dir-server",
+            "dir.example:443",
+            "--gh-token",
+            "t",
+        ])
+        .expect("parse");
         match cli.command {
-            Cmd::Register { dir_publish, .. } => assert!(dir_publish),
+            Cmd::Register {
+                dir_publish,
+                dir_server,
+                gh_token,
+                ..
+            } => {
+                assert!(dir_publish);
+                assert_eq!(dir_server.as_deref(), Some("dir.example:443"));
+                assert_eq!(gh_token.as_deref(), Some("t"));
+            }
             _ => panic!("expected register subcommand"),
+        }
+        let register = Cli::command()
+            .find_subcommand("register")
+            .expect("register")
+            .clone();
+        for id in ["dir_publish", "dir_server", "gh_token"] {
+            assert!(
+                register
+                    .get_arguments()
+                    .find(|a| a.get_id() == id)
+                    .is_some_and(|a| a.is_hide_set()),
+                "--{id} should stay hidden from --help"
+            );
         }
     }
 

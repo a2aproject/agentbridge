@@ -80,7 +80,7 @@ group messaging with receipt acknowledgements.
 
 ## Discovery
 
-- `dir_registry` — publish and read OASF records in the Agent Directory.
+- `dir_registry` — which `dirctl` binary to run (`AGENTBRIDGE_DIRCTL_BINARY`).
 - `local_registry` — on-host leases, which is what `list --local` reads.
 - `member_source` — resolve who belongs in a group, by skill, by DID, or from
   an explicit list.

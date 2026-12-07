@@ -62,7 +62,7 @@ by default; turn it on for this demo:
 
 ```bash
 DIRECTORY_DAEMON_RUNTIME_ENABLED=true dirctl daemon start --data-dir "$DEMO/dir"
-dirctl daemon status   # "Daemon is running"
+dirctl daemon status --data-dir "$DEMO/dir"   # "Daemon is running"
 ```
 
 !!! warning "Use a new `--data-dir`"
@@ -80,15 +80,16 @@ dirctl daemon status   # "Daemon is running"
     different port with a custom config:
 
     ```bash
+    mkdir -p "$DEMO/dir"
     cp $(brew --prefix dirctl 2>/dev/null || echo .)/../share/dirctl/daemon.config.yaml \
-      ~/.agntcy/dir/daemon.config.yaml 2>/dev/null || \
+      "$DEMO/dir/daemon.config.yaml" 2>/dev/null || \
     curl -s https://raw.githubusercontent.com/agntcy/dir/main/cli/cmd/daemon/daemon.config.yaml \
-      -o ~/.agntcy/dir/daemon.config.yaml
-    sed -i '' 's/registry_address: "localhost:5555"/registry_address: "localhost:5556"/' ~/.agntcy/dir/daemon.config.yaml
-    dirctl daemon start --config ~/.agntcy/dir/daemon.config.yaml
+      -o "$DEMO/dir/daemon.config.yaml"
+    sed -i '' 's/registry_address: "localhost:5555"/registry_address: "localhost:5556"/' "$DEMO/dir/daemon.config.yaml"
+    DIRECTORY_DAEMON_RUNTIME_ENABLED=true dirctl daemon start --data-dir "$DEMO/dir"
     ```
 
-Stop it later with `dirctl daemon stop`.
+Stop it later with `dirctl daemon stop --data-dir "$DEMO/dir"`.
 
 ## 1. Shared environment (every terminal)
 

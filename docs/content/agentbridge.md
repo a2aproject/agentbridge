@@ -665,7 +665,7 @@ corrupting the state machine.
         src/
           adapter.rs           ← CliAdapter trait + CliToolAdapter
           context.rs           ← ContextPacket, CodeContext, ArtifactPayload
-          dir_registry.rs      ← AgentCard → OASF module wrapping + dirctl integration
+          dir_registry.rs      ← which `dirctl` to run (AGENTBRIDGE_DIRCTL_BINARY)
           local_registry.rs    ← on-host leases for `agentbridge list --local`
           member_source.rs     ← MemberSource (skill/DID/explicit list) group-discovery trait
           adapters/

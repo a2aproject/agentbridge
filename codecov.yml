@@ -20,8 +20,6 @@ coverage:
 ignore:
   # Runnable demos and sample artifacts (not built under `cargo llvm-cov --tests`).
   - "examples"
-  # Agent Directory discovery/publish — shells out to the external `dirctl` CLI.
-  - "crates/agentbridge/src/dir_registry.rs"
   # agentbridge CLI entrypoint and command runners that require a live SLIM node
   # or spawn external subprocesses (integration-tested manually, not in CI).
   - "crates/agentbridge_cli/src/main.rs"

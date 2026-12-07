@@ -4,7 +4,7 @@
 agentbridge <COMMAND>
 
   register        Register and start a CLI tool adapter
-  list            List available adapters (Agent Directory or this machine)
+  list            List running agents (on this machine or in dir-runtime)
   handoff         Hand off context from one CLI tool to another
   delegate        Delegate a single task to a remote agentbridge adapter over A2A/SLIM
   request-invite  Ask a channel's owner over A2A to let someone into the channel
