@@ -6,9 +6,9 @@
 # deliberately does NOT set SLIM_MEMBER_DIDS for the moderator — the whole
 # point of this demo is that `agentbridge slim group --members` resolves the
 # group's trust set from runtime discovery instead of a hand-written
-# allow-list. Each *member* terminal still needs the moderator's own DID in
-# its own SLIM_MEMBER_DIDS to admit the moderator's invite — export it
-# per-terminal as shown in the demo.
+# allow-list. Each *member* terminal still lists the moderator and the other
+# members in its own SLIM_MEMBER_DIDS — export it per-terminal as shown in the
+# demo.
 #
 # All DIDs below are HKDF-derived from POLIS_HUMAN_SEED (salt
 # "shadi-agent-derive") with the agent names avatar / copilot / codex /

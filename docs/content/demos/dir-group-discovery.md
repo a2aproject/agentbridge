@@ -111,10 +111,8 @@ Leave this running for the rest of the demo.
 ## 3. Register two agents, announced to runtime discovery
 
 A listener joins the group only if every member's DID is in its own
-`SLIM_MEMBER_DIDS`, so each one lists the moderator and the other listener.
-Until [#147](https://github.com/agntcy/agentbridge/issues/147) is fixed it
-lists itself too, so both terminals take the same three DIDs. Get them with
-`slim whoami`:
+`SLIM_MEMBER_DIDS`, so each one lists the moderator and the other listener
+(its own DID is added for it). Get them with `slim whoami`:
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
@@ -135,7 +133,7 @@ repository, it is not part of agentbridge.
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-export SLIM_MEMBER_DIDS="did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb,did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA,did:key:z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu"
+export SLIM_MEMBER_DIDS="did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb,did:key:z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu"
 POLIS_AGENT_ID=copilot shadictl --net-block \
   --net-allow "$SLIM_ENDPOINT" --net-allow schema.oasf.outshift.com:443 \
   --net-allow 127.0.0.1:19953 \
@@ -152,15 +150,19 @@ Registered copilot adapter from profile (agent id: copilot, from the profile; di
 [agentbridge] serving the agent card on http://127.0.0.1:19953/.well-known/agent-card.json
 Starting SLIM A2A listener on 127.0.0.1:47660 as agntcy/agentbridge/z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA-a2a ...
 [agentbridge] 'copilot' signs as did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA (key derived from POLIS_HUMAN_SEED)
-SLIM admission: closed (SLIM_MEMBER_DIDS allow-list, 3 DIDs)
+SLIM admission: closed (SLIM_MEMBER_DIDS allow-list, 2 DIDs)
 [agentbridge] ready — listening on agntcy/agentbridge/z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA-a2a
 [agentbridge] announced to dir-runtime as copilot-839g5aVMgQKA-25772 (/Users/you/.agntcy/dir-runtime/workloads.d/copilot-839g5aVMgQKA-25772.json)
 [agentbridge] Press Ctrl-C to stop.
 ```
 
-Repeat in **Terminal codex** with the same `SLIM_MEMBER_DIDS`, `--tool codex`,
-`POLIS_AGENT_ID=codex` and its own card port (`19954` in both `--net-allow`
-and `--card-listen`).
+Repeat in **Terminal codex** with `--tool codex`, `POLIS_AGENT_ID=codex`, its
+own card port (`19954` in both `--net-allow` and `--card-listen`) and the
+moderator and copilot in `SLIM_MEMBER_DIDS`:
+
+```bash
+export SLIM_MEMBER_DIDS="did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb,did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA"
+```
 
 The sandbox needs what each flag does:
 
@@ -210,12 +212,9 @@ its descriptor, so it drops out of the list.
 
 **Terminal M.** `slim group` resolves every `--members` spec first, folds the
 resolved DIDs into this process's trust set, creates the channel, invites each
-candidate, and then stays attached as moderator until interrupted. Until
-[#146](https://github.com/agntcy/agentbridge/issues/146) is fixed, the
-moderator's own DID has to be in its trust set too:
+candidate, and then stays attached as moderator until interrupted:
 
 ```bash
-export SLIM_MEMBER_DIDS="did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb"
 POLIS_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/agentbridge/dir-room \
   --members "running:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
