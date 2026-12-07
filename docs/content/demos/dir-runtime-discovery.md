@@ -24,6 +24,62 @@ The agents use a stand-in harness, `fake-harness`
 (`examples/agentbridge-container`), which answers without a model and prints
 the skills it was given, so nothing here spends tokens.
 
+## Record, agent, card and workload
+
+Four things in this demo describe the same agent, and they are easy to mix
+up. Every step below creates, reads or removes one of them.
+
+| | What it is | Where it lives | How long it lasts |
+| --- | --- | --- | --- |
+| **DIR record** | An [OASF](https://schema.oasf.outshift.com) description of something built once. Here it is an agent skill: `code-review`, its `SKILL.md` and its OASF skill and domain classes. It is content-addressed by its CID and can be signed. It doesn't run and has no address. | The Directory node (`dirctl import`, `dirctl info`, `dirctl pull`) | Until it is deleted. A new version is a new record with a new CID. |
+| **Agent** | The running `agentbridge register` process: a harness given the record's skills, serving A2A in a sandbox. It has a name (`code-review-fake-harness-isolated`) and a DID derived from that name. | Your machine, or a container | While the process runs |
+| **A2A agent card** | The agent's description of itself in A2A's format: name, version, URL and transport. The record's OASF classes go into the card's `discovery` extension. | Served by the agent at `/.well-known/agent-card.json` | Built when the agent starts, gone when it stops |
+| **Workload** | dir-runtime's entry for one running instance: whether it is a process or a container, its locators (where to reach it), its DID, the CID of the record it was built from, and the card that dir-runtime fetched from it. | dir-runtime, read with `dirctl runtime list` | From `--dir-announce` until the agent stops |
+
+How they connect:
+
+```text
+DIR record  code-review (CID baeare…)              Directory: built once
+    │
+    │  register --record: resolve, pull, verify, write the skills into the harness
+    ▼
+agent  code-review-fake-harness-isolated           your machine: running
+did:key:z6Mk…
+    │                                │
+    │ serves                         │ --dir-announce writes a descriptor:
+    ▼                                ▼ PID, locators, DID, record CID
+A2A card ──── fetched by dir-runtime ───▶ workload  code-review-…-<DID suffix>-<PID>
+                                                    dir-runtime: while it runs
+```
+
+What follows from this:
+
+- **You search records for things to run, and workloads for agents to talk
+  to.** A record has no address, so you can't send it a task. A workload has
+  locators. `dirctl search` finds records; `dirctl runtime list` finds
+  workloads (step 4).
+- **A2A is how you talk to the agent.** `agentbridge delegate` sends an A2A
+  task to the URL the workload lists (step 5). The card is A2A's format and the
+  record is OASF's. The two meet in the card's `discovery` extension, which
+  carries the record's OASF classes. The card's own A2A `skills` list stays
+  empty.
+- **One record, many agents.** The same record run on two harnesses gives two
+  agents, with two names, two DIDs, two cards and two workloads (step 6). Each
+  workload points back to the record by its CID
+  (`org.agntcy/agent-record`).
+- **A restart is a new workload of the same agent.** The PID in the workload
+  ID changes, but the name and the DID don't.
+- **The record outlives the agent, and the card doesn't.** In the
+  [Agent Directory Discovery Demo](dir-group-discovery.md), agent cards are
+  pushed to Directory as records, so they stay listed after the agent
+  stops. Here the card is never pushed. It exists only while the agent serves
+  it, and stopping the agent removes its workload. You can't run an A2A-card
+  record with `--record`: there is no skill in it to give a harness (step 10).
+- **Each one answers a different trust question.** The record's signature
+  says who published the skill (step 3). The DID says which agent you are
+  talking to. The human binding says whose agent sent the task (step 5). For
+  now, the workload is only what the agent says about itself (step 4).
+
 ## What this demo shows
 
 - An agent built from a Directory record
@@ -275,10 +331,19 @@ code-review-fake-harness-isolated-<DID suffix>-21162
 Workloads are listed as announced; nothing here is verified.
 ```
 
+This is the workload, not the record. Each field comes from one of the
+pieces [above](#record-agent-card-and-workload):
+
 - The first line is the workload ID: for a process, the agent name, the end
   of its DID and its PID.
-- The version, skill and domain come from the record; `authors` is the
-  record's author. The card itself names no owner yet.
+- `runtime`, `host` and `locators` come from the descriptor `--dir-announce`
+  wrote: where this instance runs and how to reach it.
+- `agent`, `skills` and `domains` come from the card dir-runtime fetched from
+  the agent. `register` built the card from the record, so the version,
+  skills and domains are the record's. `authors` is the record's author. The
+  card itself names no owner yet.
+- `record` is the CID of the record the agent was built from. It is the link
+  back to Directory: `dirctl pull <CID>` fetches that record.
 - `--output raw` prints only workload IDs; `--output json` prints the
   workloads as runtime discovery returns them, A2A card included. `--label`
   takes `key=regex`, so `org.agntcy/agent-record=.` keeps every workload
