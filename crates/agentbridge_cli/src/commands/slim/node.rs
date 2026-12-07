@@ -562,9 +562,9 @@ pub(crate) fn build_server_config_for_endpoint(endpoint: &str, tls: &TlsMaterial
 pub(crate) fn resolve_server_tls_material() -> Result<TlsMaterial, String> {
     let tls_dir = slim_tls_dir();
     let tls = TlsMaterial {
-        crt: tls_dir.join("server.crt"),
-        key: tls_dir.join("server.key"),
-        ca: tls_dir.join("ca.crt"),
+        crt: server_tls_path("SLIM_SERVER_TLS_CERT", tls_dir.join("server.crt")),
+        key: server_tls_path("SLIM_SERVER_TLS_KEY", tls_dir.join("server.key")),
+        ca: server_tls_path("SLIM_SERVER_TLS_CA", tls_dir.join("ca.crt")),
     };
 
     ensure_file_exists(&tls.crt, "SLIM server certificate")?;
@@ -572,6 +572,13 @@ pub(crate) fn resolve_server_tls_material() -> Result<TlsMaterial, String> {
     ensure_file_exists(&tls.ca, "SLIM client CA")?;
 
     Ok(tls)
+}
+
+fn server_tls_path(variable: &str, fallback: PathBuf) -> PathBuf {
+    std::env::var_os(variable)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or(fallback)
 }
 
 pub(crate) fn resolve_default_shared_secret() -> Result<String, String> {
@@ -725,6 +732,14 @@ mod tests {
 
     fn lock_env() -> MutexGuard<'static, ()> {
         crate::commands::slim::lock_test_env()
+    }
+
+    fn unset_server_tls() -> [ScopedEnvVar; 3] {
+        [
+            ScopedEnvVar::unset("SLIM_SERVER_TLS_CERT"),
+            ScopedEnvVar::unset("SLIM_SERVER_TLS_KEY"),
+            ScopedEnvVar::unset("SLIM_SERVER_TLS_CA"),
+        ]
     }
 
     fn candidate(name: &str, slim_name: Option<&str>) -> agentbridge::member_source::CandidateMember {
@@ -980,6 +995,35 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.path);
         }
+    }
+
+    #[test]
+    fn server_tls_material_prefers_explicit_server_paths() {
+        let _guard = lock_env();
+        let fallback = TestDir::new("server-tls-fallback");
+        let fallback_tls = fallback.path().join("agentbridge-slim-mtls");
+        fs::create_dir_all(&fallback_tls).expect("create fallback TLS dir");
+        for name in ["server.crt", "server.key", "ca.crt"] {
+            fs::write(fallback_tls.join(name), "fallback").expect("write fallback TLS file");
+        }
+
+        let explicit = TestDir::new("server-tls-explicit");
+        let cert = explicit.path().join("node.crt");
+        let key = explicit.path().join("node.key");
+        let ca = explicit.path().join("clients.crt");
+        for path in [&cert, &key, &ca] {
+            fs::write(path, "explicit").expect("write explicit TLS file");
+        }
+
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", fallback.path());
+        let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &cert);
+        let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", &key);
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &ca);
+
+        let tls = resolve_server_tls_material().expect("resolve server TLS");
+        assert_eq!(tls.crt, cert);
+        assert_eq!(tls.key, key);
+        assert_eq!(tls.ca, ca);
     }
 
     #[cfg(not(windows))]
@@ -1261,6 +1305,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let mut state = SlimShellState::new();
         let start_message = state.start_node().expect("start node");
@@ -1294,6 +1339,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let peer_args = SlimA2AEchoPeerArgs {
             endpoint: Some(endpoint.clone()),
@@ -1356,6 +1402,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let mut state = SlimShellState::new();
         let start_message = state.start_node().expect("start node");
@@ -1466,6 +1513,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let (ready_tx, ready_rx) = mpsc::channel();
         let endpoint_for_participant = endpoint.clone();

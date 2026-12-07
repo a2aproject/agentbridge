@@ -77,7 +77,7 @@ impl ClientAccess {
                 }
             }
             None => {
-                let base = tls_dir(var("AGENTBRIDGE_TMP_DIR"));
+                let base = tls_dir(var("AGENTBRIDGE_TMP_DIR"), &default_tmp_dir());
                 let identity = match identity {
                     Some(identity) => identity,
                     None => {
@@ -161,14 +161,20 @@ impl ClientAccess {
 
 /// Where the local node's generated mTLS material lives.
 pub fn slim_tls_dir() -> PathBuf {
-    tls_dir(crate::env::var_os(&crate::env::TMP_DIR))
+    tls_dir(crate::env::var_os(&crate::env::TMP_DIR), &default_tmp_dir())
 }
 
-fn tls_dir(tmp_dir: Option<OsString>) -> PathBuf {
+fn default_tmp_dir() -> PathBuf {
+    std::env::current_dir()
+        .map(|dir| dir.join(".tmp"))
+        .unwrap_or_else(|_| std::env::temp_dir())
+}
+
+fn tls_dir(tmp_dir: Option<OsString>, default_tmp_dir: &Path) -> PathBuf {
     tmp_dir
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tmp"))
+        .unwrap_or_else(|| default_tmp_dir.to_path_buf())
         .join("agentbridge-slim-mtls")
 }
 
@@ -482,10 +488,19 @@ mod tests {
     #[test]
     fn tls_dir_is_under_the_tmp_dir() {
         assert_eq!(
-            tls_dir(Some("/x".into())),
+            tls_dir(Some("/x".into()), Path::new("/unused")),
             Path::new("/x").join("agentbridge-slim-mtls")
         );
-        assert!(tls_dir(None).ends_with(".tmp/agentbridge-slim-mtls"));
+        assert_eq!(
+            tls_dir(None, Path::new("/runtime/.tmp")),
+            Path::new("/runtime/.tmp/agentbridge-slim-mtls")
+        );
+        assert_eq!(
+            default_tmp_dir(),
+            std::env::current_dir()
+                .map(|dir| dir.join(".tmp"))
+                .unwrap_or_else(|_| std::env::temp_dir())
+        );
         assert!(slim_tls_dir().ends_with("agentbridge-slim-mtls"));
     }
 }

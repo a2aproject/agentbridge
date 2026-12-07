@@ -168,6 +168,17 @@ member lookups use the same variable.
   controller       Drive a SLIM node's controller API
 ```
 
+### `slim start-node`
+
+The node reads its server certificate, private key and client CA from
+`SLIM_SERVER_TLS_CERT`, `SLIM_SERVER_TLS_KEY` and `SLIM_SERVER_TLS_CA`.
+Each unset or empty variable falls back to `server.crt`, `server.key` or
+`ca.crt` under `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/`. When
+`AGENTBRIDGE_TMP_DIR` is unset, the runtime default is
+`.tmp/agentbridge-slim-mtls/` under the current working directory (or the
+system temporary directory if the working directory cannot be read). A
+missing-file error includes the resolved path.
+
 ### `slim group`
 
 Long-running: it creates the channel, invites, and stays attached as
