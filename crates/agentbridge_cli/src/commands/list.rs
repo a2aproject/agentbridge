@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use agentbridge::local_registry::{LocalAdapterRecord, LocalAdapterRegistry};
 use agentbridge::member_source::{
-    A2AAgentSearchSource, CandidateMember, DirLookupOptions, MemberSource, RunningAgentSource,
+    CandidateMember, DirLookupOptions, MemberSource, RunningAgentSource,
 };
 use agentbridge_a2a::A2ALocator;
 
@@ -11,30 +11,21 @@ use agentbridge_a2a::A2ALocator;
 pub struct ListOptions<'a> {
     /// Only this host's listeners (`--local`).
     pub local: bool,
-    /// DIR records instead of running agents (`--published`).
-    pub published: bool,
     /// OASF skills to filter on (`--skill`, any of them).
     pub skills: &'a [String],
     /// dir-runtimes to ask for running agents (`--runtime`).
     pub runtimes: &'a [String],
-    /// The Directory for `--published`.
-    pub dir_server: &'a str,
-    pub gh_token: Option<&'a str>,
 }
 
 /// List agentbridge agents.
 ///
-/// By default, the running ones: this host's listeners (leases under
+/// The running ones: this host's listeners (leases under
 /// `$AGENTBRIDGE_TMP_DIR`, and listeners announced to dir-runtime) and every agent
 /// each `--runtime` lists, merged and de-duplicated. `--local` lists only this
-/// host's listeners; `--published` searches DIR records (`register
-/// --dir-publish`) instead, which say what was published, not what runs.
+/// host's listeners.
 pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
     if opts.local {
         return list_local(&LocalAdapterRegistry::from_env());
-    }
-    if opts.published {
-        return list_published(opts);
     }
 
     let mut found = Vec::new();
@@ -54,11 +45,11 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
     for runtime in opts.runtimes {
         let source = RunningAgentSource {
             skills: opts.skills.to_vec(),
-            // The DIR token is for DIR, not for whatever answers --runtime;
-            // and every running agent is listed, not the first 20.
+            // Every running agent is listed, not the first 20.
             runtime: DirLookupOptions {
+                server_addr: runtime.clone(),
+                gh_token: None,
                 limit: 0,
-                ..lookup(runtime, None)
             },
         };
         match source.resolve() {
@@ -108,39 +99,6 @@ const LOCAL_SOURCE: &str = "local";
 
 /// An agent a dir-runtime reported, followed by that runtime's address.
 const RUNTIME_SOURCE: &str = "runtime";
-
-fn list_published(opts: &ListOptions<'_>) -> anyhow::Result<()> {
-    let server_addr = opts.dir_server;
-    println!("Searching Agent Directory ({server_addr}) for published A2A agents...\n");
-
-    let source = A2AAgentSearchSource {
-        skills: opts.skills.to_vec(),
-        dir: lookup(server_addr, opts.gh_token),
-    };
-    let candidates = source
-        .resolve()
-        .map_err(|e| anyhow::anyhow!("DIR search failed: {e}"))?;
-
-    if candidates.is_empty() {
-        println!("No A2A agents found in DIR.");
-        println!(
-            "Register one with: agentbridge register --tool <name> --skill <OASF skill> --dir-publish"
-        );
-    } else {
-        for c in &candidates {
-            println!("{}", render_candidate(c));
-        }
-    }
-    Ok(())
-}
-
-fn lookup(server_addr: &str, gh_token: Option<&str>) -> DirLookupOptions {
-    DirLookupOptions {
-        server_addr: server_addr.to_string(),
-        gh_token: gh_token.map(str::to_string),
-        limit: 20,
-    }
-}
 
 /// One entry per agent DID and locator, with the sources that reported it. A
 /// listener is either leased (`local`) or announced, and then labelled by the

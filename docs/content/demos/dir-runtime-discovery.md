@@ -14,10 +14,9 @@ skill through runtime discovery: the registry of running workloads that
     ([#72](https://github.com/agntcy/agentbridge/issues/72)).
 
 It complements the [Agent Directory Discovery Demo](dir-group-discovery.md),
-which publishes agent cards as Directory records and forms a group from them.
-This demo keeps Directory for what is built once (the skill record) and
-runtime discovery for what runs (the agent instance), so stopping an agent
-removes it from discovery.
+which forms a SLIM group from announced agents. This demo keeps Directory for
+what is built once (the skill record) and runtime discovery for what runs (the
+agent instance), so stopping an agent removes it from discovery.
 
 The agents use a stand-in harness, `fake-harness`
 (`examples/agentbridge-container`), which answers without a model and prints
@@ -504,59 +503,10 @@ listener and allow its port: `--a2a-binding grpc --card-listen 127.0.0.1:19952`.
 
 ## 8. A group of running agents
 
-Agents announced to runtime discovery can form a SLIM group like the
-[Agent Directory Discovery Demo](dir-group-discovery.md) does with Directory
-records: the `running:<skill>` member source finds them through
-`dirctl runtime list` instead of a record search. This step uses that demo's
-environment and SLIM setup, not `demo-env-runtime.sh`: in each terminal
-`source docs/content/demos/demo-env-dir.sh` (it sets `SLIM_ENDPOINT` and the
-mTLS material) and start the node with `agentbridge slim start-node`. That script
-clears `SLIM_MEMBER_DIDS` and doesn't pick a `dirctl`, so after sourcing it, put
-the moderator's DID (from `agentbridge slim whoami`, as that demo shows) in each agent's
-`SLIM_MEMBER_DIDS`, and point `AGENTBRIDGE_DIRCTL_BINARY` at the `dirctl` built in the
-prerequisites. Then announce each agent with a skill and a SLIM endpoint:
-
-```bash
-source docs/content/demos/demo-env-dir.sh
-export SLIM_MEMBER_DIDS="did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76"   # the moderator
-shadictl --net-block \
-  --net-allow "$SLIM_ENDPOINT" --net-allow schema.oasf.outshift.com:443 \
-  --net-allow 127.0.0.1:19953 \
-  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" \
-  --write ~/.agntcy/dir-runtime/workloads.d \
-  -- agentbridge register --tool codex \
-     --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
-     --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination \
-     --card-listen 127.0.0.1:19953 --dir-announce
-```
-
-`--read "$AGENTBRIDGE_TMP_DIR"` keeps the mTLS material read-only for the harness;
-only the lease directory is writable.
-
-SLIM doesn't serve the agent card, so `--dir-announce` adds a card listener
-for dir-runtime to read. The sandbox only allows listed ports, so give it a
-fixed one (`--card-listen`, with the same `--net-allow`), a different port for
-each agent.
-
-Then the moderator resolves the group from running agents:
-
-```bash
-source docs/content/demos/demo-env-dir.sh
-export AGENTBRIDGE_DIRCTL_BINARY="$HOME/go/bin/dirctl-dev"
-POLIS_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/agentbridge/runtime-room \
-  --members "running:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
-  --runtime localhost:8888
-```
-
-`running:` trusts what the agents say about themselves: any workload the
-runtime reports with a matching skill gets its DID into the group's trust set.
-Use it only on a runtime whose workloads you trust.
-
-`slim group` then creates the channel, invites each resolved agent at the
-listener its DID implies, and stays attached as moderator — as in that demo's
-steps 5–6. Only agents that announced their DID (`--dir-announce`) become
-members; containers don't carry one yet.
+Agents announced to runtime discovery can form a SLIM group: the
+`running:<skill>` member source finds them through `dirctl runtime list`. The
+[Agent Directory Discovery Demo](dir-group-discovery.md) does exactly that, with
+the SLIM node, the announced agents and the moderator.
 
 ## 9. Containers
 

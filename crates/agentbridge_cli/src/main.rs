@@ -46,16 +46,16 @@ enum Cmd {
         #[arg(long = "arg", value_name = "ARG")]
         args: Vec<String>,
 
-        /// Publish an OASF record to the Agent Directory after registering.
-        #[arg(long)]
+        /// Retired: fails with a pointer to `--dir-announce`.
+        #[arg(long, hide = true)]
         dir_publish: bool,
 
-        /// Agent Directory server address (used with --dir-publish).
-        #[arg(long, default_value = "prod.gateway.ads.outshift.io:443")]
-        dir_server: String,
+        /// Retired with `--dir-publish`; kept so the old command reaches that pointer.
+        #[arg(long, hide = true)]
+        dir_server: Option<String>,
 
-        /// GitHub token for DIR authentication (or set DIRECTORY_CLIENT_GITHUB_TOKEN).
-        #[arg(long)]
+        /// Retired with `--dir-publish`; kept so the old command reaches that pointer.
+        #[arg(long, hide = true)]
         gh_token: Option<String>,
 
         /// Start a SLIM A2A listener so remote callers can reach this adapter.
@@ -110,7 +110,7 @@ enum Cmd {
         /// URL to advertise in the card for `--a2a-listen`, when clients reach
         /// the listener at another address (e.g. a published container port).
         /// Defaults to the listen address: http on loopback, https elsewhere.
-        /// Needs `--a2a-listen`; `--dir-publish` of a wildcard address needs it.
+        /// Needs `--a2a-listen`; `--dir-announce` of a wildcard address needs it.
         #[arg(long, value_name = "URL", value_parser = parse_http_url)]
         advertise_url: Option<String>,
 
@@ -194,35 +194,22 @@ enum Cmd {
         record_oidc_subject: Option<String>,
     },
 
-    /// List available adapters (Agent Directory or this machine).
+    /// List running agents (on this machine or in dir-runtime).
     List {
         /// List listeners started by `register --slim-endpoint` / `--a2a-listen` on this host.
         #[arg(long)]
         local: bool,
 
         /// Only agents with this OASF skill (repeatable: any of them). Applies
-        /// to running agents runtime discovery reports, and to --published;
-        /// listeners that aren't announced carry no skills, so they are left out.
+        /// to running agents runtime discovery reports; listeners that aren't
+        /// announced carry no skills, so they are left out.
         #[arg(long = "skill", value_name = "OASF_SKILL", conflicts_with = "local")]
         skills: Vec<String>,
 
         /// dir-runtime to ask for running agents (repeatable), e.g. a local
         /// `dirctl daemon`. An unreachable one is reported and skipped.
-        #[arg(long = "runtime", value_name = "ADDR", default_value = "localhost:8888", conflicts_with_all = ["local", "published"])]
+        #[arg(long = "runtime", value_name = "ADDR", default_value = "localhost:8888", conflicts_with = "local")]
         runtimes: Vec<String>,
-
-        /// Search DIR records (`register --dir-publish`) instead of running
-        /// agents: what was published, not what runs.
-        #[arg(long, conflicts_with = "local")]
-        published: bool,
-
-        /// Agent Directory server address (for --published).
-        #[arg(long, default_value = "prod.gateway.ads.outshift.io:443")]
-        dir_server: String,
-
-        /// GitHub token for DIR authentication.
-        #[arg(long)]
-        gh_token: Option<String>,
     },
 
     /// Hand off context from one CLI tool to another.
@@ -499,7 +486,7 @@ fn parse_validator_url(raw: &str) -> Result<String, String> {
 /// `--advertise-url` only replaces the `--a2a-listen` address, and a
 /// wildcard address or port 0 (the bound port isn't read back) can't be
 /// reached at, so it isn't published (`advertised_by`
-/// names the flag that would: `--dir-publish` or `--dir-announce`) as is.
+/// names the flag that would, `--dir-announce`) as is.
 fn advertisable(
     a2a_listen: Option<&str>,
     advertise_url: Option<&str>,
@@ -519,15 +506,6 @@ fn advertisable(
             "{flag} would advertise {listen}, which clients can't connect to; \
              pass --advertise-url with the address they reach the listener at"
         );
-    }
-    Ok(())
-}
-
-/// An OASF record needs at least one skill, so `--dir-publish` without one
-/// would only fail once the listener is up.
-fn publishable(dir_publish: bool, skills: &[String]) -> anyhow::Result<()> {
-    if dir_publish && skills.is_empty() {
-        anyhow::bail!("--dir-publish needs at least one --skill: an OASF record must list a skill");
     }
     Ok(())
 }
@@ -621,11 +599,12 @@ fn main() {
                 oasf_schema_version,
                 skip_validation: skip_oasf_validation,
             };
-            let publish_opts = dir_publish.then_some(commands::register::DirPublishOptions {
-                server: dir_server.as_str(),
-                gh_token: gh_token.as_deref(),
-            });
-            let result = if needs_listener {
+            let result = if dir_publish || dir_server.is_some() || gh_token.is_some() {
+                Err(anyhow::anyhow!(
+                    "--dir-publish, --dir-server and --gh-token are gone: pass --dir-announce, so runtime discovery (dir-runtime) \
+                     finds the agent while it runs"
+                ))
+            } else if needs_listener {
                 Err(anyhow::anyhow!(
                     "{listener_flag} needs an A2A listener: pass --slim-endpoint or --a2a-listen"
                 ))
@@ -641,13 +620,7 @@ fn main() {
                 advertisable(
                     a2a_listen.as_deref(),
                     card_opts.advertise_url.as_deref(),
-                    if dir_publish {
-                        Some("--dir-publish")
-                    } else if dir_announce {
-                        Some("--dir-announce")
-                    } else {
-                        None
-                    },
+                    dir_announce.then_some("--dir-announce"),
                 )
             })
             // A bad tool or a missing sandbox fails before DIR or the OASF
@@ -683,7 +656,6 @@ fn main() {
                 Ok(agent_name)
             })
             .and_then(|agent_name| {
-                publishable(dir_publish, &card_opts.skills)?;
                 commands::card::configure(&card_opts)?;
                 Ok(agent_name)
             })
@@ -701,7 +673,6 @@ fn main() {
                         admission_policy: admission_policy.as_deref(),
                         verbose,
                     },
-                    publish_opts,
                 )
             });
             // Also when configuring the card failed after provisioning.
@@ -712,16 +683,10 @@ fn main() {
             local,
             skills,
             runtimes,
-            published,
-            dir_server,
-            gh_token,
         } => commands::list::run(&commands::list::ListOptions {
             local,
-            published,
             skills: &skills,
             runtimes: &runtimes,
-            dir_server: &dir_server,
-            gh_token: gh_token.as_deref(),
         }),
         Cmd::Handoff {
             from,
@@ -948,18 +913,16 @@ mod tests {
     }
 
     #[test]
-    fn advertise_url_needs_a_listener_and_a_wildcard_needs_one_to_publish() {
+    fn advertise_url_needs_a_listener_and_a_wildcard_needs_one_to_announce() {
         let url = Some("https://agent.example:8443");
-        let publish = Some("--dir-publish");
         let announce = Some("--dir-announce");
         assert!(advertisable(None, url, None).is_err());
-        assert!(advertisable(None, None, publish).is_ok());
-        assert!(advertisable(Some("0.0.0.0:8443"), None, publish).is_err());
+        assert!(advertisable(None, None, announce).is_ok());
         let err = advertisable(Some("0.0.0.0:8443"), None, announce).unwrap_err();
         assert!(err.to_string().starts_with("--dir-announce"), "{err}");
         assert!(advertisable(Some("0.0.0.0:8443"), url, announce).is_ok());
         assert!(advertisable(Some("0.0.0.0:8443"), None, None).is_ok());
-        assert!(advertisable(Some("127.0.0.1:8443"), None, publish).is_ok());
+        assert!(advertisable(Some("127.0.0.1:8443"), None, announce).is_ok());
         assert!(advertisable(Some("127.0.0.1:0"), None, announce).is_err());
         assert!(advertisable(Some("127.0.0.1:0"), url, announce).is_ok());
         assert!(advertisable(Some("127.0.0.1:0"), None, None).is_ok());
@@ -1000,12 +963,49 @@ mod tests {
         }
     }
 
+    /// The retired flags still parse, so `main` can say what replaced them
+    /// rather than clap reporting an unknown argument.
     #[test]
-    fn dir_publish_needs_a_skill() {
-        let skill = vec!["software_engineering/code_generation".to_string()];
-        assert!(publishable(true, &[]).is_err());
-        assert!(publishable(true, &skill).is_ok());
-        assert!(publishable(false, &[]).is_ok(), "skill-less without publishing is fine");
+    fn the_retired_dir_publish_flags_still_parse() {
+        use clap::CommandFactory;
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "copilot",
+            "--dir-publish",
+            "--dir-server",
+            "dir.example:443",
+            "--gh-token",
+            "t",
+        ])
+        .expect("parse");
+        match cli.command {
+            Cmd::Register {
+                dir_publish,
+                dir_server,
+                gh_token,
+                ..
+            } => {
+                assert!(dir_publish);
+                assert_eq!(dir_server.as_deref(), Some("dir.example:443"));
+                assert_eq!(gh_token.as_deref(), Some("t"));
+            }
+            _ => panic!("expected register subcommand"),
+        }
+        let register = Cli::command()
+            .find_subcommand("register")
+            .expect("register")
+            .clone();
+        for id in ["dir_publish", "dir_server", "gh_token"] {
+            assert!(
+                register
+                    .get_arguments()
+                    .find(|a| a.get_id() == id)
+                    .is_some_and(|a| a.is_hide_set()),
+                "--{id} should stay hidden from --help"
+            );
+        }
     }
 
     #[test]

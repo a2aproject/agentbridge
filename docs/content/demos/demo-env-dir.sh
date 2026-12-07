@@ -5,7 +5,7 @@
 # Unlike demo-env.sh (docs/content/demos/did-agent-group.md), this file
 # deliberately does NOT set SLIM_MEMBER_DIDS for the moderator — the whole
 # point of this demo is that `agentbridge slim group --members` resolves the
-# group's trust set from Agent Directory discovery instead of a hand-written
+# group's trust set from runtime discovery instead of a hand-written
 # allow-list. Each *member* terminal still needs the moderator's own DID in
 # its own SLIM_MEMBER_DIDS to admit the moderator's invite — export it
 # per-terminal as shown in the demo.
@@ -38,5 +38,11 @@ export SLIM_TLS_KEY="$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/client-avatar.ke
 # The local `dirctl daemon` instance every dirctl/agentbridge/shadictl call
 # in this demo talks to (see the Prerequisites section for how to start it).
 export DEMO_DIR_SERVER=127.0.0.1:8888
+
+# Where announced agents write their descriptor for the daemon's runtime
+# discovery. Agent terminals grant it to the sandbox (--write): shadictl
+# refuses a path that doesn't exist, which a fresh install may not have yet.
+# Private, as the daemon reads it.
+(umask 077 && mkdir -p "$HOME/.agntcy/dir-runtime/workloads.d")
 
 unset SLIM_MEMBER_DIDS
