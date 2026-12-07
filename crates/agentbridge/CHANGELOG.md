@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.8.0...agntcy-agentbridge-v0.9.0) - 2026-12-07
+
+### Added
+
+- [**breaking**] retire --dir-publish for --dir-announce ([#148](https://github.com/agntcy/agentbridge/pull/148))
+
 ## [0.8.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.7.2...agntcy-agentbridge-v0.8.0) - 2026-12-06
 
 ### Added
