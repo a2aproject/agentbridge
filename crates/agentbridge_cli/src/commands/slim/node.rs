@@ -57,7 +57,7 @@ pub(crate) struct SlimStatus {
     pub(crate) active_session_id: Option<u32>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TlsMaterial {
     pub(crate) crt: PathBuf,
     pub(crate) key: PathBuf,
@@ -560,25 +560,41 @@ pub(crate) fn build_server_config_for_endpoint(endpoint: &str, tls: &TlsMaterial
 }
 
 pub(crate) fn resolve_server_tls_material() -> Result<TlsMaterial, String> {
-    let tls = TlsMaterial {
-        crt: server_tls_path("SLIM_SERVER_TLS_CERT", "server.crt")?,
-        key: server_tls_path("SLIM_SERVER_TLS_KEY", "server.key")?,
-        ca: server_tls_path("SLIM_SERVER_TLS_CA", "ca.crt")?,
+    let path = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    let tls = match (path("SLIM_SERVER_TLS_CERT"), path("SLIM_SERVER_TLS_KEY")) {
+        // The CA decides which client certificates are admitted: a custom
+        // server identity must not silently trust the generated dev CA.
+        (Some(crt), Some(key)) => TlsMaterial {
+            crt,
+            key,
+            ca: path("SLIM_SERVER_TLS_CA").ok_or(
+                "SLIM_SERVER_TLS_CA must be set with SLIM_SERVER_TLS_CERT and SLIM_SERVER_TLS_KEY",
+            )?,
+        },
+        (None, None) => {
+            let dir = slim_tls_dir()?;
+            TlsMaterial {
+                crt: dir.join("server.crt"),
+                key: dir.join("server.key"),
+                ca: path("SLIM_SERVER_TLS_CA").unwrap_or_else(|| dir.join("ca.crt")),
+            }
+        }
+        _ => {
+            return Err(
+                "SLIM_SERVER_TLS_CERT and SLIM_SERVER_TLS_KEY must be set together".to_string(),
+            )
+        }
     };
 
-    ensure_file_exists(&tls.crt, "SLIM server certificate")?;
-    ensure_file_exists(&tls.key, "SLIM server key")?;
-    ensure_file_exists(&tls.ca, "SLIM client CA")?;
+    ensure_file_exists(&tls.crt, "SLIM server certificate (SLIM_SERVER_TLS_CERT)")?;
+    ensure_file_exists(&tls.key, "SLIM server key (SLIM_SERVER_TLS_KEY)")?;
+    ensure_file_exists(&tls.ca, "SLIM client CA (SLIM_SERVER_TLS_CA)")?;
 
     Ok(tls)
-}
-
-/// `variable`, else `file` in [`slim_tls_dir`], resolved only when needed.
-fn server_tls_path(variable: &str, file: &str) -> Result<PathBuf, String> {
-    match std::env::var_os(variable).filter(|value| !value.is_empty()) {
-        Some(path) => Ok(PathBuf::from(path)),
-        None => Ok(slim_tls_dir()?.join(file)),
-    }
 }
 
 pub(crate) fn resolve_default_shared_secret() -> Result<String, String> {
@@ -997,15 +1013,27 @@ mod tests {
         }
     }
 
+    /// Writes the generated-bundle files under `base` and returns what the
+    /// node resolves when no server TLS variable is set.
+    fn server_tls_bundle(base: &TestDir) -> TlsMaterial {
+        let dir = base.path().join("agentbridge-slim-mtls");
+        fs::create_dir_all(&dir).expect("create bundle TLS dir");
+        for name in ["server.crt", "server.key", "ca.crt"] {
+            fs::write(dir.join(name), "pem").expect("write bundle TLS file");
+        }
+        TlsMaterial {
+            crt: dir.join("server.crt"),
+            key: dir.join("server.key"),
+            ca: dir.join("ca.crt"),
+        }
+    }
+
     #[test]
     fn server_tls_material_prefers_explicit_server_paths() {
         let _guard = lock_env();
+        let _server_tls = unset_server_tls();
         let fallback = TestDir::new("server-tls-fallback");
-        let fallback_tls = fallback.path().join("agentbridge-slim-mtls");
-        fs::create_dir_all(&fallback_tls).expect("create fallback TLS dir");
-        for name in ["server.crt", "server.key", "ca.crt"] {
-            fs::write(fallback_tls.join(name), "fallback").expect("write fallback TLS file");
-        }
+        server_tls_bundle(&fallback);
 
         let explicit = TestDir::new("server-tls-explicit");
         let cert = explicit.path().join("node.crt");
@@ -1021,9 +1049,105 @@ mod tests {
         let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &ca);
 
         let tls = resolve_server_tls_material().expect("resolve server TLS");
-        assert_eq!(tls.crt, cert);
-        assert_eq!(tls.key, key);
-        assert_eq!(tls.ca, ca);
+        assert_eq!(tls, TlsMaterial { crt: cert, key, ca });
+    }
+
+    #[test]
+    fn server_tls_material_defaults_to_the_bundle() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-bundle");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+
+        assert_eq!(resolve_server_tls_material(), Ok(bundle));
+    }
+
+    #[test]
+    fn server_tls_material_treats_empty_variables_as_unset() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-empty");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", "");
+        let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", "");
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", "");
+
+        assert_eq!(resolve_server_tls_material(), Ok(bundle));
+    }
+
+    #[test]
+    fn server_tls_material_requires_cert_and_key_together() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-pair");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+
+        {
+            let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &bundle.crt);
+            let err = resolve_server_tls_material().expect_err("cert without key");
+            assert!(err.contains("must be set together"), "{err}");
+        }
+        {
+            let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", &bundle.key);
+            let err = resolve_server_tls_material().expect_err("key without cert");
+            assert!(err.contains("must be set together"), "{err}");
+        }
+        {
+            let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &bundle.crt);
+            let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", "");
+            let err = resolve_server_tls_material().expect_err("cert with empty key");
+            assert!(err.contains("must be set together"), "{err}");
+        }
+    }
+
+    #[test]
+    fn server_tls_material_requires_ca_with_explicit_identity() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-no-ca");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &bundle.crt);
+        let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", &bundle.key);
+
+        let err = resolve_server_tls_material().expect_err("CA unset");
+        assert!(err.contains("SLIM_SERVER_TLS_CA must be set"), "{err}");
+
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", "");
+        let err = resolve_server_tls_material().expect_err("CA empty");
+        assert!(err.contains("SLIM_SERVER_TLS_CA must be set"), "{err}");
+    }
+
+    #[test]
+    fn server_tls_material_accepts_an_explicit_ca_alone() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-ca-only");
+        let bundle = server_tls_bundle(&base);
+        let ca = base.path().join("clients.crt");
+        fs::write(&ca, "pem").expect("write explicit CA");
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &ca);
+
+        assert_eq!(resolve_server_tls_material(), Ok(TlsMaterial { ca, ..bundle }));
+    }
+
+    #[test]
+    fn server_tls_material_names_the_variable_of_a_missing_file() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-missing-ca");
+        server_tls_bundle(&base);
+        let missing = base.path().join("missing-ca.crt");
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &missing);
+
+        let err = resolve_server_tls_material().expect_err("missing CA file");
+        assert!(err.contains("SLIM_SERVER_TLS_CA"), "{err}");
+        assert!(err.contains(&missing.display().to_string()), "{err}");
     }
 
     #[cfg(not(windows))]

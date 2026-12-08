@@ -331,8 +331,8 @@ belong to polis and keep their names for now.
 | `AGENTBRIDGE_AUTH_REQUIRED_POLICY` | `reprove` | `reprove` / `ask` / `deny` when a remote task parks |
 | `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | — | SLIM mTLS client certificate paths (not used for gRPC) |
 | `SLIM_TLS_CA` | — | CA certificate for SLIM server verification |
-| `SLIM_SERVER_TLS_CERT` / `SLIM_SERVER_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/server.{crt,key}` | `slim start-node` server certificate paths. An unset or empty `AGENTBRIDGE_TMP_DIR` defaults to `~/.agntcy/agentbridge` here |
-| `SLIM_SERVER_TLS_CA` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt` | Client CA used by `slim start-node` |
+| `SLIM_SERVER_TLS_CERT` / `SLIM_SERVER_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/server.{crt,key}` when both are unset | `slim start-node` server certificate paths. Set them together; when they are set, `SLIM_SERVER_TLS_CA` is required too. An unset or empty `AGENTBRIDGE_TMP_DIR` defaults to `~/.agntcy/agentbridge` here |
+| `SLIM_SERVER_TLS_CA` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt`; required when `SLIM_SERVER_TLS_CERT` / `SLIM_SERVER_TLS_KEY` are set | Client CA used by `slim start-node`. Set on its own, it overrides only the client CA |
 | `SLIM_AUTH_TOKEN_FILE` | — | Bearer token file sent on the SLIM connection (e.g. from `slimctl login`). Without `SLIM_TLS_CA`, the node is checked against the system roots |
 | `A2A_TLS_CERT` / `A2A_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-a2a-tls/server.{crt,key}` | TLS 1.3 for non-loopback `--a2a-listen`. Do not reuse `SLIM_TLS_*`. Verify with `openssl x509 -text -noout`. |
 
