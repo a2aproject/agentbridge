@@ -125,6 +125,22 @@ own** and links none in.
   human's signature, that its agent DID is the message signer, and that the
   human is listed. Without it, which human an agent belongs to
   (`SLIM_HUMAN_DID`) is only displayed.
+- **Not stopped**: An agent the human never set up, bound with the human key
+  read from the host. `AGENTBRIDGE_HUMAN_KEY` holds the human's authority to
+  bind any agent to them, and a binding signed with it is indistinguishable
+  from one the human signed on purpose. Harnesses don't get
+  `AGENTBRIDGE_HUMAN_KEY` or `POLIS_SSH_PASSPHRASE`, but that is only an extra
+  layer: a harness running as the same OS user can read the key file itself.
+  On a host where agents run, give them a certificate issued for each agent
+  (`AGENTBRIDGE_HUMAN_BINDING`, issued with the key elsewhere;
+  [agentbridge#102](https://github.com/agntcy/agentbridge/issues/102) adds a
+  command for it) and keep the key off the host, or signing in
+  another OS user, container or process the agents can't reach. Use a
+  dedicated key for this, never your main SSH key, and treat it as one that
+  can admit agents everywhere the human is listed. Making send-time signing
+  opt-in is [agentbridge#161](https://github.com/agntcy/agentbridge/issues/161),
+  and a maximum binding lifetime on the listener is
+  [agentbridge#162](https://github.com/agntcy/agentbridge/issues/162).
 
 ### Listener exposure
 

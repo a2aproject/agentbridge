@@ -233,9 +233,11 @@ carry the binding; a bare `http://` still means gRPC unless
 `--a2a-binding` is set. `https://` gRPC client TLS is not wired yet.
 A listener with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` also needs a human binding:
 `--human-key` signs one from an OpenSSH Ed25519 key, and `--binding`
-attaches a certificate issued earlier, which wins when both are given
-unless it names another agent. Without either flag, `AGENTBRIDGE_HUMAN_BINDING`,
-else `AGENTBRIDGE_HUMAN_KEY`, is used.
+attaches a certificate issued earlier, which wins when both are given and
+fails the send if it names another agent. Without either flag,
+`AGENTBRIDGE_HUMAN_BINDING`, else `AGENTBRIDGE_HUMAN_KEY`, is used. Whoever can
+read the human key can bind any agent to you, so on an agent host prefer a
+certificate and a dedicated key (see `docs/content/security.md`).
 
 ```bash
 agentbridge delegate "write unit tests for src/parser.rs" \
@@ -336,6 +338,7 @@ belong to polis and keep their names for now.
 | `AGENTBRIDGE_MEMBER_HUMAN_DIDS` | — | Comma-separated human `did:key` allow-list: a listener runs a task only from an agent one of them has bound. A listener needs it or `--admission-policy` to start |
 | `AGENTBRIDGE_HUMAN_KEY` | — | The human's OpenSSH Ed25519 private key; every send signs a short-lived binding with it. Withheld from harnesses |
 | `AGENTBRIDGE_HUMAN_BINDING` | — | A binding certificate issued for one agent (agntcy/shadi#354), attached as it is; wins over `AGENTBRIDGE_HUMAN_KEY` for that agent |
+| `AGENTBRIDGE_HUMAN_BINDING_STRICT` | off | `1` or `true`: a `AGENTBRIDGE_HUMAN_BINDING` certificate for another agent than the sender is an error instead of being skipped with a warning |
 | `POLIS_SSH_PASSPHRASE` | — | Passphrase of an encrypted `AGENTBRIDGE_HUMAN_KEY` |
 | `AGENTBRIDGE_AUTH_REQUIRED_POLICY` | `reprove` | `reprove` / `ask` / `deny` when a remote task parks |
 | `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | — | SLIM mTLS client certificate paths (not used for gRPC) |

@@ -44,8 +44,10 @@ pub fn run(
     human_key: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     use agentbridge::human_binding::{self as hb, Choice};
-    // Flags beat the environment; a certificate naming another agent is
-    // skipped for the key, or for no binding at all, and that is said here.
+    // Flags beat the environment. A `--binding` naming another agent is an
+    // error; one from the environment is skipped for the key, or for no
+    // binding at all (unless AGENTBRIDGE_HUMAN_BINDING_STRICT is on), and
+    // that is said here.
     // Checked up front, so a bad key or certificate fails before any lookup.
     let choice = Choice::from_flags_or_env(certificate.as_deref(), human_key.clone(), local_agent_id)
         .map_err(anyhow::Error::msg)?;

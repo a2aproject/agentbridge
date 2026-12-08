@@ -23,6 +23,40 @@ pub const HUMAN_KEY_ENV: &str = "AGENTBRIDGE_HUMAN_KEY";
 /// instead of one signed from [`HUMAN_KEY_ENV`].
 pub const HUMAN_BINDING_ENV: &str = "AGENTBRIDGE_HUMAN_BINDING";
 
+/// Set to `1` or `true` to make a [`HUMAN_BINDING_ENV`] certificate that
+/// names another agent an error instead of being skipped.
+pub const HUMAN_BINDING_STRICT_ENV: &str = "AGENTBRIDGE_HUMAN_BINDING_STRICT";
+
+/// Whether [`HUMAN_BINDING_STRICT_ENV`] is on. Unset, empty, `0` and `false`
+/// are off, and any other value than `1` or `true` is an error, so a typo
+/// doesn't turn it off.
+fn strict_from_env() -> Result<bool, String> {
+    let value = std::env::var(HUMAN_BINDING_STRICT_ENV).unwrap_or_default();
+    match value.to_ascii_lowercase().as_str() {
+        "" | "0" | "false" => Ok(false),
+        "1" | "true" => Ok(true),
+        _ => Err(format!(
+            "{HUMAN_BINDING_STRICT_ENV} must be 1, true, 0 or false, not '{value}'"
+        )),
+    }
+}
+
+/// What happens to a certificate that names another agent.
+#[derive(Clone, Copy)]
+enum Mismatch {
+    /// Skipped, with a note, for the key or no binding.
+    Skip,
+    /// An error, ending with why.
+    Refuse(&'static str),
+}
+
+/// Whether `note` is new to `seen`, which then holds it.
+fn first_time(seen: &std::sync::Mutex<std::collections::HashSet<String>>, note: &str) -> bool {
+    seen.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(note.to_string())
+}
+
 /// Passphrase of an encrypted human key, as `polisctl` reads it.
 pub const PASSPHRASE_ENV: &str = "POLIS_SSH_PASSPHRASE";
 
@@ -105,7 +139,7 @@ impl Choice {
         agent_id: &str,
         now: u64,
     ) -> Result<Self, String> {
-        Self::of_with_clock(certificate, key, agent_id, &|| now)
+        Self::of_with_clock(certificate, key, agent_id, Mismatch::Skip, &|| now)
     }
 
     /// [`Self::of`], reading the clock for the expiry check only once the
@@ -114,6 +148,7 @@ impl Choice {
         certificate: Option<&Path>,
         key: Option<PathBuf>,
         agent_id: &str,
+        mismatch: Mismatch,
         clock: &dyn Fn() -> u64,
     ) -> Result<Self, String> {
         let skipped = match certificate {
@@ -123,7 +158,10 @@ impl Choice {
                     let chosen = Chosen::Certificate { path: path.to_path_buf(), bytes, human_did };
                     return Ok(Self { chosen: Some(chosen), skipped: None });
                 }
-                Loaded::ForAnotherAgent(reason) => Some(reason),
+                Loaded::ForAnotherAgent(reason) => match mismatch {
+                    Mismatch::Skip => Some(format!("{reason}, so it is skipped")),
+                    Mismatch::Refuse(why) => return Err(format!("{reason}: {why}")),
+                },
             },
         };
         Ok(Self { chosen: key.map(Chosen::Key), skipped })
@@ -133,20 +171,39 @@ impl Choice {
     /// agent `agent_id` derives to, by [`Self::of`]. The variables reach every
     /// command, whatever agent it sends as (`coordinate` sends as
     /// `coordinator`, a listener's handoffs as its own agent), which is why a
-    /// certificate for another agent is skipped rather than refused.
+    /// certificate for another agent is skipped rather than refused, unless
+    /// [`HUMAN_BINDING_STRICT_ENV`] is on.
     pub fn from_env(agent_id: &str) -> Result<Self, String> {
-        Self::of_with_clock(binding_from_env().as_deref(), human_key_from_env(), agent_id, &now_unix)
+        let mismatch = if strict_from_env()? {
+            Mismatch::Refuse(
+                "AGENTBRIDGE_HUMAN_BINDING_STRICT is on, so a certificate for another agent is an error",
+            )
+        } else {
+            Mismatch::Skip
+        };
+        Self::of_with_clock(
+            binding_from_env().as_deref(),
+            human_key_from_env(),
+            agent_id,
+            mismatch,
+            &now_unix,
+        )
     }
 
     /// The choice for `agent_id` from command-line flags, or from the
-    /// environment when neither flag is given: a flag beats a variable.
+    /// environment when neither flag is given: a flag beats a variable. A
+    /// `--binding` certificate for another agent is an error: the flag names
+    /// the certificate to attach, so skipping it would ignore what was asked.
     pub fn from_flags_or_env(
         certificate: Option<&Path>,
         key: Option<PathBuf>,
         agent_id: &str,
     ) -> Result<Self, String> {
         if certificate.is_some() || key.is_some() {
-            Self::of_with_clock(certificate, key, agent_id, &now_unix)
+            let mismatch = Mismatch::Refuse(
+                "--binding must be a certificate for the agent this command sends as",
+            );
+            Self::of_with_clock(certificate, key, agent_id, mismatch, &now_unix)
         } else {
             Self::from_env(agent_id)
         }
@@ -185,16 +242,21 @@ pub type NoteSink = Arc<dyn Fn(Option<&str>) + Send + Sync>;
 
 /// A binder that makes the [`Choice`] from the environment again for every
 /// send, so an adapter that sends many tasks follows a certificate reissued or
-/// replaced in between. It reads nothing until the first send, and
-/// logs a skipped certificate at debug level.
+/// replaced in between. It reads nothing until the first send, and warns
+/// about a skipped certificate once per certificate, sender and fallback in
+/// this process.
 pub fn env_binder(agent_id: String) -> Binder {
+    static WARNED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
     flags_or_env_binder(
         None,
         None,
         agent_id,
         Arc::new(|note| {
             if let Some(note) = note {
-                tracing::debug!("{note}");
+                if first_time(WARNED.get_or_init(Default::default), note) {
+                    tracing::warn!("{note}");
+                }
             }
         }),
     )
@@ -246,8 +308,7 @@ fn load_certificate(path: &Path, agent_id: &str, clock: &dyn Fn() -> u64) -> Res
         .did();
     if named.agent_did != this {
         return Ok(Loaded::ForAnotherAgent(format!(
-            "binding certificate {} is for agent '{}' ({}), not this agent '{agent_id}' ({this}), \
-             so it is skipped",
+            "binding certificate {} is for agent '{}' ({}), not this agent '{agent_id}' ({this})",
             path.display(),
             named.agent_name,
             named.agent_did,
@@ -571,7 +632,7 @@ mod tests {
     }
 
     #[test]
-    fn the_flags_binder_keeps_its_flags_and_reports_each_choice() {
+    fn the_flags_binder_keeps_its_flags_and_fails_on_another_agent_s_certificate() {
         let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
         let _env = did_env();
         let cert_dir = tempfile::tempdir().unwrap();
@@ -593,15 +654,14 @@ mod tests {
         assert_eq!(human_of(&with_key().unwrap().unwrap()), cert_human);
         assert!(cert_only().unwrap().is_some());
 
-        // Reissued for another agent: the key flag signs, the environment's
-        // key never does, and the binder says so.
+        // Reissued for another agent: the flag names the certificate to
+        // attach, so the send fails, and neither key signs in its place.
         write_certificate(cert_dir.path(), "someone-else", now_unix() + 3600, "");
-        assert_eq!(human_of(&with_key().unwrap().unwrap()), human_did(&flag_key).unwrap());
-        assert_eq!(cert_only().unwrap(), None);
-        let notes = notes.lock().unwrap();
-        assert_eq!(notes.len(), 2);
-        assert_eq!(notes[0], None);
-        assert!(notes[1].as_deref().unwrap().ends_with("signing with the human key instead"));
+        for bind in [&with_key, &cert_only] {
+            let err = bind().unwrap_err();
+            assert!(err.contains("'someone-else'") && err.contains("--binding"), "{err}");
+        }
+        assert_eq!(*notes.lock().unwrap(), vec![None]);
     }
 
     #[test]
@@ -645,6 +705,55 @@ mod tests {
         let key = write_key(key_dir.path(), None);
         let _key = Env::set(&[(HUMAN_KEY_ENV, Some(key.to_str().unwrap()))]);
         assert_eq!(Choice::from_env("coordinator").unwrap().chosen, Some(Chosen::Key(key)));
+    }
+
+    #[test]
+    fn a_binding_flag_for_another_agent_is_an_error() {
+        let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _env = did_env();
+        let dir = tempfile::tempdir().unwrap();
+        let (cert, _) = write_certificate(dir.path(), "someone-else", now_unix() + 3600, "");
+        let key = PathBuf::from("/nonexistent/k");
+
+        for key in [None, Some(key)] {
+            let err = Choice::from_flags_or_env(Some(&cert), key, "avatar").unwrap_err();
+            assert!(err.contains("'someone-else'") && err.contains("--binding"), "{err}");
+        }
+    }
+
+    #[test]
+    fn strict_mode_refuses_an_env_certificate_for_another_agent() {
+        let _guard = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _env = did_env();
+        let dir = tempfile::tempdir().unwrap();
+        let (cert, _) = write_certificate(dir.path(), "avatar", now_unix() + 3600, "");
+        let _cert = Env::set(&[(HUMAN_BINDING_ENV, Some(cert.to_str().unwrap()))]);
+
+        // Outside strict mode `coordinator` falls back, as `coordinate` needs.
+        for off in [None, Some(""), Some("0"), Some("false")] {
+            let _strict = Env::set(&[(HUMAN_BINDING_STRICT_ENV, off)]);
+            assert!(Choice::from_env("coordinator").unwrap().skipped.is_some(), "{off:?}");
+        }
+        for on in ["1", "true", "TRUE"] {
+            let _strict = Env::set(&[(HUMAN_BINDING_STRICT_ENV, Some(on))]);
+            let err = Choice::from_env("coordinator").unwrap_err();
+            assert!(err.contains("'avatar'") && err.contains(HUMAN_BINDING_STRICT_ENV), "{err}");
+            // This agent's certificate is still attached.
+            assert!(Choice::from_env("avatar").unwrap().chosen.is_some());
+        }
+        let _strict = Env::set(&[(HUMAN_BINDING_STRICT_ENV, Some("yes please"))]);
+        let err = Choice::from_env("avatar").unwrap_err();
+        assert!(err.contains(HUMAN_BINDING_STRICT_ENV) && err.contains("yes please"), "{err}");
+    }
+
+    #[test]
+    fn a_skipped_certificate_is_warned_about_once() {
+        let seen = std::sync::Mutex::new(std::collections::HashSet::new());
+        assert!(first_time(&seen, "cert a skipped for coordinator; unbound"));
+        assert!(!first_time(&seen, "cert a skipped for coordinator; unbound"));
+        // Another sender or another fallback is another warning.
+        assert!(first_time(&seen, "cert a skipped for avatar; unbound"));
+        assert!(first_time(&seen, "cert a skipped for coordinator; key"));
     }
 
     #[test]

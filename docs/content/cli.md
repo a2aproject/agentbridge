@@ -92,7 +92,7 @@ agentbridge delegate --to did:key:z6Mk... "write the parser tests"
 | `--a2a-url <URL>` | Locator override. Does **not** identify the peer — still pass `--to did:key:…` |
 | `--context-id <ID>` | A2A context to send in. Tasks in one context continue a single harness session on the peer. Omitted, it derives one from `IOC_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_SESSION_ID`; pass empty for an independent task |
 | `--human-key <PATH>` | Your OpenSSH Ed25519 private key. Each task carries a binding it signs for your agent DID, valid for five minutes, which a listener with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` requires. An encrypted key is opened with `POLIS_SSH_PASSPHRASE` |
-| `--binding <PATH>` | A binding certificate issued for your agent DID elsewhere (agntcy/shadi#354), attached to each task as it is. When it names your agent it is used instead of `--human-key`, and fails the send if it has expired or doesn't verify; one naming another agent is skipped, with a note, for `--human-key` or no binding |
+| `--binding <PATH>` | A binding certificate issued for your agent DID elsewhere (agntcy/shadi#354), attached to each task as it is. When it names your agent it is used instead of `--human-key`. The send fails if it has expired, doesn't verify, or names another agent |
 
 Without either flag, `delegate` uses `AGENTBRIDGE_HUMAN_BINDING`, else
 `AGENTBRIDGE_HUMAN_KEY`: a flag on the command line always wins over the
@@ -113,12 +113,25 @@ run `whoami` with the agent ID you send as (`POLIS_AGENT_ID=avatar`, the
 task (`delegate`, `handoff`, `request-invite`, `coordinate`, and a
 listener's own sends) attaches the binding. A command sending as another
 agent than the certificate names, such as `coordinate` (`coordinator`),
-signs with `AGENTBRIDGE_HUMAN_KEY` instead, or sends unbound when it isn't set; the
-same goes for `--binding` and `--human-key`, and `delegate` says so. These
+signs with `AGENTBRIDGE_HUMAN_KEY` instead, or sends unbound when it isn't set,
+and logs a warning once. Set `AGENTBRIDGE_HUMAN_BINDING_STRICT=1` to make such a
+certificate an error instead. `--binding` is always strict: a certificate you
+name on the command line must be for the agent you send as. These
 commands pick the certificate or key again for every task they send, so a
 reissued certificate is used from the next one. `coordinate` checks the
 certificate or key once before a run with `slim:` agents, so one it can't use
 stops the run before it starts.
+
+!!! warning "The human key can enrol any agent"
+    Whoever can read the human key can sign a binding for any agent DID, and
+    every listener that lists that human admits it. Harnesses don't get
+    `AGENTBRIDGE_HUMAN_KEY` or `POLIS_SSH_PASSPHRASE`, but a harness running as
+    the same OS user can still read the key file. On a host where agents run,
+    prefer a certificate (`AGENTBRIDGE_HUMAN_BINDING`) and keep the key
+    elsewhere, use a dedicated key rather than your main SSH key, and see
+    [Security](security.md#identity-spoofing-and-provenance-ambiguity).
+    Making send-time signing with the key opt-in is
+    [agentbridge#161](https://github.com/agntcy/agentbridge/issues/161).
 
 ## `agentbridge coordinate`
 

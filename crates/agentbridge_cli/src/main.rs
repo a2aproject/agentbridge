@@ -310,8 +310,7 @@ enum Cmd {
         /// A binding certificate issued for your agent DID elsewhere
         /// (agntcy/shadi#354), attached to each task as it is. When it names
         /// your agent it is used instead of `--human-key`, and fails the send
-        /// if it has expired or doesn't verify. One naming another agent is
-        /// skipped, with a note, for `--human-key` or no binding.
+        /// if it has expired or doesn't verify, or names another agent.
         #[arg(long, value_name = "PATH")]
         binding: Option<std::path::PathBuf>,
     },

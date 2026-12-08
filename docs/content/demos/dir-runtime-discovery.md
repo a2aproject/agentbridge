@@ -410,7 +410,9 @@ The harness answered with the skill it was given. The task carried a binding
 `delegate` signs as, is theirs, valid for five minutes. The listener admits it
 because that human's DID is in `AGENTBRIDGE_MEMBER_HUMAN_DIDS`; without
 `--human-key` (or `AGENTBRIDGE_HUMAN_KEY`) the task is refused. An encrypted key is
-opened with `POLIS_SSH_PASSPHRASE`.
+opened with `POLIS_SSH_PASSPHRASE`. The demo signs with the key because it is
+a throwaway made for the demo; with a key you care about, give agents a
+certificate instead ([Security](../security.md#identity-spoofing-and-provenance-ambiguity)).
 
 `--to` takes an agent name
 or DID: a name that isn't a listener on this host is looked up at the
