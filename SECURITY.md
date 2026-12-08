@@ -22,6 +22,6 @@ Participation in security issue coordination processes is at the discretion of t
 
 The project team is committed to transparency in the security issue disclosure
 process. The AgentBridge team tracks and publishes security advisories in the
-project's [GitHub Security Advisories space](https://github.com/agntcy/agentbridge/security/advisories),
-and announces them via [project GitHub Release notes](https://github.com/agntcy/agentbridge/releases)
+project's [GitHub Security Advisories space](https://github.com/a2aproject/agentbridge/security/advisories),
+and announces them via [project GitHub Release notes](https://github.com/a2aproject/agentbridge/releases)
 and the [RustSec advisory database](https://github.com/RustSec/advisory-db) (i.e. `cargo-audit`).
