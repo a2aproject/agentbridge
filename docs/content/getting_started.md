@@ -40,12 +40,20 @@ skipped.
 
 ## 2. Find out who you are
 
+An agent gets its DID from a key. Use `POLIS_HUMAN_SEED` (one seed gives a DID
+to every agent) or `POLIS_AGENT_KEY` (one key for one agent). Set one of them,
+and `POLIS_AUTH=did`, in every shell you use for the steps below:
+
 ```bash
+export POLIS_AUTH=did POLIS_HUMAN_SEED=my-local-seed
 agentbridge slim whoami
 ```
 
 Prints this agent's SLIM name, role and DID. The DID is the portable name —
-URLs are locators and can change.
+URLs are locators and can change. Without `POLIS_AUTH=did`, `whoami` shows
+`auth: shared-secret` and no DID. See
+[DID authentication](agentbridge.md#did-authentication) for keeping the seed
+out of the agent's environment.
 
 ## 3. Expose a local tool
 
@@ -54,9 +62,28 @@ unless the process is already confined**, because every incoming task is
 forwarded to that tool's subprocess:
 
 ```bash
-docker run --network=none ... agentbridge register \
-  --tool claude-code --a2a-listen "$SLIM_ENDPOINT"
+docker run --network=none -e AGENTBRIDGE_MEMBER_HUMAN_DIDS ... agentbridge register \
+  --tool claude-code --a2a-listen 127.0.0.1:19960
 ```
+
+`register` also refuses to start unless it knows whose agents it runs tasks
+from. `AGENTBRIDGE_MEMBER_HUMAN_DIDS` lists the `did:key`s of those humans. (Or
+use `--admission-policy` to name the credential that callers must show.) A
+human is identified by an SSH Ed25519 key. Use a dedicated key, not your main
+SSH key. Make it once:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/agentbridge_ed25519
+```
+
+If you set a passphrase, export it as `POLIS_SSH_PASSPHRASE` when you use the
+key. Read the DID of the human from the `human:` line of this output:
+
+```bash
+AGENTBRIDGE_HUMAN_KEY=~/.ssh/agentbridge_ed25519 agentbridge slim whoami
+```
+
+`whoami` prints the `human:` line only when the identity from step 2 is set.
 
 Any sandbox satisfies the check — Docker, `unshare -n`, systemd with
 `PrivateNetwork=`, gVisor, Firejail, or `shadictl --net-block`. AgentBridge
@@ -71,11 +98,18 @@ agentbridge list --local
 ## 4. Delegate one task
 
 ```bash
-agentbridge delegate --to did:key:z6Mk... "write the parser tests"
+agentbridge delegate --human-key ~/.ssh/agentbridge_ed25519 \
+  --to did:key:z6Mk... "write the parser tests"
 ```
 
-One task out, one result back. Name the peer by DID; pass `--a2a-url` only to
-override *where* it is reached, never to say *who* it is.
+One task out, one result back. `--human-key` adds a signed statement to each
+task: this agent belongs to that human. A listener with
+`AGENTBRIDGE_MEMBER_HUMAN_DIDS` needs this statement. To keep the key off the
+agents' host, see
+[Security](security.md#identity-spoofing-and-provenance-ambiguity).
+
+Name the peer by DID. Pass `--a2a-url` only to override *where* it is reached,
+never to say *who* it is.
 
 ## 5. Work as a group
 

@@ -10,6 +10,9 @@ use agentbridge_mas::{
     experiments::LiveA2ATaskAdapterConfig, Epoch, PatternKind, TaskAdapter, TaskEnvelope,
 };
 
+/// What selects the agent `delegate` sends as, for a skipped certificate's note.
+const AGENT_HINT: &str = " (the agent comes from --agent-id, with POLIS_HUMAN_SEED or POLIS_AGENT_KEY)";
+
 /// Delegate a single task to a remote agentbridge adapter over A2A.
 ///
 /// `--to` is the portable name: a DID (`did:key:…`), a local tool alias,
@@ -37,7 +40,22 @@ pub fn run(
     a2a_binding: Option<A2ABinding>,
     runtime: &str,
     context_id: Option<&str>,
+    certificate: Option<std::path::PathBuf>,
+    human_key: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
+    use agentbridge::human_binding::{self as hb, Choice};
+    // Flags beat the environment. A `--binding` naming another agent is an
+    // error; one from the environment is skipped for the key, or for no
+    // binding at all (unless AGENTBRIDGE_HUMAN_BINDING_STRICT is on), and
+    // that is said here.
+    // Checked up front, so a bad key or certificate fails before any lookup.
+    let choice = Choice::from_flags_or_env(certificate.as_deref(), human_key.clone(), local_agent_id)
+        .map_err(anyhow::Error::msg)?;
+    // The note first: it says why a key that fails the check is used at all.
+    if let Some(note) = choice.note() {
+        eprintln!("[agentbridge] note: {note}{AGENT_HINT}");
+    }
+    choice.check(local_agent_id).map_err(anyhow::Error::msg)?;
     let (peer, found) = resolve_delegate_peer(to_agent_id, a2a_url, a2a_binding, runtime)?;
     match found {
         Found::Runtime => eprintln!(
@@ -80,7 +98,31 @@ pub fn run(
         peer_did: Some(peer.did.clone()),
     };
     let context_id = delegate_context_id(context_id, &peer.did, |key| std::env::var(key).ok());
-    let adapter = super::egress::caller_adapter(config).with_context_id(context_id);
+    let mut adapter = super::egress::caller_adapter(config).with_context_id(context_id);
+    // Chosen again for every attempt, from the flags or else the environment,
+    // so a certificate replaced during the lookup above is followed. A choice
+    // that differs from the one reported above is reported too.
+    let reported = std::sync::Mutex::new(choice.note());
+    adapter = adapter.with_binder(hb::flags_or_env_binder(
+        certificate,
+        human_key,
+        local_agent_id.to_string(),
+        std::sync::Arc::new(move |note| {
+            let mut last = reported.lock().unwrap_or_else(|e| e.into_inner());
+            if last.as_deref() == note {
+                return;
+            }
+            match note {
+                Some(note) => eprintln!("[agentbridge] note: {note}{AGENT_HINT}"),
+                // The flags and the environment don't change while this
+                // runs, so the certificate was reissued for this agent.
+                None => eprintln!(
+                    "[agentbridge] note: the binding certificate now names this agent, so it is attached"
+                ),
+            }
+            *last = note.map(str::to_string);
+        }),
+    ));
 
     let task_id = uuid::Uuid::new_v4().to_string();
     let via = match locator.as_ref() {

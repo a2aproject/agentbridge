@@ -235,6 +235,13 @@ current lease (or DIR). `--a2a-url` overrides the locator only and must
 be paired with `--to did:key:…`. Locator URIs (`jsonrpc://host:port`)
 carry the binding; a bare `http://` still means gRPC unless
 `--a2a-binding` is set. `https://` gRPC client TLS is not wired yet.
+A listener with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` also needs a human binding:
+`--human-key` signs one from an OpenSSH Ed25519 key, and `--binding`
+attaches a certificate issued earlier, which wins when both are given and
+fails the send if it names another agent. Without either flag,
+`AGENTBRIDGE_HUMAN_BINDING`, else `AGENTBRIDGE_HUMAN_KEY`, is used. Whoever can
+read the human key can bind any agent to you, so on an agent host prefer a
+certificate and a dedicated key (see `docs/content/security.md`).
 
 ```bash
 agentbridge delegate "write unit tests for src/parser.rs" \
@@ -332,9 +339,17 @@ belong to polis and keep their names for now.
 | `POLIS_HUMAN_SEED` | — | Human root secret DID keys are derived from |
 | `POLIS_AGENT_KEY` | — | One agent's Ed25519 signing key (base64, 32 bytes), used instead of deriving it from `POLIS_HUMAN_SEED`. Set only one of the two. Usually injected from the secret store: `shadictl --inject-keychain agent_keys/<name>/private=POLIS_AGENT_KEY` |
 | `SLIM_MEMBER_DIDS` | — | Comma-separated `did:key` allow-list; the agent's own DID is added to it. In a group every participant must list every other member, the moderator included |
+| `AGENTBRIDGE_MEMBER_HUMAN_DIDS` | — | Comma-separated human `did:key` allow-list: a listener runs a task only from an agent one of them has bound. A listener needs it or `--admission-policy` to start |
+| `AGENTBRIDGE_HUMAN_KEY` | — | The human's OpenSSH Ed25519 private key; every send signs a short-lived binding with it. Withheld from harnesses |
+| `AGENTBRIDGE_HUMAN_BINDING` | — | A binding certificate issued for one agent (agntcy/shadi#354), attached as it is; wins over `AGENTBRIDGE_HUMAN_KEY` for that agent |
+| `AGENTBRIDGE_HUMAN_BINDING_STRICT` | off | `1` or `true`: a `AGENTBRIDGE_HUMAN_BINDING` certificate for another agent than the sender is an error instead of being skipped with a warning |
+| `POLIS_SSH_PASSPHRASE` | — | Passphrase of an encrypted `AGENTBRIDGE_HUMAN_KEY` |
 | `AGENTBRIDGE_AUTH_REQUIRED_POLICY` | `reprove` | `reprove` / `ask` / `deny` when a remote task parks |
-| `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | — | SLIM mTLS client certificate paths (not used for gRPC) |
-| `SLIM_TLS_CA` | — | CA certificate for SLIM server verification |
+| `AGENTBRIDGE_TMP_DIR` | system temp dir; for the SLIM mTLS material see [`slim start-node`](../../docs/content/cli.md#slim-start-node) | Root for listener leases (`agentbridge-local`), `record` config roots (`agentbridge-record`), A2A TLS (`agentbridge-a2a-tls`) and SLIM mTLS (`agentbridge-slim-mtls`) material |
+| `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/client[-<agent>].{crt,key}`, only without `SLIM_AUTH_TOKEN_FILE` | SLIM mTLS client certificate paths (not used for gRPC). Set them together |
+| `SLIM_TLS_CA` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt`, only without `SLIM_AUTH_TOKEN_FILE` | CA certificate for SLIM server verification |
+| `SLIM_SERVER_TLS_CERT` / `SLIM_SERVER_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/server.{crt,key}` when both are unset | Server certificate paths for `slim start-node` and `slim a2a-echo-peer --start-local-node`. Set them together; when they are set, `SLIM_SERVER_TLS_CA` is required too |
+| `SLIM_SERVER_TLS_CA` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt`; required when `SLIM_SERVER_TLS_CERT` / `SLIM_SERVER_TLS_KEY` are set | Client CA used by `slim start-node` and `slim a2a-echo-peer --start-local-node`. Set on its own, it overrides only the client CA |
 | `SLIM_AUTH_TOKEN_FILE` | — | Bearer token file sent on the SLIM connection (e.g. from `slimctl login`). Without `SLIM_TLS_CA`, the node is checked against the system roots |
 | `A2A_TLS_CERT` / `A2A_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-a2a-tls/server.{crt,key}` | TLS 1.3 for non-loopback `--a2a-listen`. Do not reuse `SLIM_TLS_*`. Verify with `openssl x509 -text -noout`. |
 

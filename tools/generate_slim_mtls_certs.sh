@@ -2,8 +2,10 @@
 # Copyright AGNTCY Contributors (https://github.com/agntcy)
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
+# The directory holds the CA key; keep everything private to this user.
+umask 077
 
-CERT_DIR="${1:-./tmp/agentbridge-slim-mtls}"
+CERT_DIR="${1:-${AGENTBRIDGE_TMP_DIR:-${SHADI_TMP_DIR:-$HOME/.agntcy/agentbridge}}/agentbridge-slim-mtls}"
 DAYS="${DAYS:-365}"
 
 mkdir -p "$CERT_DIR"
@@ -57,4 +59,4 @@ MSYS_NO_PATHCONV=1 openssl req -newkey rsa:2048 -nodes \
 openssl x509 -req -in client-avatar.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
   -out client-avatar.crt -days "$DAYS" -extfile client.ext
 
-echo "Generated mTLS certs in $CERT_DIR"
+echo "Generated mTLS certs in $(pwd)"

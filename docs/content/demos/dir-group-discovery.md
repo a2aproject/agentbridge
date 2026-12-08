@@ -128,8 +128,8 @@ refuses to start unless it is already running under a sandbox that blocks
 network by default. agentbridge implements none of its own — it probes for
 one, so any confinement satisfies it, `docker run --network=none` included.
 These blocks use [shadi](https://github.com/agntcy/shadi)'s `shadictl`, whose
-policies are inherited by whatever CLI the adapter spawns; build it from that
-repository, it is not part of agentbridge.
+policies are inherited by whatever CLI the adapter spawns; install it from that
+repository's releases, it is not part of agentbridge.
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
@@ -230,7 +230,7 @@ agent agntcy/agentbridge/avatar
   auth:  did
   role:  moderator
   did:   did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb
-  human: <unset SLIM_HUMAN_DID>
+  human: <unset AGENTBRIDGE_HUMAN_BINDING, AGENTBRIDGE_HUMAN_KEY and SLIM_HUMAN_DID>
 invited agntcy/agentbridge/z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb)
 invited agntcy/agentbridge/z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb)
 channel agntcy/agentbridge/dir-room is open with 2 invited member(s); interrupt to close it

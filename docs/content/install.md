@@ -10,6 +10,21 @@ brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
 brew install agntcy/agentbridge/agentbridge
 ```
 
+!!! note "Homebrew tap trust"
+
+    Homebrew 7 does not load formulae from third-party taps until you trust
+    them. Use the full `agntcy/agentbridge/agentbridge` name: `brew install`
+    then trusts that one formula for you. If you see an untrusted-tap error
+    (for example after `brew install agentbridge` with the short name), trust
+    the formula yourself:
+
+    ```bash
+    brew trust --formula agntcy/agentbridge/agentbridge
+    ```
+
+    To trust the whole tap, run `brew trust --tap agntcy/agentbridge`. To undo
+    it, run `brew untrust` with the same arguments.
+
 ## Windows
 
 Once the matching WinGet manifest has landed in the default source:
@@ -29,6 +44,25 @@ There is no install script: on Linux take the archive from the release or
 build from source.
 
 ## From source
+
+You need:
+
+- Rust, through [rustup](https://rustup.rs). `rust-toolchain.toml` pins the
+  version, and rustup installs it on the first build.
+- A C compiler (`clang` or `gcc`) and `cmake`. The `aws-lc-sys` crate needs
+  both. Without `cmake`, the build stops with `Missing dependency: cmake`.
+- `protobuf-compiler` (`protoc`).
+- On Linux, `pkg-config` and `libssl-dev`. On macOS, `pkg-config`.
+
+```bash
+# macOS
+brew install cmake protobuf pkg-config
+
+# Debian and Ubuntu
+sudo apt-get install -y build-essential clang cmake protobuf-compiler pkg-config libssl-dev
+```
+
+Then build:
 
 ```bash
 git clone https://github.com/agntcy/agentbridge
