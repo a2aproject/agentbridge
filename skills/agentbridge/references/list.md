@@ -20,5 +20,6 @@ if the agent moves. The tool name (`copilot`) is a local alias for whoever
 currently holds that lease. If the list is empty, a listener is not up —
 do not guess a peer.
 
-`agentbridge list` without `--local` queries the Agent Directory (needs
-network and DIR credentials). Prefer `--local` on a demo node.
+`agentbridge list` without `--local` merges this host's listeners with
+running agents from `--runtime` (default `localhost:8888`, such as a local
+`dirctl daemon`). Prefer `--local` on a demo node without `dir-runtime`.
