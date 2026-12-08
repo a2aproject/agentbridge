@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod channel;
+mod collaborate;
 mod locator;
 pub mod message_content;
 mod trace_context;
@@ -12,6 +13,7 @@ pub use channel::{
     A2AGroupChannel, A2AGroupChannelBuilder, GroupMember, A2A_CHALLENGE_METADATA_KEY,
     A2A_DST_DID_METADATA_KEY, A2A_RETRY_AFTER_METADATA_KEY, A2A_SRC_DID_METADATA_KEY,
 };
+pub use collaborate::{CollaborateGroup, CollaborateGroupConfig};
 pub use locator::{A2ABinding, A2ALocator};
 pub use trace_context::{
     set_fallback_parent, set_remote_parent, trace_context_env, trace_parent_from_env, TRACE_ENV_VARS,

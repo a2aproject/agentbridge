@@ -1471,7 +1471,7 @@ pub fn preflight(
 /// whatever CLI tool an adapter spawns to run a task — no sandboxing code is
 /// needed in agentbridge itself. Any sandbox that achieves it will do; see
 /// [`agentbridge::confinement::network_confined`].
-fn require_sandbox_enforced(agent_id: &str, endpoint: &str) -> Result<(), String> {
+pub(super) fn require_sandbox_enforced(agent_id: &str, endpoint: &str) -> Result<(), String> {
     if agentbridge::confinement::network_confined() {
         return Ok(());
     }

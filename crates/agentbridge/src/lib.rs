@@ -4,6 +4,7 @@
 pub mod adapter;
 pub mod adapters;
 pub mod bounded_task_store;
+pub mod concord;
 pub mod confinement;
 pub mod context;
 pub mod dir_registry;
