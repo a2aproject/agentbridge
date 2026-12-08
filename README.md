@@ -73,6 +73,13 @@ brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
 brew install agntcy/agentbridge/agentbridge
 ```
 
+Homebrew 7 does not load formulae from third-party taps until you trust them.
+Use the full `agntcy/agentbridge/agentbridge` name: `brew install` then trusts
+that one formula for you. If you see an untrusted-tap error (for example after
+`brew install agentbridge` with the short name), run
+`brew trust --formula agntcy/agentbridge/agentbridge`. To trust the whole tap,
+run `brew trust --tap agntcy/agentbridge`.
+
 On Windows, once the matching WinGet manifest has landed in the default source:
 
 ```powershell
