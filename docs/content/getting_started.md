@@ -40,9 +40,9 @@ skipped.
 
 ## 2. Find out who you are
 
-An agent's DID comes from a key: `POLIS_HUMAN_SEED`, from which every agent's
-DID is derived, or one agent's own `POLIS_AGENT_KEY`. Set one, with
-`POLIS_AUTH=did`, in every shell you run the steps below from:
+An agent gets its DID from a key. Use `POLIS_HUMAN_SEED` (one seed gives a DID
+to every agent) or `POLIS_AGENT_KEY` (one key for one agent). Set one of them,
+and `POLIS_AUTH=did`, in every shell you use for the steps below:
 
 ```bash
 export POLIS_AUTH=did POLIS_HUMAN_SEED=my-local-seed
@@ -66,17 +66,24 @@ docker run --network=none -e AGENTBRIDGE_MEMBER_HUMAN_DIDS ... agentbridge regis
   --tool claude-code --a2a-listen 127.0.0.1:19960
 ```
 
-It also refuses to start unless it knows whose agents it runs tasks from:
-`AGENTBRIDGE_MEMBER_HUMAN_DIDS` lists those humans' `did:key`s (or
-`--admission-policy` names the credential callers must present). A human is an
-SSH Ed25519 key; use a dedicated one, not your main SSH key. Its DID is the
-`human:` line of:
+`register` also refuses to start unless it knows whose agents it runs tasks
+from. `AGENTBRIDGE_MEMBER_HUMAN_DIDS` lists the `did:key`s of those humans. (Or
+use `--admission-policy` to name the credential that callers must show.) A
+human is identified by an SSH Ed25519 key. Use a dedicated key, not your main
+SSH key. Make it once:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/agentbridge_ed25519
+```
+
+If you set a passphrase, export it as `POLIS_SSH_PASSPHRASE` when you use the
+key. Read the DID of the human from the `human:` line of this output:
 
 ```bash
 AGENTBRIDGE_HUMAN_KEY=~/.ssh/agentbridge_ed25519 agentbridge slim whoami
 ```
 
-`whoami` prints the `human:` line only with the step 2 identity set.
+`whoami` prints the `human:` line only when the identity from step 2 is set.
 
 Any sandbox satisfies the check — Docker, `unshare -n`, systemd with
 `PrivateNetwork=`, gVisor, Firejail, or `shadictl --net-block`. AgentBridge
@@ -95,11 +102,14 @@ agentbridge delegate --human-key ~/.ssh/agentbridge_ed25519 \
   --to did:key:z6Mk... "write the parser tests"
 ```
 
-One task out, one result back. `--human-key` signs, for each task, that your
-agent is that human's, which a listener with `AGENTBRIDGE_MEMBER_HUMAN_DIDS`
-requires; see [Security](security.md#identity-spoofing-and-provenance-ambiguity)
-for keeping the key off the agents' host. Name the peer by DID; pass `--a2a-url` only to
-override *where* it is reached, never to say *who* it is.
+One task out, one result back. `--human-key` adds a signed statement to each
+task: this agent belongs to that human. A listener with
+`AGENTBRIDGE_MEMBER_HUMAN_DIDS` needs this statement. To keep the key off the
+agents' host, see
+[Security](security.md#identity-spoofing-and-provenance-ambiguity).
+
+Name the peer by DID. Pass `--a2a-url` only to override *where* it is reached,
+never to say *who* it is.
 
 ## 5. Work as a group
 
