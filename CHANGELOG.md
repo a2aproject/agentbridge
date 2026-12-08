@@ -7,6 +7,13 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.8.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.8.0...agntcy-agentbridge-cli-v0.8.1) - 2026-12-08
+
+### Fixed
+
+- *(agentbridge)* sign the human binding delegate sends to a closed listener ([#154](https://github.com/agntcy/agentbridge/pull/154))
+- *(slim)* resolve node TLS paths at runtime ([#152](https://github.com/agntcy/agentbridge/pull/152))
+
 ## [0.8.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.7.0...agntcy-agentbridge-cli-v0.8.0) - 2026-12-07
 
 ### Added
