@@ -189,11 +189,13 @@ dependencies = [
  "agntcy-polis-identity",
  "async-trait",
  "futures",
+ "ioc-concord",
  "libc",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "url",
@@ -211,9 +213,11 @@ dependencies = [
  "a2a-pb",
  "a2a-server-lf",
  "a2a-slimrpc",
+ "agntcy-agentbridge-transport-slim",
  "agntcy-polis-secrets",
  "agntcy-slim-bindings",
  "agntcy-slim-persistence",
+ "agntcy-slim-rpc",
  "async-stream",
  "async-trait",
  "axum",
@@ -3271,6 +3275,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "ioc-concord"
+version = "0.3.0"
+source = "git+https://github.com/ioc-project/cognition-protocols?rev=8310d833db0e096e9f04b6648c8f0c1c3a58eff4#8310d833db0e096e9f04b6648c8f0c1c3a58eff4"
+dependencies = [
+ "indexmap",
+ "ioc-protocol",
+ "regex",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "ioc-protocol"
+version = "0.1.0"
+source = "git+https://github.com/ioc-project/cognition-protocols?rev=8310d833db0e096e9f04b6648c8f0c1c3a58eff4#8310d833db0e096e9f04b6648c8f0c1c3a58eff4"
+dependencies = [
+ "regex",
+ "roxmltree",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5433,6 +5463,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "roxmltree"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
+
+[[package]]
 name = "rusqlite"
 version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5794,6 +5830,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash 0.2.0",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -5864,6 +5902,12 @@ dependencies = [
  "cpufeatures 0.3.1",
  "digest 0.11.3",
 ]
+
+[[package]]
+name = "sha1_smol"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
 
 [[package]]
 name = "sha2"
@@ -7155,6 +7199,7 @@ dependencies = [
  "js-sys",
  "rand 0.10.4",
  "serde_core",
+ "sha1_smol",
  "wasm-bindgen",
 ]
 
