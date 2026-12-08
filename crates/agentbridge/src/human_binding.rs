@@ -153,7 +153,7 @@ impl Choice {
     ) -> Result<Self, String> {
         let skipped = match certificate {
             None => None,
-            Some(path) => match load_certificate(path, agent_id, clock)? {
+            Some(path) => match load_binding(path, agent_id, clock)? {
                 Loaded::ForThisAgent { bytes, human_did } => {
                     let chosen = Chosen::Certificate { path: path.to_path_buf(), bytes, human_did };
                     return Ok(Self { chosen: Some(chosen), skipped: None });
@@ -298,8 +298,8 @@ enum Loaded {
 /// match, the DIDs differ by `POLIS_HUMAN_SEED` or `POLIS_AGENT_KEY`). Expiry is
 /// checked only for this agent's: an expired one must fail its send, not be
 /// skipped.
-fn load_certificate(path: &Path, agent_id: &str, clock: &dyn Fn() -> u64) -> Result<Loaded, String> {
-    let cert = read_certificate(path)?;
+fn load_binding(path: &Path, agent_id: &str, clock: &dyn Fn() -> u64) -> Result<Loaded, String> {
+    let cert = read_binding(path)?;
     let label = |e: polis_identity::IdentityError| format!("binding certificate {}: {e}", path.display());
     // At time 0 nothing has expired, so this checks only the signature.
     let named = polis_identity::verify_binding(&cert, 0).map_err(label)?;
@@ -359,7 +359,7 @@ fn issue(path: &Path, agent_id: &str, now: u64) -> Result<Vec<u8>, String> {
 /// The certificate file at `path`, without the trailing newline an editor or
 /// `echo` leaves. Anything after the certificate's own lines is refused: the
 /// signature doesn't cover it, and the listener would read it as the task.
-fn read_certificate(path: &Path) -> Result<Vec<u8>, String> {
+fn read_binding(path: &Path) -> Result<Vec<u8>, String> {
     let mut cert = std::fs::read(path)
         .map_err(|e| format!("could not read the binding certificate {}: {e}", path.display()))?;
     while cert.last().is_some_and(|b| *b == b'\n' || *b == b'\r') {
