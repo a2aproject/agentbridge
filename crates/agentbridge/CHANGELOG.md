@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.9.0...agntcy-agentbridge-v0.9.1) - 2026-12-08
+
+### Fixed
+
+- *(agentbridge)* sign the human binding delegate sends to a closed listener ([#154](https://github.com/agntcy/agentbridge/pull/154))
+
 ## [0.9.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.8.0...agntcy-agentbridge-v0.9.0) - 2026-12-07
 
 ### Added
