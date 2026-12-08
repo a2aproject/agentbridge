@@ -57,7 +57,7 @@ pub(crate) struct SlimStatus {
     pub(crate) active_session_id: Option<u32>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TlsMaterial {
     pub(crate) crt: PathBuf,
     pub(crate) key: PathBuf,
@@ -598,16 +598,39 @@ pub(crate) fn build_server_config_for_endpoint(endpoint: &str, tls: &TlsMaterial
 }
 
 pub(crate) fn resolve_server_tls_material() -> Result<TlsMaterial, String> {
-    let tls_dir = slim_tls_dir();
-    let tls = TlsMaterial {
-        crt: tls_dir.join("server.crt"),
-        key: tls_dir.join("server.key"),
-        ca: tls_dir.join("ca.crt"),
+    let path = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    let tls = match (path("SLIM_SERVER_TLS_CERT"), path("SLIM_SERVER_TLS_KEY")) {
+        // The CA decides which client certificates are admitted: a custom
+        // server identity must not silently trust the generated dev CA.
+        (Some(crt), Some(key)) => TlsMaterial {
+            crt,
+            key,
+            ca: path("SLIM_SERVER_TLS_CA").ok_or(
+                "SLIM_SERVER_TLS_CA must be set with SLIM_SERVER_TLS_CERT and SLIM_SERVER_TLS_KEY",
+            )?,
+        },
+        (None, None) => {
+            let dir = slim_tls_dir()?;
+            TlsMaterial {
+                crt: dir.join("server.crt"),
+                key: dir.join("server.key"),
+                ca: path("SLIM_SERVER_TLS_CA").unwrap_or_else(|| dir.join("ca.crt")),
+            }
+        }
+        _ => {
+            return Err(
+                "SLIM_SERVER_TLS_CERT and SLIM_SERVER_TLS_KEY must be set together".to_string(),
+            )
+        }
     };
 
-    ensure_file_exists(&tls.crt, "SLIM server certificate")?;
-    ensure_file_exists(&tls.key, "SLIM server key")?;
-    ensure_file_exists(&tls.ca, "SLIM client CA")?;
+    ensure_file_exists(&tls.crt, "SLIM server certificate (SLIM_SERVER_TLS_CERT)")?;
+    ensure_file_exists(&tls.key, "SLIM server key (SLIM_SERVER_TLS_KEY)")?;
+    ensure_file_exists(&tls.ca, "SLIM client CA (SLIM_SERVER_TLS_CA)")?;
 
     Ok(tls)
 }
@@ -782,6 +805,14 @@ mod tests {
 
     fn lock_env() -> MutexGuard<'static, ()> {
         crate::commands::slim::lock_test_env()
+    }
+
+    fn unset_server_tls() -> [ScopedEnvVar; 3] {
+        [
+            ScopedEnvVar::unset("SLIM_SERVER_TLS_CERT"),
+            ScopedEnvVar::unset("SLIM_SERVER_TLS_KEY"),
+            ScopedEnvVar::unset("SLIM_SERVER_TLS_CA"),
+        ]
     }
 
     fn candidate(name: &str, slim_name: Option<&str>) -> agentbridge::member_source::CandidateMember {
@@ -1163,6 +1194,143 @@ mod tests {
         }
     }
 
+    /// Writes the generated-bundle files under `base` and returns what the
+    /// node resolves when no server TLS variable is set.
+    fn server_tls_bundle(base: &TestDir) -> TlsMaterial {
+        let dir = base.path().join("agentbridge-slim-mtls");
+        fs::create_dir_all(&dir).expect("create bundle TLS dir");
+        for name in ["server.crt", "server.key", "ca.crt"] {
+            fs::write(dir.join(name), "pem").expect("write bundle TLS file");
+        }
+        TlsMaterial {
+            crt: dir.join("server.crt"),
+            key: dir.join("server.key"),
+            ca: dir.join("ca.crt"),
+        }
+    }
+
+    #[test]
+    fn server_tls_material_prefers_explicit_server_paths() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let fallback = TestDir::new("server-tls-fallback");
+        server_tls_bundle(&fallback);
+
+        let explicit = TestDir::new("server-tls-explicit");
+        let cert = explicit.path().join("node.crt");
+        let key = explicit.path().join("node.key");
+        let ca = explicit.path().join("clients.crt");
+        for path in [&cert, &key, &ca] {
+            fs::write(path, "explicit").expect("write explicit TLS file");
+        }
+
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", fallback.path());
+        let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &cert);
+        let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", &key);
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &ca);
+
+        let tls = resolve_server_tls_material().expect("resolve server TLS");
+        assert_eq!(tls, TlsMaterial { crt: cert, key, ca });
+    }
+
+    #[test]
+    fn server_tls_material_defaults_to_the_bundle() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-bundle");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+
+        assert_eq!(resolve_server_tls_material(), Ok(bundle));
+    }
+
+    #[test]
+    fn server_tls_material_treats_empty_variables_as_unset() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-empty");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", "");
+        let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", "");
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", "");
+
+        assert_eq!(resolve_server_tls_material(), Ok(bundle));
+    }
+
+    #[test]
+    fn server_tls_material_requires_cert_and_key_together() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-pair");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+
+        {
+            let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &bundle.crt);
+            let err = resolve_server_tls_material().expect_err("cert without key");
+            assert!(err.contains("must be set together"), "{err}");
+        }
+        {
+            let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", &bundle.key);
+            let err = resolve_server_tls_material().expect_err("key without cert");
+            assert!(err.contains("must be set together"), "{err}");
+        }
+        {
+            let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &bundle.crt);
+            let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", "");
+            let err = resolve_server_tls_material().expect_err("cert with empty key");
+            assert!(err.contains("must be set together"), "{err}");
+        }
+    }
+
+    #[test]
+    fn server_tls_material_requires_ca_with_explicit_identity() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-no-ca");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &bundle.crt);
+        let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", &bundle.key);
+
+        let err = resolve_server_tls_material().expect_err("CA unset");
+        assert!(err.contains("SLIM_SERVER_TLS_CA must be set"), "{err}");
+
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", "");
+        let err = resolve_server_tls_material().expect_err("CA empty");
+        assert!(err.contains("SLIM_SERVER_TLS_CA must be set"), "{err}");
+    }
+
+    #[test]
+    fn server_tls_material_accepts_an_explicit_ca_alone() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-ca-only");
+        let bundle = server_tls_bundle(&base);
+        let ca = base.path().join("clients.crt");
+        fs::write(&ca, "pem").expect("write explicit CA");
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &ca);
+
+        assert_eq!(resolve_server_tls_material(), Ok(TlsMaterial { ca, ..bundle }));
+    }
+
+    #[test]
+    fn server_tls_material_names_the_variable_of_a_missing_file() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-missing-ca");
+        server_tls_bundle(&base);
+        let missing = base.path().join("missing-ca.crt");
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &missing);
+
+        let err = resolve_server_tls_material().expect_err("missing CA file");
+        assert!(err.contains("SLIM_SERVER_TLS_CA"), "{err}");
+        assert!(err.contains(&missing.display().to_string()), "{err}");
+    }
+
     #[cfg(not(windows))]
     fn generate_test_tls_dir(base_dir: &Path) -> PathBuf {
         let tls_dir = base_dir.join("agentbridge-slim-mtls");
@@ -1442,6 +1610,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let mut state = SlimShellState::new();
         let start_message = state.start_node().expect("start node");
@@ -1475,6 +1644,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let peer_args = SlimA2AEchoPeerArgs {
             endpoint: Some(endpoint.clone()),
@@ -1518,6 +1688,65 @@ mod tests {
 
     #[test]
     #[cfg(not(windows))]
+    fn the_echo_peer_ignores_server_tls_when_it_starts_no_node() {
+        use crate::commands::slim::{a2a, SlimA2AEchoPeerArgs, SlimA2ASendArgs};
+
+        let _guard = lock_env();
+        let dir = TestDir::new("a2a-peer-no-node");
+        let tls_dir = generate_test_tls_dir(dir.path());
+        let endpoint = reserve_test_endpoint();
+        let ready = dir.path().join("peer-ready");
+
+        let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
+        let _endpoint_env = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
+        let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
+        let _auth = ScopedEnvVar::unset("POLIS_AUTH");
+        let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
+        let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
+        let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
+        let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
+
+        let mut state = SlimShellState::new();
+        state.start_node().expect("start node");
+
+        // The node is up; from here on the server TLS settings are unusable.
+        let _half_pair = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", tls_dir.join("server.crt"));
+        assert!(resolve_server_tls_material().is_err());
+
+        let peer_args = SlimA2AEchoPeerArgs {
+            endpoint: Some(endpoint.clone()),
+            agent_id: "secops-a".to_string(),
+            listen_timeout_seconds: 30,
+            ready_file: Some(ready.clone()),
+            start_local_node: false,
+        };
+        let peer = thread::spawn(move || a2a::run_a2a_echo_peer(peer_args));
+        for _ in 0..200 {
+            if ready.exists() || peer.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert!(ready.exists(), "the echo peer never became ready");
+
+        a2a::run_a2a_send(SlimA2ASendArgs {
+            endpoint: Some(endpoint),
+            agent_id: "avatar".to_string(),
+            peer_agent_id: "secops-a".to_string(),
+            destination: None,
+            message: "ping".to_string(),
+            stream: false,
+            timeout_seconds: 10,
+            session_id: "agentbridge-a2a-session".to_string(),
+        })
+        .expect("send reaches the echo peer");
+        peer.join().expect("peer thread").expect("the peer served the request");
+        state.shutdown();
+    }
+
+    #[test]
+    #[cfg(not(windows))]
     fn given_generated_assets_when_joining_group_session_then_state_is_updated() {
         let _guard = lock_env();
         let dir = TestDir::new("shell-join-group-flow");
@@ -1537,6 +1766,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let mut state = SlimShellState::new();
         let start_message = state.start_node().expect("start node");
@@ -1647,6 +1877,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let (ready_tx, ready_rx) = mpsc::channel();
         let endpoint_for_participant = endpoint.clone();

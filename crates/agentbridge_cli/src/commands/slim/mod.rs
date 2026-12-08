@@ -247,8 +247,7 @@ fn lookup_failure(message: String, err: &polis_secrets::SecretError) -> String {
 }
 
 /// These commands read process-wide environment variables, so their tests
-/// serialise on the crate's one lock rather than racing each other, or the
-/// tests of other modules that set the same variables.
+/// serialise on the CLI-wide lock the other command tests hold too.
 #[cfg(test)]
 pub(crate) fn lock_test_env() -> std::sync::MutexGuard<'static, ()> {
     crate::commands::test_env_lock()

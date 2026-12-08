@@ -345,8 +345,11 @@ belong to polis and keep their names for now.
 | `AGENTBRIDGE_HUMAN_BINDING_STRICT` | off | `1` or `true`: a `AGENTBRIDGE_HUMAN_BINDING` certificate for another agent than the sender is an error instead of being skipped with a warning |
 | `POLIS_SSH_PASSPHRASE` | — | Passphrase of an encrypted `AGENTBRIDGE_HUMAN_KEY` |
 | `AGENTBRIDGE_AUTH_REQUIRED_POLICY` | `reprove` | `reprove` / `ask` / `deny` when a remote task parks |
-| `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | — | SLIM mTLS client certificate paths (not used for gRPC) |
-| `SLIM_TLS_CA` | — | CA certificate for SLIM server verification |
+| `AGENTBRIDGE_TMP_DIR` | system temp dir; for the SLIM mTLS material see [`slim start-node`](../../docs/content/cli.md#slim-start-node) | Root for listener leases (`agentbridge-local`), `record` config roots (`agentbridge-record`), A2A TLS (`agentbridge-a2a-tls`) and SLIM mTLS (`agentbridge-slim-mtls`) material |
+| `SLIM_TLS_CERT` / `SLIM_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/client[-<agent>].{crt,key}`, only without `SLIM_AUTH_TOKEN_FILE` | SLIM mTLS client certificate paths (not used for gRPC). Set them together |
+| `SLIM_TLS_CA` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt`, only without `SLIM_AUTH_TOKEN_FILE` | CA certificate for SLIM server verification |
+| `SLIM_SERVER_TLS_CERT` / `SLIM_SERVER_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/server.{crt,key}` when both are unset | Server certificate paths for `slim start-node` and `slim a2a-echo-peer --start-local-node`. Set them together; when they are set, `SLIM_SERVER_TLS_CA` is required too |
+| `SLIM_SERVER_TLS_CA` | `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt`; required when `SLIM_SERVER_TLS_CERT` / `SLIM_SERVER_TLS_KEY` are set | Client CA used by `slim start-node` and `slim a2a-echo-peer --start-local-node`. Set on its own, it overrides only the client CA |
 | `SLIM_AUTH_TOKEN_FILE` | — | Bearer token file sent on the SLIM connection (e.g. from `slimctl login`). Without `SLIM_TLS_CA`, the node is checked against the system roots |
 | `A2A_TLS_CERT` / `A2A_TLS_KEY` | `$AGENTBRIDGE_TMP_DIR/agentbridge-a2a-tls/server.{crt,key}` | TLS 1.3 for non-loopback `--a2a-listen`. Do not reuse `SLIM_TLS_*`. Verify with `openssl x509 -text -noout`. |
 
