@@ -181,6 +181,8 @@ An unset or empty `AGENTBRIDGE_TMP_DIR` defaults to `~/.agntcy/agentbridge`,
 so the bundle is `~/.agntcy/agentbridge/agentbridge-slim-mtls/`: the same directory
 clients use, and where `tools/generate_slim_mtls_certs.sh` writes by default.
 A missing-file error includes the resolved path.
+`slim a2a-echo-peer --start-local-node` starts its node the same way;
+without `--start-local-node` the echo peer reads none of these variables.
 
 ### `slim group`
 

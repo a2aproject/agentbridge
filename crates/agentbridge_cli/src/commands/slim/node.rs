@@ -1507,6 +1507,65 @@ mod tests {
 
     #[test]
     #[cfg(not(windows))]
+    fn the_echo_peer_ignores_server_tls_when_it_starts_no_node() {
+        use crate::commands::slim::{a2a, SlimA2AEchoPeerArgs, SlimA2ASendArgs};
+
+        let _guard = lock_env();
+        let dir = TestDir::new("a2a-peer-no-node");
+        let tls_dir = generate_test_tls_dir(dir.path());
+        let endpoint = reserve_test_endpoint();
+        let ready = dir.path().join("peer-ready");
+
+        let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
+        let _endpoint_env = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
+        let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
+        let _auth = ScopedEnvVar::unset("POLIS_AUTH");
+        let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
+        let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
+        let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
+        let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
+
+        let mut state = SlimShellState::new();
+        state.start_node().expect("start node");
+
+        // The node is up; from here on the server TLS settings are unusable.
+        let _half_pair = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", tls_dir.join("server.crt"));
+        assert!(resolve_server_tls_material().is_err());
+
+        let peer_args = SlimA2AEchoPeerArgs {
+            endpoint: Some(endpoint.clone()),
+            agent_id: "secops-a".to_string(),
+            listen_timeout_seconds: 30,
+            ready_file: Some(ready.clone()),
+            start_local_node: false,
+        };
+        let peer = thread::spawn(move || a2a::run_a2a_echo_peer(peer_args));
+        for _ in 0..200 {
+            if ready.exists() || peer.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert!(ready.exists(), "the echo peer never became ready");
+
+        a2a::run_a2a_send(SlimA2ASendArgs {
+            endpoint: Some(endpoint),
+            agent_id: "avatar".to_string(),
+            peer_agent_id: "secops-a".to_string(),
+            destination: None,
+            message: "ping".to_string(),
+            stream: false,
+            timeout_seconds: 10,
+            session_id: "agentbridge-a2a-session".to_string(),
+        })
+        .expect("send reaches the echo peer");
+        peer.join().expect("peer thread").expect("the peer served the request");
+        state.shutdown();
+    }
+
+    #[test]
+    #[cfg(not(windows))]
     fn given_generated_assets_when_joining_group_session_then_state_is_updated() {
         let _guard = lock_env();
         let dir = TestDir::new("shell-join-group-flow");
