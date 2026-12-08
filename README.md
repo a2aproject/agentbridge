@@ -95,7 +95,10 @@ on Linux take the archive from the release or build from source.
 
 For unreleased changes or any other host, build from source with
 `cargo build --release -p agntcy-agentbridge-cli`; the binary lands at
-`target/release/agentbridge`.
+`target/release/agentbridge`. The build needs `cmake`, a C compiler and
+`protobuf-compiler`, plus `pkg-config` (and `libssl-dev` on Linux). See
+[Install the CLI](https://github.com/agntcy/agentbridge/blob/main/docs/content/install.md#from-source)
+for the commands.
 
 ## Quick start
 

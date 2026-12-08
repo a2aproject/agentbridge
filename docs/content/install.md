@@ -45,6 +45,25 @@ build from source.
 
 ## From source
 
+You need:
+
+- Rust, through [rustup](https://rustup.rs). `rust-toolchain.toml` pins the
+  version, and rustup installs it on the first build.
+- A C compiler (`clang` or `gcc`) and `cmake`. The `aws-lc-sys` crate needs
+  both. Without `cmake`, the build stops with `Missing dependency: cmake`.
+- `protobuf-compiler` (`protoc`).
+- On Linux, `pkg-config` and `libssl-dev`. On macOS, `pkg-config`.
+
+```bash
+# macOS
+brew install cmake protobuf pkg-config
+
+# Debian and Ubuntu
+sudo apt-get install -y build-essential clang cmake protobuf-compiler pkg-config libssl-dev
+```
+
+Then build:
+
 ```bash
 git clone https://github.com/agntcy/agentbridge
 cd agentbridge
