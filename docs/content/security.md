@@ -9,8 +9,8 @@ this repository.
 
     Report security issues privately to [security@agntcy.org](mailto:security@agntcy.org),
     not via the public issue tracker. The project tracks and publishes
-    advisories in the [GitHub Security Advisories space](https://github.com/agntcy/agentbridge/security/advisories) —
-    see [SECURITY.md](https://github.com/agntcy/agentbridge/blob/main/SECURITY.md)
+    advisories in the [GitHub Security Advisories space](https://github.com/a2aproject/agentbridge/security/advisories) —
+    see [SECURITY.md](https://github.com/a2aproject/agentbridge/blob/main/SECURITY.md)
     for the full disclosure and coordination process.
 
 ## Node auth versus application auth
@@ -25,7 +25,7 @@ legacy shared secret. A node credential says the process is allowed on the
 wire. It does not say which agent sent a message.
 
 **Application auth** answers: which agent is speaking, and whose is it?
-SLIM does not provide this. [polis](https://github.com/agntcy/polis) does,
+SLIM does not provide this. [polis](https://github.com/a2aproject/polis) does,
 with `did:key` agent DIDs derived from the human's key. Agentbridge must verify that DID on a handoff,
 delegate, or coordinate task — not the node credential.
 
@@ -133,14 +133,14 @@ own** and links none in.
   layer: a harness running as the same OS user can read the key file itself.
   On a host where agents run, give them a certificate issued for each agent
   (`AGENTBRIDGE_HUMAN_BINDING`, issued with the key elsewhere;
-  [agentbridge#102](https://github.com/agntcy/agentbridge/issues/102) adds a
+  [agentbridge#102](https://github.com/a2aproject/agentbridge/issues/102) adds a
   command for it) and keep the key off the host, or signing in
   another OS user, container or process the agents can't reach. Use a
   dedicated key for this, never your main SSH key, and treat it as one that
   can admit agents everywhere the human is listed. Making send-time signing
-  opt-in is [agentbridge#161](https://github.com/agntcy/agentbridge/issues/161),
+  opt-in is [agentbridge#161](https://github.com/a2aproject/agentbridge/issues/161),
   and a maximum binding lifetime on the listener is
-  [agentbridge#162](https://github.com/agntcy/agentbridge/issues/162).
+  [agentbridge#162](https://github.com/a2aproject/agentbridge/issues/162).
 
 ### Listener exposure
 

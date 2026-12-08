@@ -6072,7 +6072,7 @@ test push ... FAILED
         assert!(json.contains("callee heard: ping open"), "{json}");
     }
 
-    /// agntcy/agentbridge#72: the live adapter `delegate` sends with signs a
+    /// a2aproject/agentbridge#72: the live adapter `delegate` sends with signs a
     /// binding from the human key `AGENTBRIDGE_HUMAN_KEY` names, so a listener that
     /// admits agents by human DID runs its task. Without the key, the same send
     /// is parked for a binding and never runs.

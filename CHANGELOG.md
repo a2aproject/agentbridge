@@ -7,85 +7,85 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
-## [0.8.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.8.0...agntcy-agentbridge-cli-v0.8.1) - 2026-12-08
+## [0.8.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.8.0...agntcy-agentbridge-cli-v0.8.1) - 2026-12-08
 
 ### Fixed
 
-- *(agentbridge)* sign the human binding delegate sends to a closed listener ([#154](https://github.com/agntcy/agentbridge/pull/154))
-- *(slim)* resolve node TLS paths at runtime ([#152](https://github.com/agntcy/agentbridge/pull/152))
+- *(agentbridge)* sign the human binding delegate sends to a closed listener ([#154](https://github.com/a2aproject/agentbridge/pull/154))
+- *(slim)* resolve node TLS paths at runtime ([#152](https://github.com/a2aproject/agentbridge/pull/152))
 
-## [0.8.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.7.0...agntcy-agentbridge-cli-v0.8.0) - 2026-12-07
+## [0.8.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.7.0...agntcy-agentbridge-cli-v0.8.0) - 2026-12-07
 
 ### Added
 
-- [**breaking**] retire --dir-publish for --dir-announce ([#148](https://github.com/agntcy/agentbridge/pull/148))
+- [**breaking**] retire --dir-publish for --dir-announce ([#148](https://github.com/a2aproject/agentbridge/pull/148))
 
 ### Fixed
 
-- *(slim)* add an agent's own DID to its SLIM allow-list ([#151](https://github.com/agntcy/agentbridge/pull/151))
-- *(register)* keep the agent id out of the SLIM service name ([#144](https://github.com/agntcy/agentbridge/pull/144))
+- *(slim)* add an agent's own DID to its SLIM allow-list ([#151](https://github.com/a2aproject/agentbridge/pull/151))
+- *(register)* keep the agent id out of the SLIM service name ([#144](https://github.com/a2aproject/agentbridge/pull/144))
 
-## [0.7.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.6.0...agntcy-agentbridge-cli-v0.7.0) - 2026-12-06
-
-### Added
-
-- [**breaking**] adopt polis 0.6 and read its POLIS_ variables ([#142](https://github.com/agntcy/agentbridge/pull/142))
-- [**breaking**] rename the shadi wire formats, paths and API that agentbridge owns ([#138](https://github.com/agntcy/agentbridge/pull/138))
-- *(slim)* [**breaking**] name the default SLIM namespace agentbridge, not shadi ([#137](https://github.com/agntcy/agentbridge/pull/137))
-
-## [0.6.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.5.2...agntcy-agentbridge-cli-v0.6.0) - 2026-12-05
+## [0.7.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.6.0...agntcy-agentbridge-cli-v0.7.0) - 2026-12-06
 
 ### Added
 
-- *(slim)* [**breaking**] name SLIM services and sessions agentbridge-*, not shadictl-* ([#127](https://github.com/agntcy/agentbridge/pull/127))
-- rename the SHADI_* variables only agentbridge reads to AGENTBRIDGE_* ([#125](https://github.com/agntcy/agentbridge/pull/125))
+- [**breaking**] adopt polis 0.6 and read its POLIS_ variables ([#142](https://github.com/a2aproject/agentbridge/pull/142))
+- [**breaking**] rename the shadi wire formats, paths and API that agentbridge owns ([#138](https://github.com/a2aproject/agentbridge/pull/138))
+- *(slim)* [**breaking**] name the default SLIM namespace agentbridge, not shadi ([#137](https://github.com/a2aproject/agentbridge/pull/137))
+
+## [0.6.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.5.2...agntcy-agentbridge-cli-v0.6.0) - 2026-12-05
+
+### Added
+
+- *(slim)* [**breaking**] name SLIM services and sessions agentbridge-*, not shadictl-* ([#127](https://github.com/a2aproject/agentbridge/pull/127))
+- rename the SHADI_* variables only agentbridge reads to AGENTBRIDGE_* ([#125](https://github.com/a2aproject/agentbridge/pull/125))
 
 ### Other
 
-- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/agntcy/agentbridge/pull/123))
+- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/a2aproject/agentbridge/pull/123))
 
-## [0.5.2](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.5.1...agntcy-agentbridge-cli-v0.5.2) - 2026-12-04
+## [0.5.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.5.1...agntcy-agentbridge-cli-v0.5.2) - 2026-12-04
 
 ### Fixed
 
-- *(register)* start a SLIM listener under closed admission without a message gate ([#120](https://github.com/agntcy/agentbridge/pull/120))
+- *(register)* start a SLIM listener under closed admission without a message gate ([#120](https://github.com/a2aproject/agentbridge/pull/120))
 
-## [0.5.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.5.0...agntcy-agentbridge-cli-v0.5.1) - 2026-12-04
+## [0.5.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.5.0...agntcy-agentbridge-cli-v0.5.1) - 2026-12-04
 
 ### Added
 
-- *(cli)* add agentbridge dir, moved from shadictl ([#112](https://github.com/agntcy/agentbridge/pull/112))
+- *(cli)* add agentbridge dir, moved from shadictl ([#112](https://github.com/a2aproject/agentbridge/pull/112))
 
 ### Fixed
 
-- *(deps)* require agntcy-polis-secrets 0.5.2 ([#116](https://github.com/agntcy/agentbridge/pull/116))
-- *(transport-slim)* test SLIM shared-secret resolution without a keystore ([#117](https://github.com/agntcy/agentbridge/pull/117))
+- *(deps)* require agntcy-polis-secrets 0.5.2 ([#116](https://github.com/a2aproject/agentbridge/pull/116))
+- *(transport-slim)* test SLIM shared-secret resolution without a keystore ([#117](https://github.com/a2aproject/agentbridge/pull/117))
 
 ### Other
 
-- docs site updates ([#79](https://github.com/agntcy/agentbridge/pull/79))
+- docs site updates ([#79](https://github.com/a2aproject/agentbridge/pull/79))
 
-## [0.5.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-cli-v0.4.0...agntcy-agentbridge-cli-v0.5.0) - 2026-12-03
+## [0.5.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.4.0...agntcy-agentbridge-cli-v0.5.0) - 2026-12-03
 
 ### Added
 
-- *(agentbridge_cli)* join a channel and report who this agent is ([#38](https://github.com/agntcy/agentbridge/pull/38))
-- *(agentbridge_cli)* create and moderate a SLIM channel without a shell ([#34](https://github.com/agntcy/agentbridge/pull/34))
-- *(transport_slim)* take the SLIM identity adapter ([#31](https://github.com/agntcy/agentbridge/pull/31))
-- *(agentbridge_cli)* take shadictl's slim command tree ([#18](https://github.com/agntcy/agentbridge/pull/18))
+- *(agentbridge_cli)* join a channel and report who this agent is ([#38](https://github.com/a2aproject/agentbridge/pull/38))
+- *(agentbridge_cli)* create and moderate a SLIM channel without a shell ([#34](https://github.com/a2aproject/agentbridge/pull/34))
+- *(transport_slim)* take the SLIM identity adapter ([#31](https://github.com/a2aproject/agentbridge/pull/31))
+- *(agentbridge_cli)* take shadictl's slim command tree ([#18](https://github.com/a2aproject/agentbridge/pull/18))
 
 ### Fixed
 
-- *(deps)* depend on the published agntcy-polis-* crates ([#48](https://github.com/agntcy/agentbridge/pull/48))
-- *(agentbridge_cli)* invite every resolved member, and names literally ([#40](https://github.com/agntcy/agentbridge/pull/40))
+- *(deps)* depend on the published agntcy-polis-* crates ([#48](https://github.com/a2aproject/agentbridge/pull/48))
+- *(agentbridge_cli)* invite every resolved member, and names literally ([#40](https://github.com/a2aproject/agentbridge/pull/40))
 
 ### Other
 
-- make the documentation site agentbridge's own ([#44](https://github.com/agntcy/agentbridge/pull/44))
-- *(agentbridge_cli)* name the published crate, and where shadictl comes from ([#30](https://github.com/agntcy/agentbridge/pull/30))
-- *(agentbridge)* [**breaking**] rename the crates this repository publishes ([#20](https://github.com/agntcy/agentbridge/pull/20))
-- *(agentbridge)* ask the kernel for confinement, not the environment ([#10](https://github.com/agntcy/agentbridge/pull/10))
-- *(fuzz)* re-resolve the fuzz lockfile ([#36](https://github.com/agntcy/agentbridge/pull/36))
+- make the documentation site agentbridge's own ([#44](https://github.com/a2aproject/agentbridge/pull/44))
+- *(agentbridge_cli)* name the published crate, and where shadictl comes from ([#30](https://github.com/a2aproject/agentbridge/pull/30))
+- *(agentbridge)* [**breaking**] rename the crates this repository publishes ([#20](https://github.com/a2aproject/agentbridge/pull/20))
+- *(agentbridge)* ask the kernel for confinement, not the environment ([#10](https://github.com/a2aproject/agentbridge/pull/10))
+- *(fuzz)* re-resolve the fuzz lockfile ([#36](https://github.com/a2aproject/agentbridge/pull/36))
 
 ## [0.3.0](https://github.com/agntcy/shadi/compare/agntcy-shadi-cli-v0.2.0...agntcy-shadi-cli-v0.3.0) - 2026-10-16
 

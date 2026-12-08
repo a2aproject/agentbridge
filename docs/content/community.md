@@ -35,11 +35,11 @@ Stay involved with the AGNTCY community and AgentBridge contributors:
 
 <div class="grid cards" markdown>
 
-- :fontawesome-brands-github:{ .lg .middle } **[agntcy/agentbridge](https://github.com/agntcy/agentbridge)**
+- :fontawesome-brands-github:{ .lg .middle } **[a2aproject/agentbridge](https://github.com/a2aproject/agentbridge)**
 
     This repository — the bridge, MAS, A2A and the SLIM transport.
 
-- :fontawesome-brands-github:{ .lg .middle } **[agntcy/polis](https://github.com/agntcy/polis)**
+- :fontawesome-brands-github:{ .lg .middle } **[a2aproject/polis](https://github.com/a2aproject/polis)**
 
     Identity and trust — `did:key` identities, trust policy, and credentials.
 
@@ -61,5 +61,5 @@ Stay involved with the AGNTCY community and AgentBridge contributors:
 
 Help build AgentBridge by contributing code, reporting bugs, or suggesting
 enhancements. Pick up a good first issue, review open pull requests, or read
-the [contributing guide](https://github.com/agntcy/agentbridge/blob/main/CONTRIBUTING.md)
+the [contributing guide](https://github.com/a2aproject/agentbridge/blob/main/CONTRIBUTING.md)
 to get started.

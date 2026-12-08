@@ -7,43 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.2](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.8.1...agntcy-agentbridge-transport-slim-v0.8.2) - 2026-12-08
+## [0.8.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.8.1...agntcy-agentbridge-transport-slim-v0.8.2) - 2026-12-08
 
 ### Fixed
 
-- *(slim)* resolve node TLS paths at runtime ([#152](https://github.com/agntcy/agentbridge/pull/152))
+- *(slim)* resolve node TLS paths at runtime ([#152](https://github.com/a2aproject/agentbridge/pull/152))
 
-## [0.8.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.8.0...agntcy-agentbridge-transport-slim-v0.8.1) - 2026-12-07
+## [0.8.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.8.0...agntcy-agentbridge-transport-slim-v0.8.1) - 2026-12-07
 
 ### Fixed
 
-- *(slim)* add an agent's own DID to its SLIM allow-list ([#151](https://github.com/agntcy/agentbridge/pull/151))
+- *(slim)* add an agent's own DID to its SLIM allow-list ([#151](https://github.com/a2aproject/agentbridge/pull/151))
 
-## [0.8.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.7.0...agntcy-agentbridge-transport-slim-v0.8.0) - 2026-12-06
-
-### Added
-
-- [**breaking**] adopt polis 0.6 and read its POLIS_ variables ([#142](https://github.com/agntcy/agentbridge/pull/142))
-- [**breaking**] rename the shadi wire formats, paths and API that agentbridge owns ([#138](https://github.com/agntcy/agentbridge/pull/138))
-- *(slim)* [**breaking**] name the default SLIM namespace agentbridge, not shadi ([#137](https://github.com/agntcy/agentbridge/pull/137))
-
-## [0.7.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.6.1...agntcy-agentbridge-transport-slim-v0.7.0) - 2026-12-05
+## [0.8.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.7.0...agntcy-agentbridge-transport-slim-v0.8.0) - 2026-12-06
 
 ### Added
 
-- *(slim)* [**breaking**] name SLIM services and sessions agentbridge-*, not shadictl-* ([#127](https://github.com/agntcy/agentbridge/pull/127))
-- rename the SHADI_* variables only agentbridge reads to AGENTBRIDGE_* ([#125](https://github.com/agntcy/agentbridge/pull/125))
+- [**breaking**] adopt polis 0.6 and read its POLIS_ variables ([#142](https://github.com/a2aproject/agentbridge/pull/142))
+- [**breaking**] rename the shadi wire formats, paths and API that agentbridge owns ([#138](https://github.com/a2aproject/agentbridge/pull/138))
+- *(slim)* [**breaking**] name the default SLIM namespace agentbridge, not shadi ([#137](https://github.com/a2aproject/agentbridge/pull/137))
+
+## [0.7.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.6.1...agntcy-agentbridge-transport-slim-v0.7.0) - 2026-12-05
+
+### Added
+
+- *(slim)* [**breaking**] name SLIM services and sessions agentbridge-*, not shadictl-* ([#127](https://github.com/a2aproject/agentbridge/pull/127))
+- rename the SHADI_* variables only agentbridge reads to AGENTBRIDGE_* ([#125](https://github.com/a2aproject/agentbridge/pull/125))
 
 ### Other
 
-- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/agntcy/agentbridge/pull/123))
+- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/a2aproject/agentbridge/pull/123))
 
-## [0.6.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.6.0...agntcy-agentbridge-transport-slim-v0.6.1) - 2026-12-04
+## [0.6.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.6.0...agntcy-agentbridge-transport-slim-v0.6.1) - 2026-12-04
 
 ### Fixed
 
-- *(transport-slim)* test SLIM shared-secret resolution without a keystore ([#117](https://github.com/agntcy/agentbridge/pull/117))
-- *(deps)* require agntcy-polis-secrets 0.5.2 ([#116](https://github.com/agntcy/agentbridge/pull/116))
+- *(transport-slim)* test SLIM shared-secret resolution without a keystore ([#117](https://github.com/a2aproject/agentbridge/pull/117))
+- *(deps)* require agntcy-polis-secrets 0.5.2 ([#116](https://github.com/a2aproject/agentbridge/pull/116))
 
 ## [0.6.0](https://github.com/agntcy/shadi/compare/agntcy-shadi-agent-transport-slim-v0.5.0...agntcy-shadi-agent-transport-slim-v0.6.0) - 2026-11-30
 
