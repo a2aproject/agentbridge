@@ -62,7 +62,7 @@ jobs:
       - name: Build docs
         run: just docs-build
         env:
-          MKDOCS_SITE_URL: https://agntcy.github.io/agentbridge/
+          MKDOCS_SITE_URL: https://a2aproject.github.io/agentbridge/
       - name: Configure Pages
         if: ${{ github.event_name != 'pull_request' }}
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5

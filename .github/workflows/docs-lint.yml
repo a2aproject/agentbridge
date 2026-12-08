@@ -76,7 +76,7 @@ jobs:
         # anonymously and failed on its 503s.
         run: >-
           lychee --include-fragments
-          --remap "https://github\.com/agntcy/agentbridge/(?:blob|tree)/main/(.*) file://$PWD/\$1"
+          --remap "https://github\.com/a2aproject/agentbridge/(?:blob|tree)/main/(.*) file://$PWD/\$1"
           'docs/content/**/*.md'
           'README.md' 'CONTRIBUTING.md' 'SECURITY.md' 'CODE_OF_CONDUCT.md'
           'CONTRIBUTORS.md' 'MAINTAINERS.md'
