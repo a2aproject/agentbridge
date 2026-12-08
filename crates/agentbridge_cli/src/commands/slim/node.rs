@@ -560,11 +560,10 @@ pub(crate) fn build_server_config_for_endpoint(endpoint: &str, tls: &TlsMaterial
 }
 
 pub(crate) fn resolve_server_tls_material() -> Result<TlsMaterial, String> {
-    let tls_dir = slim_tls_dir();
     let tls = TlsMaterial {
-        crt: server_tls_path("SLIM_SERVER_TLS_CERT", tls_dir.join("server.crt")),
-        key: server_tls_path("SLIM_SERVER_TLS_KEY", tls_dir.join("server.key")),
-        ca: server_tls_path("SLIM_SERVER_TLS_CA", tls_dir.join("ca.crt")),
+        crt: server_tls_path("SLIM_SERVER_TLS_CERT", "server.crt")?,
+        key: server_tls_path("SLIM_SERVER_TLS_KEY", "server.key")?,
+        ca: server_tls_path("SLIM_SERVER_TLS_CA", "ca.crt")?,
     };
 
     ensure_file_exists(&tls.crt, "SLIM server certificate")?;
@@ -574,11 +573,12 @@ pub(crate) fn resolve_server_tls_material() -> Result<TlsMaterial, String> {
     Ok(tls)
 }
 
-fn server_tls_path(variable: &str, fallback: PathBuf) -> PathBuf {
-    std::env::var_os(variable)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or(fallback)
+/// `variable`, else `file` in [`slim_tls_dir`], resolved only when needed.
+fn server_tls_path(variable: &str, file: &str) -> Result<PathBuf, String> {
+    match std::env::var_os(variable).filter(|value| !value.is_empty()) {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => Ok(slim_tls_dir()?.join(file)),
+    }
 }
 
 pub(crate) fn resolve_default_shared_secret() -> Result<String, String> {

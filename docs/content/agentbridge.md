@@ -439,11 +439,13 @@ Without a bearer token (below), the listener needs a client-side mTLS
 certificate to authenticate with the SLIM node. Resolution order:
 
 1. **Explicit env vars** — `SLIM_TLS_CERT` + `SLIM_TLS_KEY` + `SLIM_TLS_CA`
-2. **Agent-specific fallback** — `.tmp/agentbridge-slim-mtls/client-<agent_id>.crt` / `.key`
-3. **Generic fallback** — `.tmp/agentbridge-slim-mtls/client.crt` / `.key`
+2. **Agent-specific fallback** — `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/client-<agent_id>.crt` / `.key`
+3. **Generic fallback** — `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/client.crt` / `.key`
 
-`SLIM_TLS_CA` defaults to `.tmp/agentbridge-slim-mtls/ca.crt`. Generate the
-certificate bundle once with `tools/generate_slim_mtls_certs.sh`.
+`SLIM_TLS_CA` defaults to `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt`.
+An unset or empty `AGENTBRIDGE_TMP_DIR` defaults to `~/.agntcy/agentbridge`.
+Generate the certificate bundle once with `tools/generate_slim_mtls_certs.sh`;
+with no argument it writes to that same directory.
 
 A remote node that authenticates the connection with a bearer token instead
 takes `SLIM_AUTH_TOKEN_FILE`: a file holding only the token, such as the one

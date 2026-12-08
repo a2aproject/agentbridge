@@ -173,11 +173,11 @@ member lookups use the same variable.
 The node reads its server certificate, private key and client CA from
 `SLIM_SERVER_TLS_CERT`, `SLIM_SERVER_TLS_KEY` and `SLIM_SERVER_TLS_CA`.
 Each unset or empty variable falls back to `server.crt`, `server.key` or
-`ca.crt` under `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/`. When
-`AGENTBRIDGE_TMP_DIR` is unset, the runtime default is
-`.tmp/agentbridge-slim-mtls/` under the current working directory (or the
-system temporary directory if the working directory cannot be read). A
-missing-file error includes the resolved path.
+`ca.crt` under `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/`. An unset or
+empty `AGENTBRIDGE_TMP_DIR` defaults to `~/.agntcy/agentbridge`, so the
+bundle is `~/.agntcy/agentbridge/agentbridge-slim-mtls/`: the same directory
+clients use, and where `tools/generate_slim_mtls_certs.sh` writes by default.
+A missing-file error includes the resolved path.
 
 ### `slim group`
 

@@ -6,15 +6,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=agentbridge_env.sh
 source "${SCRIPT_DIR}/agentbridge_env.sh"
 
-ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-CERT_DIR="${ROOT_DIR}/.tmp/agentbridge-slim-mtls"
-CONFIG_FILE="${ROOT_DIR}/.tmp/slim-agentbridge.yaml"
+CERT_DIR="${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls"
+CONFIG_FILE="${AGENTBRIDGE_TMP_DIR}/slim-agentbridge.yaml"
 LOG_FILE="${LOG_DIR}/slim-node.log"
 : > "${LOG_FILE}"
 
 if [[ ! -f "${CERT_DIR}/server.crt" ]]; then
   echo "ERROR: server cert not found at ${CERT_DIR}/server.crt"
-  echo "Run tools/generate_slim_mtls_certs.sh first."
+  echo "Run: bash tools/generate_slim_mtls_certs.sh \"${CERT_DIR}\""
   exit 1
 fi
 
