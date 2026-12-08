@@ -1,10 +1,11 @@
-# Demo: form a SLIM group by discovering members in the Agent Directory
+# Demo: form a SLIM group by discovering running agents
 
 This walkthrough forms a SLIM group where the **moderator** doesn't start out
-knowing who's in it — it discovers members by capability (skill) or by an
-already-known DID via the [AGNTCY Agent Directory](https://github.com/agntcy/dir)
-(DIR), and can pull a newly-discovered agent into an already-running group
-later, without ever losing the option to add someone by hand.
+knowing who's in it — it discovers members by capability (skill) among the
+agents that are running, through runtime discovery (dir-runtime, the registry of
+running workloads that `dirctl daemon` keeps next to the
+[AGNTCY Agent Directory](https://github.com/agntcy/dir)), or names one it
+already trusts.
 
 This is a separate, additive demo from
 [Secure Agent Group Demo](did-agent-group.md) — that one still works exactly
@@ -13,23 +14,20 @@ inviting, and `slim join`, are untouched by any of this.
 
 ## What this shows
 
-- **Real, connectable AgentCards in DIR** — `agentbridge register --dir-publish`
-  publishes a real A2A `AgentCard` (real skills, real SLIM endpoint) wrapped in
-  DIR's `integration/a2a` OASF module, with the agent's `did:key` as the
-  record's `authors` entry — not a disconnected placeholder record.
-- **Discovery by skill** — `agentbridge list --published` and `agentbridge slim
-  group --members skill:<skill>` resolve real `{name, did,
-  slim_endpoint}` triples from a Directory search, not raw CLI output.
-- **Discovery by already-known DID** — `--members did:<did>` resolves an
-  agent's current name/endpoint from Directory when the moderator already
-  trusts a specific DID but not necessarily anything else about it.
-- **The fully-manual technique, formalized** — `--members
-  explicit:<name>=<did>[@<endpoint>]` names an agent directly, no Directory
-  round-trip at all, as a peer to the two discovery techniques above.
+- **Agents announced while they run** — `agentbridge register --dir-announce`
+  writes a process descriptor (the agent's `did:key`, its SLIM and card
+  locators, its skills) that the daemon reads, and withdraws it when the agent
+  stops.
+- **Discovery by skill** — `agentbridge list --skill <skill>` and
+  `agentbridge slim group --members running:<skill>` resolve real `{name, did,
+  slim_endpoint}` triples from `dirctl runtime list`, not raw CLI output.
+- **The fully-manual technique** — `--members
+  explicit:<name>=<did>[@<endpoint>]` names an agent directly, no discovery
+  round-trip at all, as a peer to the discovery techniques.
 - **Trust set resolved up front** — `--members` resolves every spec before the
   channel opens, and each resolved DID both joins the group's trust set and gets
-  invited. Admission is fixed for the life of the moderator's node, so a member
-  discovered later needs the group restarted with a broader `--members` set.
+  invited. Admission is fixed for the life of the moderator's node, so an agent
+  announced later needs the group restarted.
 
 ## Prerequisites
 
@@ -42,7 +40,7 @@ brew install agntcy/agentbridge/agentbridge
 export DEMO=/tmp/agentbridge-dir-demo
 bash tools/generate_slim_mtls_certs.sh "$DEMO/agentbridge-slim-mtls"
 
-# 3. Install dirctl if you don't already have it
+# 3. Install dirctl 1.8.0 or later if you don't already have it
 brew tap agntcy/dir https://github.com/agntcy/dir/ && brew install dirctl
 ```
 
@@ -50,12 +48,19 @@ brew tap agntcy/dir https://github.com/agntcy/dir/ && brew install dirctl
 
 `dirctl daemon start` runs a complete local DIR node in one process — API
 server, reconciler, SQLite database, and a local content store — with no
-Docker, Postgres, or external OCI registry required:
+Docker, Postgres, or external OCI registry required. Runtime discovery is off
+by default; turn it on for this demo:
 
 ```bash
-dirctl daemon start
-dirctl daemon status   # "Daemon is running"
+DIRECTORY_DAEMON_RUNTIME_ENABLED=true dirctl daemon start --data-dir "$DEMO/dir"
+dirctl daemon status --data-dir "$DEMO/dir"   # "Daemon is running"
 ```
+
+!!! warning "Use a new `--data-dir`"
+    A `~/.agntcy/dir/daemon.config.yaml` written by an older `dirctl` enables
+    only the Docker adapter, so the daemon doesn't list agents announced from
+    this host and `agentbridge list` finds none. A new data directory gets the
+    current default, which enables both the Docker and the process adapter.
 
 !!! warning "macOS: port 5000 conflicts with AirPlay Receiver"
     The daemon's embedded content store defaults to `localhost:5000` for its
@@ -66,15 +71,16 @@ dirctl daemon status   # "Daemon is running"
     different port with a custom config:
 
     ```bash
+    mkdir -p "$DEMO/dir"
     cp $(brew --prefix dirctl 2>/dev/null || echo .)/../share/dirctl/daemon.config.yaml \
-      ~/.agntcy/dir/daemon.config.yaml 2>/dev/null || \
+      "$DEMO/dir/daemon.config.yaml" 2>/dev/null || \
     curl -s https://raw.githubusercontent.com/agntcy/dir/main/cli/cmd/daemon/daemon.config.yaml \
-      -o ~/.agntcy/dir/daemon.config.yaml
-    sed -i '' 's/registry_address: "localhost:5555"/registry_address: "localhost:5556"/' ~/.agntcy/dir/daemon.config.yaml
-    dirctl daemon start --config ~/.agntcy/dir/daemon.config.yaml
+      -o "$DEMO/dir/daemon.config.yaml"
+    sed -i '' 's/registry_address: "localhost:5555"/registry_address: "localhost:5556"/' "$DEMO/dir/daemon.config.yaml"
+    DIRECTORY_DAEMON_RUNTIME_ENABLED=true dirctl daemon start --data-dir "$DEMO/dir"
     ```
 
-Stop it later with `dirctl daemon stop`.
+Stop it later with `dirctl daemon stop --data-dir "$DEMO/dir"`.
 
 ## 1. Shared environment (every terminal)
 
@@ -84,8 +90,8 @@ source docs/content/demos/demo-env-dir.sh
 
 Unlike [`demo-env.sh`](demo-env.sh), this **deliberately doesn't set
 `SLIM_MEMBER_DIDS`** for the moderator — that's the whole point: the
-moderator's trust set gets built from Directory discovery, not a
-hand-written list.
+moderator's trust set gets built from discovery, not a hand-written list. It
+also creates the descriptor directory the agents write to.
 
 ## 2. Start the SLIM node
 
@@ -102,221 +108,163 @@ started SLIM node on 127.0.0.1:47660
 
 Leave this running for the rest of the demo.
 
-## 3. Register two agents, publishing real AgentCards to DIR
+## 3. Register two agents, announced to runtime discovery
 
-Each agent terminal needs the moderator's DID in its own `SLIM_MEMBER_DIDS`
-(to admit the moderator's future invite) — get it once with `slim whoami`:
+A listener joins the group only if every member's DID is in its own
+`SLIM_MEMBER_DIDS`, so each one lists the moderator and the other listener.
+Until [#147](https://github.com/agntcy/agentbridge/issues/147) is fixed it
+lists itself too, so both terminals take the same three DIDs. Get them with
+`slim whoami`:
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-POLIS_AGENT_ID=avatar agentbridge slim whoami | grep did:
-#   did:   did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76
+for a in avatar copilot codex; do POLIS_AGENT_ID=$a agentbridge slim whoami | grep did:; done
+#   did:   did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb
+#   did:   did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA
+#   did:   did:key:z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu
 ```
 
 **Terminal copilot** and **Terminal codex** — register a real listener and
-publish its AgentCard to the local DIR node. `agentbridge register
---slim-endpoint` refuses to start unless it is already running under a sandbox
-that blocks network by default. agentbridge implements none of its own — it
-probes for one, so any confinement satisfies it, `docker run --network=none`
-included. These blocks use [shadi](https://github.com/agntcy/shadi)'s `shadictl`,
-whose policies are inherited by whatever CLI the adapter spawns; build it from
-that repository, it is not part of agentbridge.
+announce it to the local daemon. `agentbridge register --slim-endpoint`
+refuses to start unless it is already running under a sandbox that blocks
+network by default. agentbridge implements none of its own — it probes for
+one, so any confinement satisfies it, `docker run --network=none` included.
+These blocks use [shadi](https://github.com/agntcy/shadi)'s `shadictl`, whose
+policies are inherited by whatever CLI the adapter spawns; build it from that
+repository, it is not part of agentbridge.
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-export SLIM_MEMBER_DIDS="did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76"
+export SLIM_MEMBER_DIDS="did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb,did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA,did:key:z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu"
 POLIS_AGENT_ID=copilot shadictl --net-block \
-  --net-allow "$SLIM_ENDPOINT" --net-allow "$DEMO_DIR_SERVER" \
-  --net-allow schema.oasf.outshift.com:443 \
-  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
+  --net-allow "$SLIM_ENDPOINT" --net-allow schema.oasf.outshift.com:443 \
+  --net-allow 127.0.0.1:19953 \
+  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" \
+  --write ~/.agntcy/dir-runtime/workloads.d -- \
   agentbridge register --tool copilot \
   --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
   --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination \
-  --dir-publish --dir-server "$DEMO_DIR_SERVER"
+  --card-listen 127.0.0.1:19953 --dir-announce
 ```
 
 ```text
-Registered Copilot adapter (agent id: copilot)
-Starting SLIM A2A listener on 127.0.0.1:47660 as agntcy/agentbridge/copilot-a2a ...
-Publishing AgentCard for 'copilot' to 127.0.0.1:8888...
-Published. CID: baeareiccmurazht4fdrmlcl3optjab7qvybnejojjappzfgjhmgqx6dd5u
-[agentbridge] ready — listening on agntcy/agentbridge/copilot-a2a
+Registered copilot adapter from profile (agent id: copilot, from the profile; dir: /path/to/agentbridge)
+[agentbridge] serving the agent card on http://127.0.0.1:19953/.well-known/agent-card.json
+Starting SLIM A2A listener on 127.0.0.1:47660 as agntcy/agentbridge/z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA-a2a ...
+[agentbridge] 'copilot' signs as did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA (key derived from POLIS_HUMAN_SEED)
+SLIM admission: closed (SLIM_MEMBER_DIDS allow-list, 3 DIDs)
+[agentbridge] ready — listening on agntcy/agentbridge/z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA-a2a
+[agentbridge] announced to dir-runtime as copilot-839g5aVMgQKA-25772 (/Users/you/.agntcy/dir-runtime/workloads.d/copilot-839g5aVMgQKA-25772.json)
+[agentbridge] Press Ctrl-C to stop.
 ```
 
-`--allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local"` lets each listener write its
-lease there for `agentbridge list --local`; the rest of `$AGENTBRIDGE_TMP_DIR` (the
-mTLS material) stays read-only.
+Repeat in **Terminal codex** with the same `SLIM_MEMBER_DIDS`, `--tool codex`,
+`POLIS_AGENT_ID=codex` and its own card port (`19954` in both `--net-allow`
+and `--card-listen`).
 
-Repeat in **Terminal codex** with `--tool codex`. An agent advertises only the
-skills it is given: `--skill` names an [OASF](https://github.com/agntcy/oasf)
-1.1.0 class, checked against the OASF schema server before the listener starts
-(hence `--net-allow schema.oasf.outshift.com:443`), and the record
-`--dir-publish` pushes carries it. Here both get
-`ai_ml_engineering/agent_orchestration/multi_agent_coordination`, which step 5
-searches for.
+The sandbox needs what each flag does:
 
-## 4. Discover them with `agentbridge list --published`
+- `--dir-announce` writes the descriptor, so `--write
+  ~/.agntcy/dir-runtime/workloads.d`.
+- SLIM doesn't serve the agent card, so `--card-listen` adds a listener for
+  the daemon to read it, on a fixed port the sandbox allows (`--net-allow`), a
+  different one for each agent.
+- `--skill` names an [OASF](https://github.com/agntcy/oasf) 1.1.0 class,
+  checked against the OASF schema server before the listener starts (hence
+  `--net-allow schema.oasf.outshift.com:443`). Both agents get
+  `ai_ml_engineering/agent_orchestration/multi_agent_coordination`, which the
+  next steps search for. An agent advertises only the skills it is given.
+- `--allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local"` lets each listener write
+  its lease there; the rest of `$AGENTBRIDGE_TMP_DIR` (the mTLS material) stays
+  read-only. An announced agent is found through its descriptor instead of
+  its lease.
+
+## 4. Discover them with `agentbridge list`
 
 **Any terminal:**
 
 ```bash
 source docs/content/demos/demo-env-dir.sh
-agentbridge list --published --dir-server "$DEMO_DIR_SERVER"
+agentbridge list
 ```
 
 ```text
-Searching Agent Directory (127.0.0.1:8888) for published A2A agents...
-
-codex     did=did:key:z6MkjFJX8CHfgsZKWpS2FfQz38KyzHkf2mDo1vKJ9rMfSUvg  slim://127.0.0.1:47660
-copilot   did=did:key:z6MkfGB4nkEoDvT6KgdPbobdXqnWh5K8jQSy3Ho5Ga6CdJFb  slim://127.0.0.1:47660
+codex  did=did:key:z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu  slim://127.0.0.1:47660  [runtime (localhost:8888)]
+copilot  did=did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA  slim://127.0.0.1:47660  [runtime (localhost:8888)]
 ```
 
-Both entries are real, resolved from Directory records `agentbridge list`
-pulled and parsed — not raw `dirctl` stdout.
-
-`--published` shows every A2A agent in the Directory (records with an
-`integration/a2a` module); `--skill <class>` (repeatable) narrows it to agents
-with any of those skills:
+Both entries are what the daemon read from the agents' descriptors and cards,
+not raw `dirctl` output. `--skill <class>` (repeatable) narrows the list to
+agents with any of those skills:
 
 ```bash
-agentbridge list --published --dir-server "$DEMO_DIR_SERVER" \
-  --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination
+agentbridge list --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination
 ```
 
-Without `--published`, `agentbridge list` lists *running* agents instead: this
-host's listeners, and agents announced to runtime discovery (see
-[Runtime Discovery Demo](dir-runtime-discovery.md)).
-
-Listeners on this host (no DIR) are listed the same way after
-`register --slim-endpoint`:
-
-```bash
-agentbridge list --local
-```
+`--runtime <addr>` asks another daemon as well. Stopping an agent withdraws
+its descriptor, so it drops out of the list.
 
 `register --tool cursor-agent` works the same as copilot/codex.
 
-## 5. Moderator: create a group by discovering its members
+## 5. Moderator: resolve the group's members from running agents
 
 **Terminal M.** `slim group` resolves every `--members` spec first, folds the
 resolved DIDs into this process's trust set, creates the channel, invites each
-candidate, and then stays attached as moderator until interrupted:
+candidate, and then stays attached as moderator until interrupted. Until
+[#146](https://github.com/agntcy/agentbridge/issues/146) is fixed, the
+moderator's own DID has to be in its trust set too:
 
 ```bash
+export SLIM_MEMBER_DIDS="did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb"
 POLIS_AGENT_ID=avatar agentbridge slim group \
   --channel agntcy/agentbridge/dir-room \
-  --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
-  --dir-server "$DEMO_DIR_SERVER"
+  --members "running:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
+  --runtime "$DEMO_DIR_SERVER"
 ```
 
 ```text
 Resolved 2 candidate member(s):
-  codex     did=did:key:z6MkjFJX8CHfgsZKWpS2FfQz38KyzHkf2mDo1vKJ9rMfSUvg  slim://127.0.0.1:47660
-  copilot   did=did:key:z6MkfGB4nkEoDvT6KgdPbobdXqnWh5K8jQSy3Ho5Ga6CdJFb  slim://127.0.0.1:47660
-created channel agntcy/agentbridge/dir-room as moderator agntcy/agentbridge/avatar (did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76)
+  codex  did=did:key:z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu  slim://127.0.0.1:47660
+  copilot  did=did:key:z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA  slim://127.0.0.1:47660
+created channel agntcy/agentbridge/dir-room as moderator agntcy/agentbridge/avatar (did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb)
 agent agntcy/agentbridge/avatar
   auth:  did
   role:  moderator
-  did:   did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76
-  human: did:key:z6MkhVTmZLk7g6zRXm8DF2u2Y5b2WCkC75n16xuoJDN1X4Bp
-invited agntcy/agentbridge/copilot-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6MkwE1Y…)
-invited agntcy/agentbridge/codex-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6MkwE1Y…)
+  did:   did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb
+  human: <unset SLIM_HUMAN_DID>
+invited agntcy/agentbridge/z6Mkvi7ZnDzbtn1FmXjA541WKTkDYe8kFcUQajvtagGuVcwu-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb)
+invited agntcy/agentbridge/z6Mkk7DPE4Y9bBPi2iJd5Suz191myajCA4Sv839g5aVMgQKA-a2a to agntcy/agentbridge/dir-room (moderator did:key:z6Mkge1mWaseFtyda9j32yeG6smN6n2LXD6rnMXmvCG8vbWb)
 channel agntcy/agentbridge/dir-room is open with 2 invited member(s); interrupt to close it
 ```
 
-In `shadictl` this was `slim create-group`, which only built the trust set and
-then handed off into the interactive shell to do the inviting. There is no shell
-here, so `slim group` does both and stays in the foreground instead.
+The resolved candidates are the two agents from step 4, and each invite goes
+to the listener the candidate's DID implies, `agntcy/agentbridge/<key>-a2a`.
+If a listener's `SLIM_MEMBER_DIDS` leaves out the other one, the second invite
+fails with `message send retries exhausted`.
 
-## 6. Two ways to be invited
+`running:` trusts what the agents say about themselves: any workload the
+daemon reports with a matching skill gets its DID into the group's trust set.
+Use it only on a daemon whose workloads you trust.
 
-A resolved `--members` candidate is invited **at the listener its DID implies** —
-the `agntcy/agentbridge/<tool>-a2a` adapter step 4 registered, which is already running
-and needs no further action. That is why the invites above name `copilot-a2a`
-rather than `copilot`.
+## 6. The member-source techniques
 
-A peer that instead joins by hand registers under **its own** name:
-
-```bash
-POLIS_AGENT_ID=copilot agentbridge slim join \
-  --channel agntcy/agentbridge/dir-room --timeout-seconds 120
-```
-
-That name is not derivable from a DID, so the moderator has to be told it
-literally — which is what `--invite` is for, and it combines freely with
-`--members`:
-
-```bash
-POLIS_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/agentbridge/dir-room \
-  --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
-  --invite agntcy/agentbridge/copilot \
-  --dir-server "$DEMO_DIR_SERVER"
-```
-
-Since `slim group` invites as soon as the channel opens, start any `slim join`
-peers **before** it, or they will not be listening when their invitation arrives.
-
-## 7. Growing the group: a member discovered later
-
-Register one *more* matching adapter after the group already exists:
-
-**Terminal claude-code** (opened now, after step 5):
-
-```bash
-source docs/content/demos/demo-env-dir.sh
-export SLIM_MEMBER_DIDS="did:key:z6MkwE1Y6L4KLgaQMACssnKN9LSEGTJpgdJxATgvRJAgkF76"
-POLIS_AGENT_ID=claude-code shadictl --net-block \
-  --net-allow "$SLIM_ENDPOINT" --net-allow "$DEMO_DIR_SERVER" \
-  --net-allow schema.oasf.outshift.com:443 \
-  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
-  agentbridge register --tool claude-code \
-  --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT" \
-  --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination \
-  --dir-publish --dir-server "$DEMO_DIR_SERVER"
-```
-
-`claude-code` now matches the same skill search — but its DID was never in the
-running group's trust set, and **admission cannot be widened live**: SLIM builds
-the moderator's JWKS once when its node starts, with no mutation API. So the
-group has to be restarted to admit it. Interrupt `slim group` and run it again;
-the same `--members skill:` spec now resolves all three.
-
-The fix is to include the DID in the trust superset up front. `did:<did>` cannot
-do that before the agent has published anything — there is nothing for a
-Directory search to find — but `explicit:` can, since it names a DID directly
-with no Directory round trip:
-
-```bash
-POLIS_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/agentbridge/dir-room \
-  --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
-  --members "explicit:claude-code=did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \
-  --dir-server "$DEMO_DIR_SERVER"
-```
-
-That puts the DID in the trust superset immediately, before `claude-code` exists
-in the Directory at all — so when it later registers and its listener comes up,
-a restart admits it without the moderator having to learn anything new.
-
-## 8. The other member-source techniques
-
-`--members` accepts three interchangeable spec forms, freely combinable in one
-invocation:
+`--members` accepts four interchangeable spec forms, and repeating the flag
+combines them:
 
 | Spec | Technique |
 |---|---|
-| `skill:<skill>` | Discover by capability — `dirctl search --skill` under the hood |
-| `did:<did>` | Discover by an already-known DID — `dirctl search --author` |
-| `explicit:<name>=<did>[@<endpoint>]` | Fully manual, no Directory round-trip |
+| `running:<skill>` | Discover running agents by capability — `dirctl runtime list --skill` under the hood, against `--runtime` |
+| `skill:<skill>` | Search Directory records for a capability — `dirctl search --skill`, against `--dir-server` |
+| `did:<did>` | Look up an already-known DID in Directory records — `dirctl search --author` |
+| `explicit:<name>=<did>[@<endpoint>]` | Fully manual, no discovery round-trip |
+
+`skill:` and `did:` read A2A card records stored in Directory; nothing in
+agentbridge writes those, so use them for records published elsewhere.
+`explicit:` is the way to trust a DID before its agent has announced anything,
+since there is nothing yet for discovery to find:
 
 ```bash
-POLIS_AGENT_ID=avatar agentbridge slim group \
-  --channel agntcy/agentbridge/multi-source-room \
-  --members "skill:ai_ml_engineering/agent_orchestration/multi_agent_coordination" \
-  --members "did:did:key:z6MkkYR1mqCHqEutWUM6bKoqPsPj2diDu8ykXk3cZMGxeQV9" \
-  --members "explicit:trusted-bot=did:key:z6Mk...@10.0.0.5:47560" \
-  --dir-server "$DEMO_DIR_SERVER"
+--members "explicit:claude-code=did:key:z6MkqvW7AXh2QAnrqrnqxwhsp5vdott2dtAU9YFext9DMWD6"
 ```
 
 ## Notes and limitations
@@ -334,8 +282,11 @@ POLIS_AGENT_ID=avatar agentbridge slim group \
   *Admission* — whose DID is cryptographically allowed to even connect — is
   fixed for the life of the moderator's `App`; SLIM builds that JWKS once,
   with no live mutation API. `--members` resolves a deliberately broad trust
-  superset up front for exactly this reason.
-- **Real OASF skill names are required.** `dirctl push` validates records
+  superset up front for exactly this reason: an agent announced after the
+  group started needs the group restarted.
+- **Only agents that announced their DID become members.** Containers announced
+  by their labels don't carry one yet, so `running:` skips them.
+- **Real OASF skill names are required.** `register` validates `--skill`
   against a live OASF schema server — invented skill strings are rejected.
   Browse valid classes at
   [github.com/agntcy/oasf](https://github.com/agntcy/oasf/tree/main/schema/skills)
@@ -344,16 +295,15 @@ POLIS_AGENT_ID=avatar agentbridge slim group \
   or its `--timeout-seconds` elapses — give it a generous window, same as the
   other demo. `slim group` likewise stays in the foreground as moderator.
 - **This demo hasn't been captured as a single scripted run** (unlike
-  [`run-demo.sh`](run-demo.sh) for the other one) — the discovery and
-  resolution steps were verified live against a real local `dirctl daemon`
-  under the previous `shadictl` commands; the invite and join handshakes
-  follow the same manual, multi-terminal choreography the other demo
-  documents and recommends generous timeouts for.
+  [`run-demo.sh`](run-demo.sh) for the other one). Steps 1–5 were run live
+  against a local `dirctl daemon`.
 
 ## Next steps
 
-- Read the design rationale in the plan this demo exercises, or see
-  [AgentBridge](../agentbridge.md) for the full CLI coding-agent interconnect.
+- See the [Runtime Discovery Demo](dir-runtime-discovery.md) for running an
+  agent skill from a Directory record as an agent and finding it by skill
+  while it runs.
+- See [AgentBridge](../agentbridge.md) for the full CLI coding-agent interconnect.
 - See [Secure Agent Group Demo](did-agent-group.md) for the DID-identity and
   A2A-messaging half of this picture — unaffected by anything here.
 - Look up exact `agentbridge` flags in the [CLI Reference](../cli.md).

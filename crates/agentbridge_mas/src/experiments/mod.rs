@@ -1328,9 +1328,11 @@ mod transport_tests {
         let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
 
         let did = |name: &str| AgentIdentity::derive(b"human", name).unwrap().did();
-        let (peer, listed, unlisted) = (did("peer"), did("listed"), did("unlisted"));
+        let (own, peer, listed, unlisted) =
+            (did("avatar"), did("peer"), did("listed"), did("unlisted"));
         env_did_mode();
-        let allow_list = vec![peer.clone(), listed.clone()];
+        // The agent's own DID is always in its allow-list: SLIM's MLS Welcome verifies it too.
+        let allow_list = vec![peer.clone(), listed.clone(), own];
         let members = format!("{peer},{listed}");
 
         // Switch unset or blank is closed: SLIM_MEMBER_DIDS wins whatever peer_did says.

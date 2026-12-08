@@ -22,7 +22,6 @@ use agentbridge::{
         refuse_push_config, BoundedTaskStore, DEFAULT_PARKED_TTL, DEFAULT_TASK_CAPACITY,
         PARKED_OWNER_METADATA_KEY,
     },
-    dir_registry::DirError,
     local_registry::{LocalAdapterRecord, LocalAdapterRegistry},
     CliAdapter,
 };
@@ -44,12 +43,6 @@ use tokio::sync::Notify;
 use tonic::transport::server::TcpIncoming;
 use tonic::transport::Server as TonicServer;
 use tracing::Instrument;
-
-/// Agent Directory server + auth to publish this adapter's `AgentCard` to.
-pub struct DirPublishOptions<'a> {
-    pub server: &'a str,
-    pub gh_token: Option<&'a str>,
-}
 
 /// Where the adapter listens and who it admits.
 #[derive(Clone, Copy)]
@@ -80,16 +73,13 @@ impl<'a> ListenerOptions<'a> {
 /// When `slim_endpoint` is provided the adapter is also exposed as an A2A
 /// service over SLIMRPC, reachable at `agntcy/agentbridge/<name>-a2a`. When
 /// `a2a_listen` is provided it is exposed on an official A2A unicast binding
-/// (`grpc`, `jsonrpc`, or `http+json`) at that `host:port`. When `dir_publish`
-/// is provided, the adapter's real `AgentCard` is published to the Agent
-/// Directory before the adapter starts serving.
+/// (`grpc`, `jsonrpc`, or `http+json`) at that `host:port`.
 pub fn run(
     tool: &str,
     name: &AgentName,
     command: Option<&str>,
     args: &[String],
     listeners: ListenerOptions,
-    dir_publish: Option<DirPublishOptions>,
 ) -> anyhow::Result<()> {
     let ListenerOptions {
         slim_endpoint,
@@ -126,7 +116,7 @@ pub fn run(
                 name.source.describe(),
                 work_dir.display()
             );
-            return serve_registered(&name.id, adapter, listeners, dir_publish);
+            return serve_registered(&name.id, adapter, listeners);
         }
     }
 
@@ -144,18 +134,8 @@ pub fn run(
                 name.source.describe()
             );
             if slim_endpoint.is_some() || a2a_listen.is_some() {
-                start_listeners(agent_id, adapter, listeners, dir_publish)?;
+                start_listeners(agent_id, adapter, listeners)?;
             } else {
-                if let Some(opts) = dir_publish.as_ref() {
-                    publish_card_to_dir(
-                        agent_id,
-                        None,
-                        None,
-                        A2ABinding::Grpc,
-                        best_effort_did(agent_id).as_deref(),
-                        opts,
-                    )?;
-                }
                 println!("Adapter is running. Press Ctrl-C to stop.");
                 std::thread::park();
             }
@@ -329,36 +309,23 @@ fn serve_registered(
     tool: &str,
     adapter: Arc<dyn CliAdapter>,
     listeners: ListenerOptions,
-    dir_publish: Option<DirPublishOptions>,
 ) -> anyhow::Result<()> {
     let ListenerOptions {
         slim_endpoint,
         a2a_listen,
-        a2a_binding,
         ..
     } = listeners;
     if slim_endpoint.is_none() && a2a_listen.is_none() {
-        if let Some(opts) = dir_publish.as_ref() {
-            publish_card_to_dir(
-                tool,
-                None,
-                None,
-                a2a_binding,
-                best_effort_did(tool).as_deref(),
-                opts,
-            )?;
-        }
         println!("Adapter ready. Use 'agentbridge handoff' or 'agentbridge coordinate'.");
         return Ok(());
     }
-    start_listeners(tool, adapter, listeners, dir_publish)
+    start_listeners(tool, adapter, listeners)
 }
 
 fn start_listeners(
     tool: &str,
     adapter: Arc<dyn CliAdapter>,
     listeners: ListenerOptions,
-    dir_publish: Option<DirPublishOptions>,
 ) -> anyhow::Result<()> {
     let ListenerOptions {
         slim_endpoint,
@@ -377,13 +344,10 @@ fn start_listeners(
             .into_iter()
             .filter_map(|(name, addr)| addr.map(|addr| (name, addr)))
             .collect::<Vec<_>>(),
-        &[
-            ("the A2A listener", a2a_listen),
-            ("the Directory it's published to", dir_publish.as_ref().map(|opts| opts.server)),
-        ]
-        .into_iter()
-        .filter_map(|(name, addr)| addr.map(|addr| (name, addr)))
-        .collect::<Vec<_>>(),
+        &[("the A2A listener", a2a_listen)]
+            .into_iter()
+            .filter_map(|(name, addr)| addr.map(|addr| (name, addr)))
+            .collect::<Vec<_>>(),
     );
     // Don't announce an instance that can't start: the A2A address must be
     // free. Unannounced, SLIM still serves when a second listener fails.
@@ -449,7 +413,6 @@ fn start_listeners(
                     &http_listen,
                     http_slim.as_deref(),
                     a2a_binding,
-                    None,
                     false,
                     http_policy.as_deref(),
                     verbose,
@@ -485,7 +448,6 @@ fn start_listeners(
                 listen,
                 None,
                 a2a_binding,
-                dir_publish.as_ref(),
                 true,
                 admission_policy,
                 verbose,
@@ -508,7 +470,6 @@ fn start_listeners(
             },
             a2a_listen,
             a2a_binding,
-            dir_publish.as_ref(),
             admission_policy,
             verbose,
         )
@@ -519,7 +480,7 @@ fn start_listeners(
 
 /// Best-effort DID for `agent_id` when no SLIM listener is running to supply
 /// one: `Some(did)` iff DID auth is actually configured in the environment,
-/// `None` otherwise (the card is then published without an `authors` entry).
+/// `None` otherwise.
 fn best_effort_did(agent_id: &str) -> Option<String> {
     polis_identity::agent_identity_from_env(agent_id)
         .ok()
@@ -1400,8 +1361,8 @@ impl RequestHandler for AgentBridgeRequestHandler {
 /// Build the real, connectable `AgentCard` for an agentbridge adapter.
 ///
 /// Used both to answer local `get_extended_agent_card` A2A calls and as the
-/// card published to the Agent Directory — one source of truth for what
-/// this adapter's card looks like.
+/// card an announced listener serves to runtime discovery — one source of
+/// truth for what this adapter's card looks like.
 fn build_agent_card(
     agent_id: &str,
     did: Option<&str>,
@@ -1609,20 +1570,22 @@ struct SlimNode<'a> {
     advertised: &'a str,
 }
 
+/// SLIM accepts only `[a-z0-9-]` in a service name and `Service::new` panics on
+/// anything else, so the name carries no agent id: those hold `_` and capitals.
+fn listener_service_name() -> String {
+    format!("agentbridge-listener-{}", std::process::id())
+}
+
 fn run_slim_listener(
     agent_id: &str,
     adapter: Arc<dyn CliAdapter>,
     node: SlimNode<'_>,
     a2a_listen: Option<&str>,
     a2a_binding: A2ABinding,
-    dir_publish: Option<&DirPublishOptions>,
     admission_policy: Option<&Path>,
     verbose: bool,
 ) -> Result<(), String> {
-    let SlimNode {
-        dial: endpoint,
-        advertised,
-    } = node;
+    let SlimNode { dial: endpoint, .. } = node;
     require_sandbox_enforced(agent_id, endpoint)?;
     // Before any SLIM connection, so a refused mode leaves nothing half-started.
     // (`credential_gate` below stays where it was: it needs the listener's DID.)
@@ -1637,11 +1600,7 @@ fn run_slim_listener(
 
     let access = ClientAccess::from_env(Some(agent_id))?;
 
-    let service = Service::new(format!(
-        "agentbridge-listener-{}-{}",
-        agent_id,
-        std::process::id()
-    ));
+    let service = Service::new(listener_service_name());
     let connection_id = service
         .connect(access.client_config(endpoint))
         .map_err(|e| format!("SLIM connect failed: {e:?}"))?;
@@ -1703,15 +1662,6 @@ fn run_slim_listener(
             }
         }
     };
-
-    if let Some(opts) = dir_publish {
-        let did = (!did.is_empty()).then_some(did.as_str());
-        if let Err(e) =
-            publish_card_to_dir(agent_id, Some(advertised), a2a_listen, a2a_binding, did, opts)
-        {
-            eprintln!("[agentbridge] DIR publish failed: {e}");
-        }
-    }
 
     let server = Arc::new(Server::new_with_shared_rx_and_connection(
         app.inner(),
@@ -2328,11 +2278,10 @@ fn names_local_host(locator: &str) -> bool {
     host.parse::<std::net::IpAddr>().is_ok_and(is_local_ip) || host.eq_ignore_ascii_case("localhost")
 }
 
-/// Warn when something this agent publishes names a loopback/link-local
+/// Warn when something this agent advertises names a loopback/link-local
 /// address while something a caller already had to reach to learn about it —
-/// the A2A listener's own bind address, or the Directory server it's
-/// published to — is not: whoever got that far isn't on this host, and the
-/// local address is no use to them.
+/// the A2A listener's own bind address — is not: whoever got that far isn't
+/// on this host, and the local address is no use to them.
 ///
 /// Silent whenever every address involved is local too, which is the
 /// ordinary local-only setup (demos included) and needs no special-casing:
@@ -2454,7 +2403,6 @@ fn run_unicast_listener(
     // The SLIM endpoint served next to this listener, for the card.
     slim_endpoint: Option<&str>,
     a2a_binding: A2ABinding,
-    dir_publish: Option<&DirPublishOptions>,
     register_locally: bool,
     admission_policy: Option<&Path>,
     verbose: bool,
@@ -2501,14 +2449,6 @@ fn run_unicast_listener(
     } else {
         None
     };
-
-    if let Some(opts) = dir_publish {
-        if let Err(e) =
-            publish_card_to_dir(agent_id, None, Some(listen), a2a_binding, Some(did.as_str()), opts)
-        {
-            eprintln!("[agentbridge] DIR publish failed: {e}");
-        }
-    }
 
     let gate = credential_gate(admission_policy, &did, true)?;
     let ready = Arc::new(Notify::new());
@@ -2716,40 +2656,17 @@ async fn http_server(
     }
 }
 
-// ─── DIR publish ──────────────────────────────────────────────────────────────
-
-/// Publish `agent_id`'s real `AgentCard` — wrapped in DIR's `integration/a2a`
-/// OASF module shape, with `did` (if known) as the record's `authors` entry —
-/// to the Agent Directory.
-fn publish_card_to_dir(
-    agent_id: &str,
-    slim_endpoint: Option<&str>,
-    a2a_listen: Option<&str>,
-    a2a_binding: A2ABinding,
-    did: Option<&str>,
-    opts: &DirPublishOptions,
-) -> anyhow::Result<()> {
-    let card = build_agent_card(agent_id, did, slim_endpoint, a2a_listen, a2a_binding);
-    let card_json = serde_json::to_value(&card)?;
-    let record = agentbridge::dir_registry::wrap_agent_card(&card_json, did);
-
-    println!(
-        "Publishing AgentCard for '{agent_id}' to {}...",
-        opts.server
-    );
-    match agentbridge::dir_registry::publish_record(&record, opts.server, opts.gh_token) {
-        Ok(cid) => println!("Published. CID: {cid}"),
-        Err(DirError::DirctlNotFound) => {
-            println!("dirctl not found — skipping DIR publish.");
-            println!("Install: brew tap agntcy/dir https://github.com/agntcy/dir/ && brew install dirctl");
-        }
-        Err(e) => anyhow::bail!("DIR publish failed: {e}"),
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn listener_service_name_is_one_slim_accepts() {
+        let name = listener_service_name();
+        assert!(name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
+        Service::new(name);
+    }
+
     #[test]
     fn agent_is_named_after_its_profile_without_record_or_name() {
         let name = agent_name(None, None, "claude-code").unwrap();
@@ -2934,7 +2851,6 @@ mod tests {
                 admission_policy: None,
                 verbose: false,
             },
-            None,
         )
         .expect_err("no gemini profile");
         let msg = err.to_string();
@@ -5727,35 +5643,6 @@ test push ... FAILED
         ] {
             assert!(!names_local_host(networked), "{networked} should not be local");
         }
-    }
-
-    /// The scenario #616 reported: a loopback SLIM node reused as-is in a
-    /// record published to a real Directory.
-    #[test]
-    fn warns_when_the_slim_node_is_loopback_but_the_directory_is_not() {
-        let mut messages = Vec::new();
-        warn_on_unreachable_locators_into(
-            &[("SLIM node", "127.0.0.1:47660")],
-            &[("the Directory it's published to", "prod.gateway.ads.outshift.io:443")],
-            &mut messages,
-        );
-        assert_eq!(messages.len(), 1, "{messages:?}");
-        assert!(messages[0].contains("127.0.0.1:47660"), "{messages:?}");
-        assert!(messages[0].contains("prod.gateway.ads.outshift.io:443"), "{messages:?}");
-    }
-
-    /// The `dir-group-discovery.md` demo: a loopback SLIM node published to a
-    /// loopback Directory. Both are local, so nothing is wrong and nothing
-    /// should warn — the false positive a flag-gated rule would produce.
-    #[test]
-    fn stays_silent_when_the_directory_is_loopback_too() {
-        let mut messages = Vec::new();
-        warn_on_unreachable_locators_into(
-            &[("SLIM node", "127.0.0.1:47660")],
-            &[("the Directory it's published to", "localhost:8888")],
-            &mut messages,
-        );
-        assert!(messages.is_empty(), "{messages:?}");
     }
 
     /// #616's highest-rated case: no `--dir` flag at all, a card merely

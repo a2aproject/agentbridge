@@ -75,16 +75,24 @@ const OPEN_NEEDS_DID_KEY_TOKENS: &str =
 
 impl SlimAuth {
     /// DID auth for `agent`, trusting `member_dids` as the allow-list.
+    ///
+    /// `agent`'s own DID joins the list when `member_dids` leaves it out: SLIM's
+    /// MLS Welcome verifies every member credential, this agent's own among them,
+    /// so an allow-list without it never completes a join.
     pub fn did<'a, I>(agent: &AgentIdentity, member_dids: I) -> Result<Self, IdentityError>
     where
         I: IntoIterator<Item = &'a str>,
     {
+        let own_did = agent.did();
+        let mut dids: Vec<&str> = member_dids.into_iter().collect();
+        if !dids.contains(&own_did.as_str()) {
+            dids.push(own_did.as_str());
+        }
+        let jwks = jwks_from_dids(dids)?;
         Ok(SlimAuth::Did {
             signing_pem: agent.to_pkcs8_pem()?,
-            did: agent.did(),
-            members: SlimMembers::AllowList {
-                jwks: jwks_from_dids(member_dids)?,
-            },
+            did: own_did,
+            members: SlimMembers::AllowList { jwks },
             tokens: DidTokens::DidKey,
         })
     }
@@ -399,8 +407,9 @@ pub(crate) fn lock_slim_auth_env() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// Build DID-JWT auth for `agent_id`: derive the agent key from `human_seed` (via
-/// polis's HKDF agent derivation) and trust the comma-separated `member_dids` as the
-/// allow-list. Pure (no environment access) so it is easy to unit-test.
+/// polis's HKDF agent derivation) and trust the comma-separated `member_dids`, and
+/// the agent's own DID, as the allow-list. Pure (no environment access) so it is
+/// easy to unit-test.
 pub fn build_did_auth(
     human_seed: &[u8],
     member_dids: &str,
@@ -427,7 +436,8 @@ fn did_auth_for(agent: &AgentIdentity, member_dids: &str) -> Result<SlimAuth, Id
 ///
 /// Returns `Some(..)` iff `POLIS_AUTH=did`, in which case the agent key is
 /// derived from `POLIS_HUMAN_SEED` (or read from `POLIS_AGENT_KEY`) and the
-/// allow-list is `SLIM_MEMBER_DIDS` (comma-separated `did:key`s). Returns `None` for any other mode, signalling the
+/// allow-list is `SLIM_MEMBER_DIDS` (comma-separated `did:key`s) plus the agent's own
+/// DID. Returns `None` for any other mode, signalling the
 /// caller to fall back to its own shared secret. This is the single env contract
 /// shared by every `create_app` site.
 ///
@@ -605,18 +615,13 @@ pub fn build_did_auth_for_peer(
 fn did_auth_for_peer(agent: &AgentIdentity, peer_did: &str) -> Result<SlimAuth, IdentityError> {
     let peer_key = parse_did_key(peer_did)?;
     let own_did = agent.did();
-    let jwks = if peer_key.as_bytes() == &agent.verifying_key_bytes() {
-        // Dialling ourselves: one entry, not a duplicate `kid`.
-        jwks_from_dids([own_did.as_str()])?
+    // Dialling ourselves: one entry, not a duplicate `kid`.
+    let peer_did = if peer_key.as_bytes() == &agent.verifying_key_bytes() {
+        own_did.as_str()
     } else {
-        jwks_from_dids([peer_did, own_did.as_str()])?
+        peer_did
     };
-    Ok(SlimAuth::Did {
-        signing_pem: agent.to_pkcs8_pem()?,
-        did: own_did,
-        members: SlimMembers::AllowList { jwks },
-        tokens: DidTokens::DidKey,
-    })
+    SlimAuth::did(agent, [peer_did])
 }
 
 
@@ -829,6 +834,24 @@ mod tests {
         let members = format!("{}, {}", a.did(), p.did());
         let auth = build_did_auth(b"seed", &members, "agent-x").expect("did auth");
         assert!(matches!(auth, SlimAuth::Did { .. }));
+    }
+
+    #[test]
+    fn the_allow_list_always_holds_the_agents_own_did() {
+        let agent = AgentIdentity::derive(b"seed", "agent-x").unwrap();
+        let own = agent.did();
+        let peer = AgentIdentity::derive(b"seed", "peer").unwrap().did();
+
+        let left_out = build_did_auth(b"seed", &peer, "agent-x").unwrap();
+        assert_eq!(jwks_kids(&left_out), vec![peer.clone(), own.clone()]);
+
+        // Already listed: once, not twice.
+        let listed = build_did_auth(b"seed", &format!("{own},{peer}"), "agent-x").unwrap();
+        assert_eq!(jwks_kids(&listed), vec![own.clone(), peer.clone()]);
+
+        // The public constructor holds the same line, not only `build_did_auth`.
+        let direct = SlimAuth::did(&agent, [peer.as_str()]).unwrap();
+        assert_eq!(jwks_kids(&direct), vec![peer, own]);
     }
 
     #[test]

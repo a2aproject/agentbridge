@@ -86,10 +86,17 @@ shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" -
 shadictl --net-block --net-allow 127.0.0.1:47357 --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" -- \
   agentbridge register --tool opencode --slim-endpoint 127.0.0.1:47357
 
-# Publish an OASF record to the Agent Directory after registering
-# (a record needs at least one OASF skill)
-agentbridge register --tool claude-code \
-  --skill software_engineering/code_generation --dir-publish
+# Announce the agent to runtime discovery (dir-runtime) while it runs, so
+# `agentbridge list` and `slim group --members running:<skill>` find it. The
+# sandbox must be allowed to write dir-runtime's descriptor directory, and a
+# SLIM listener serves no card, so --card-listen adds one for dir-runtime to read.
+shadictl --net-block --net-allow 127.0.0.1:47357 --net-allow 127.0.0.1:19953 \
+  --net-allow schema.oasf.outshift.com:443 \
+  --read "$AGENTBRIDGE_TMP_DIR" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" \
+  --write ~/.agntcy/dir-runtime/workloads.d -- \
+  agentbridge register --tool claude-code --slim-endpoint 127.0.0.1:47357 \
+  --skill software_engineering/code_generation \
+  --card-listen 127.0.0.1:19953 --dir-announce
 
 # Run an agent skill from a DIR record: pull it from a local dirctl daemon and
 # give its agent skills to a harness started without your own configuration
@@ -126,7 +133,7 @@ What the agent card advertises:
 - `--version <semver>` is the agent's version (default: agentbridge's).
 - `--advertise-url <url>` is the address clients use for `--a2a-listen` when
   it differs from the listen address, e.g. a published container port.
-  Publishing a wildcard listen address (`0.0.0.0`) to DIR needs it.
+  Announcing a wildcard listen address (`0.0.0.0`) with `--dir-announce` needs it.
 - `--oasf-schema-url` and `--oasf-schema-version` (default
   `https://schema.oasf.outshift.com` 1.1.0) name the schema the skills and
   domains come from: the card's extension is
@@ -180,9 +187,6 @@ cd "$AGENTBRIDGE_TMP_DIR" && shadictl --net-block --read <repo> --allow "$AGENTB
 # (--runtime, default localhost:8888) reports, each labelled with its source
 agentbridge list
 agentbridge list --skill ai_ml_engineering/agent_orchestration/multi_agent_coordination
-
-# Published A2A agents: DIR records pushed by register --dir-publish
-agentbridge list --published --dir-server 127.0.0.1:8888
 
 # List listeners this machine started with register --slim-endpoint / --a2a-listen
 agentbridge list --local
@@ -334,7 +338,7 @@ belong to polis and keep their names for now.
 | `POLIS_AUTH` | — | Must be `did` — see below |
 | `POLIS_HUMAN_SEED` | — | Human root secret DID keys are derived from |
 | `POLIS_AGENT_KEY` | — | One agent's Ed25519 signing key (base64, 32 bytes), used instead of deriving it from `POLIS_HUMAN_SEED`. Set only one of the two. Usually injected from the secret store: `shadictl --inject-keychain agent_keys/<name>/private=POLIS_AGENT_KEY` |
-| `SLIM_MEMBER_DIDS` | — | Comma-separated `did:key` allow-list |
+| `SLIM_MEMBER_DIDS` | — | Comma-separated `did:key` allow-list; the agent's own DID is added to it. In a group every participant must list every other member, the moderator included |
 | `AGENTBRIDGE_MEMBER_HUMAN_DIDS` | — | Comma-separated human `did:key` allow-list: a listener runs a task only from an agent one of them has bound. A listener needs it or `--admission-policy` to start |
 | `AGENTBRIDGE_HUMAN_KEY` | — | The human's OpenSSH Ed25519 private key; every send signs a short-lived binding with it. Withheld from harnesses |
 | `AGENTBRIDGE_HUMAN_BINDING` | — | A binding certificate issued for one agent (agntcy/shadi#354), attached as it is; wins over `AGENTBRIDGE_HUMAN_KEY` for that agent |

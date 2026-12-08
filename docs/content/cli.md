@@ -4,7 +4,7 @@
 agentbridge <COMMAND>
 
   register        Register and start a CLI tool adapter
-  list            List available adapters (Agent Directory or this machine)
+  list            List running agents (on this machine or in dir-runtime)
   handoff         Hand off context from one CLI tool to another
   delegate        Delegate a single task to a remote agentbridge adapter over A2A/SLIM
   request-invite  Ask a channel's owner over A2A to let someone into the channel
@@ -34,7 +34,7 @@ docker run --network=none ... agentbridge register \
 | `--a2a-listen <HOST:PORT>` | Official A2A unicast listener. Loopback may be plaintext; any other bind requires `A2A_TLS_CERT` / `A2A_TLS_KEY` (TLS 1.3) |
 | `--a2a-binding <B>` | `grpc` (default), `jsonrpc`, or `http+json` |
 | `--admission-policy <FILE>` | Callers must present a credential it accepts |
-| `--dir-publish` | Publish an OASF record to the Agent Directory |
+| `--dir-announce` | Announce the agent to runtime discovery (dir-runtime) while it runs. Needs a listener |
 | `--verbose` | Print full request/response text rather than a one-line preview |
 
 Each distinct `--name` is its own identity, which is what lets one host run
@@ -57,8 +57,6 @@ agentbridge list --skill code-generation
 | `--local` | Listeners started on this host |
 | `--skill <OASF_SKILL>` | Only agents with this skill (repeatable). Listeners that aren't announced carry no skills and are left out |
 | `--runtime <ADDR>` | dir-runtime to ask for running agents (default `localhost:8888`) |
-| `--published` | Search DIR records instead of running agents — what was published, not what runs |
-| `--dir-server <ADDR>` | Agent Directory server (with `--published`) |
 
 ## `agentbridge handoff`
 

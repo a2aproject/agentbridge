@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.8.0...agntcy-agentbridge-transport-slim-v0.8.1) - 2026-12-07
+
+### Fixed
+
+- *(slim)* add an agent's own DID to its SLIM allow-list ([#151](https://github.com/agntcy/agentbridge/pull/151))
+
 ## [0.8.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.7.0...agntcy-agentbridge-transport-slim-v0.8.0) - 2026-12-06
 
 ### Added
