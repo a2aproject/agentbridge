@@ -18,53 +18,46 @@ permissions:
 
 jobs:
   # "Analyze rust" is a required check, so a workflow-level `paths:` filter
-  # would leave it pending forever. Its steps are skipped instead when a change
-  # touches only docs, as in ci.yml, and the check still reports. A push to
-  # main always scans, which keeps the alert baseline current.
+  # would leave it pending forever. Its steps are skipped instead when a pull
+  # request or merge group touches only docs (the same list as ci.yml), and
+  # the check still reports. Pushes, the schedule and manual runs skip this
+  # job and always scan, which keeps the alert baseline on main current.
   changes:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     outputs:
-      rust: ${{ steps.filter.outputs.rust }}
+      code: ${{ steps.filter.outputs.code }}
     steps:
+      # A pull request's files come from the API; a merge group's from git.
       - name: Checkout
+        if: github.event_name == 'merge_group'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - name: Detect docs-only changes
+      - name: Detect changes outside the docs
         id: filter
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          MQ_BASE: ${{ github.event.merge_group.base_sha }}
-          MQ_HEAD: ${{ github.event.merge_group.head_sha }}
-        run: |
-          set -uo pipefail
-          case "${GITHUB_EVENT_NAME}" in
-            pull_request) base="$PR_BASE" head="$PR_HEAD" ;;
-            merge_group) base="$MQ_BASE" head="$MQ_HEAD" ;;
-            *) echo "rust=true" >>"$GITHUB_OUTPUT"; exit 0 ;;
-          esac
-          changed=$(git diff --name-only "$base" "$head" 2>/dev/null)
-          # An empty or failed diff means we cannot tell: scan rather than skip.
-          if [ -z "$changed" ]; then
-            echo "rust=true" >>"$GITHUB_OUTPUT"; exit 0
-          fi
-          echo "Changed files:"; printf '%s\n' "$changed" | sed 's/^/  /'
-          # Same list as ci.yml: anything outside it scans.
-          if printf '%s\n' "$changed" | grep -qvE '(^docs/|\.md$|^LICENSE$|^CODEOWNERS$|^\.gitignore$|^\.github/ISSUE_TEMPLATE/)'; then
-            echo "rust=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "rust=false" >>"$GITHUB_OUTPUT"
-          fi
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: some-with-excludes
+          filters: |
+            code:
+              - '**'
+              - '!docs/**'
+              - '!**/*.md'
+              - '!LICENSE'
+              - '!CODEOWNERS'
+              - '!.gitignore'
+              - '!.github/ISSUE_TEMPLATE/**'
 
   analyze:
     name: Analyze ${{ matrix.language }}
     needs: changes
-    # A skipped required check counts as passed, so a failed `changes` job
-    # must not skip this one: run anyway, and scan Rust when its output is
-    # missing.
+    # A skipped required check counts as passed, so a skipped or failed
+    # `changes` job must not skip this one: run anyway, and scan Rust unless
+    # `changes` said the change is docs-only.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
@@ -85,18 +78,18 @@ jobs:
             build-mode: none
     steps:
       - name: Checkout repository
-        if: matrix.language != 'rust' || needs.changes.outputs.rust != 'false'
+        if: matrix.language != 'rust' || needs.changes.outputs.code != 'false'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Initialize CodeQL
-        if: matrix.language != 'rust' || needs.changes.outputs.rust != 'false'
+        if: matrix.language != 'rust' || needs.changes.outputs.code != 'false'
         uses: github/codeql-action/init@c16c0f3f2812ec4bb3750a5ed64873fe2ce0fbef # codeql-bundle-v2.26.3
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
       - name: Analyze
-        if: matrix.language != 'rust' || needs.changes.outputs.rust != 'false'
+        if: matrix.language != 'rust' || needs.changes.outputs.code != 'false'
         uses: github/codeql-action/analyze@c16c0f3f2812ec4bb3750a5ed64873fe2ce0fbef # codeql-bundle-v2.26.3
         with:
           category: "/language:${{ matrix.language }}"
