@@ -230,7 +230,7 @@ Under a container, with nothing from shadi:
 
 ```bash
 docker run --network=none ... agentbridge register --tool claude-code \
-  --command "$(pwd)" --a2a-listen "$SLIM_ENDPOINT"
+  --command "$(pwd)" --slim-endpoint "$SLIM_ENDPOINT"
 ```
 
 Or under [shadi](https://github.com/agntcy/shadi)'s `shadictl`, whose Seatbelt /

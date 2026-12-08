@@ -6,13 +6,6 @@ peers by **DID**, and treats `{binding, url}` as a locator that can change.
 Token-passing `NEXT` and the fifo `cargo test` outcome are the same as the
 [round-robin Rust demo](collab-rust.md) on SLIM.
 
-!!! warning "Does not run on a released binary yet"
-    `--a2a-listen` listeners refuse to start without `--admission-policy` or
-    `AGENTBRIDGE_MEMBER_HUMAN_DIDS` ([#82](https://github.com/agntcy/agentbridge/issues/82)).
-    With the variable set, `agentbridge delegate` cannot send the human binding
-    the listener then requires, so every task comes back `AUTH_REQUIRED`
-    ([#72](https://github.com/agntcy/agentbridge/issues/72)).
-
 It does **not** use paid coding CLIs. `copilot` and `codex` are the same
 demo-env DIDs as the SLIM run; the profile `bin` is a scripted
 [`a2a-grpc-stdio.py`](a2a-grpc-stdio.py)
@@ -30,11 +23,12 @@ TRANSPORT=http+json bash docs/content/demos/run-a2a-grpc-demo.sh
 
 That script:
 
-1. Registers `copilot` and `codex` with `--a2a-listen` and `--a2a-binding` (loopback HTTP, DID proof on the message).
-2. `delegate --to did:key:…` a `PING` and expects `PONG` (lease URL lookup).
-3. Sends a task to a **different** DID at copilot's URL and expects a reject — two agents can share a locator; `a2a-dst-did` selects who runs.
-4. Moves copilot to a new port, same DID, and `PING`s again by DID.
-5. Token-passes fifo (`REPLACE` + `NEXT`) until `cargo test` passes — the same finishing condition as SLIM collab.
+1. Makes a throwaway human for the run: an SSH Ed25519 key, removed when the script ends. The listeners admit only that human (`AGENTBRIDGE_MEMBER_HUMAN_DIDS`), since a `--a2a-listen` listener refuses to start without a human to admit or an `--admission-policy`. `delegate` signs `avatar`'s binding with the key, and so do the listeners for the `HANDOFF` they forward, so their sandbox can read the key's directory. That is fine for a throwaway key; keep a real one off the agents' host ([Security](../security.md#identity-spoofing-and-provenance-ambiguity)).
+2. Registers `copilot` and `codex` with `--a2a-listen` and `--a2a-binding` (loopback HTTP, DID proof on the message).
+3. `delegate --to did:key:…` a `PING` and expects `PONG` (lease URL lookup).
+4. Sends a task to a **different** DID at copilot's URL and expects a reject — two agents can share a locator; `a2a-dst-did` selects who runs.
+5. Moves copilot to a new port, same DID, and `PING`s again by DID.
+6. Token-passes fifo (`REPLACE` + `NEXT`) until `cargo test` passes — the same finishing condition as SLIM collab.
 
 Paid CLIs, same unicast path:
 
@@ -43,11 +37,14 @@ TRANSPORT=grpc PROBLEM=fifo bash docs/content/demos/run-collab-demo.sh
 TRANSPORT=jsonrpc PROBLEM=fifo bash docs/content/demos/run-collab-demo.sh
 ```
 
+These make the same throwaway human as step 1. The default SLIM run of that script needs none: its listeners admit only the DIDs in `SLIM_MEMBER_DIDS`.
+
 ## What this shows
 
 - **No SLIM node** — `register --a2a-listen 127.0.0.1:<port> --a2a-binding grpc|jsonrpc|http+json`. Identity is still `POLIS_AUTH=did` / `POLIS_HUMAN_SEED` / `SLIM_MEMBER_DIDS` from [demo-env.sh](demo-env.sh).
 - **DID is the name** — `list --local` prints `did=did:key:…` and a locator URI (`grpc://…`, `jsonrpc://…`, `http+json://…`). `delegate --to did:key:…` looks up the current locator. `--a2a-url` is a locator override only (`jsonrpc://host:port` or a bare `http://` plus `--a2a-binding`).
 - **NEXT over the same binding** — with `AGENTBRIDGE_A2A_FORWARD=1` the finishing listener dispatches `HANDOFF` to the peer named in `NEXT`, using that peer's lease locator and DID. Avatar only starts hop 1 and follows the choice for the next coding `delegate`.
+- **Admitted by human** — each task carries a binding the run's human signed for its sending agent, and a listener runs it only because that human is in `AGENTBRIDGE_MEMBER_HUMAN_DIDS`. Without the binding, the task comes back `AUTH_REQUIRED`.
 - **Sandbox** — `register --a2a-listen` still requires a sandbox that blocks network by default, such as [shadi](https://github.com/agntcy/shadi)'s `shadictl --net-block` plus `--net-allow` on each listen port (and the peer ports, so NEXT can connect), or `docker run --network=none` with those ports published.
 
 Loopback may be plaintext HTTP. Any other bind needs `A2A_TLS_CERT` / `A2A_TLS_KEY` (not `SLIM_TLS_*`). `https://` **gRPC** client TLS is not wired; JSON-RPC and HTTP+JSON can use HTTPS.

@@ -28,9 +28,9 @@ Run agentbridge agents as host processes and as Docker containers, and find them
   export DIRECTORY_CLIENT_SERVER_ADDRESS=localhost:8888
   ```
 
-- `agentbridge` built from this repository (`cargo build -p agntcy-agentbridge-cli`).
+- `agentbridge` on `PATH` ([install it](../../docs/content/install.md)).
 - For the host-side run below, a sandbox that blocks network by default — the
-  listeners refuse to start unconfined. `shadictl` is one, built from
+  listeners refuse to start unconfined. `shadictl` is one, installed from
   [agntcy/shadi](https://github.com/agntcy/shadi); it is no longer in this
   workspace. The container route needs none: it confines itself.
 - DID auth for the listener. Any seed works for trying this out; the member list must name at least one DID:

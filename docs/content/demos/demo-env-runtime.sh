@@ -59,18 +59,18 @@ export DIRECTORY_CLIENT_SERVER_ADDRESS=localhost:8888
 export PATH="$PWD/examples/agentbridge-container:$PATH"
 export AGENTBRIDGE_PROFILES_DIR="$PWD/examples/agentbridge-container/profiles"
 
-# The demo human's DID, from its key, with this checkout's build (an older
-# agentbridge elsewhere on PATH would print SLIM_HUMAN_DID instead). A
-# certificate in AGENTBRIDGE_HUMAN_BINDING would win over the key, and
-# SLIM_HUMAN_DID would answer for a build without the key, so both are cleared
-# for this lookup.
+# The demo human's DID, from its key, with the agentbridge on PATH (or
+# AGENTBRIDGE). A certificate in AGENTBRIDGE_HUMAN_BINDING would win over the
+# key, and SLIM_HUMAN_DID would answer for a build without the key, so both are
+# cleared for this lookup.
 unset AGENTBRIDGE_MEMBER_HUMAN_DIDS
-if [ ! -x "$PWD/target/debug/agentbridge" ]; then
-  echo "demo-env-runtime.sh: build agentbridge (cargo build -p agntcy-agentbridge-cli), then source this again" >&2
+demo_agentbridge="${AGENTBRIDGE:-$(command -v agentbridge || true)}"
+if [ -z "$demo_agentbridge" ] || [ ! -x "$demo_agentbridge" ]; then
+  echo "demo-env-runtime.sh: install agentbridge (docs/content/install.md) or set AGENTBRIDGE to one, then source this again" >&2
   demo_env_failed=1
 # whoami's own status is checked before its output is parsed.
 elif ! demo_identity="$(AGENTBRIDGE_HUMAN_BINDING='' SLIM_HUMAN_DID='' AGENTBRIDGE_HUMAN_KEY="$DEMO_HUMAN_KEY" \
-    "$PWD/target/debug/agentbridge" slim whoami)"; then
+    "$demo_agentbridge" slim whoami)"; then
   echo "demo-env-runtime.sh: could not read the human DID of $DEMO_HUMAN_KEY (see the error above)" >&2
   demo_env_failed=1
 else
@@ -82,7 +82,7 @@ else
        demo_env_failed=1 ;;
   esac
 fi
-unset demo_identity
+unset demo_identity demo_agentbridge
 
 # The status of `source`: non-zero when a step above failed.
 [ -z "$demo_env_failed" ]

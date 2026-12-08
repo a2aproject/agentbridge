@@ -33,6 +33,12 @@ case "$TRANSPORT" in
   *) echo "TRANSPORT must be grpc, jsonrpc, or http+json (got $TRANSPORT)"; exit 1 ;;
 esac
 
+# The listeners admit only this run's human (demo_human, demo-bin.sh).
+# `delegate` signs avatar's binding with its key, and the listeners sign
+# theirs for the HANDOFF they forward to the peer named in NEXT, so their
+# sandbox can read the key's directory too: fine for a throwaway key only.
+demo_human || { rm -rf "${HUMAN_DIR:-}"; exit 1; }
+
 LOG="$AGENTBRIDGE_TMP_DIR/logs"; mkdir -p "$LOG"
 WS="$AGENTBRIDGE_TMP_DIR/workspace"; mkdir -p "$WS"
 PROFILES="$AGENTBRIDGE_TMP_DIR/profiles"; mkdir -p "$PROFILES"
@@ -85,11 +91,11 @@ NET_ALLOW_FLAGS=(
 register_one() {
   local id="$1" listen="$2"
   env -u SLIM_ENDPOINT \
-    POLIS_AGENT_ID="$id" TMPDIR="$AGENTBRIDGE_TMP_DIR" \
+    POLIS_AGENT_ID="$id" TMPDIR="$AGENTBRIDGE_TMP_DIR" AGENTBRIDGE_HUMAN_KEY="$HUMAN_KEY" \
     AGENTBRIDGE_A2A_FORWARD=1 AGENTBRIDGE_A2A_PEERS="$AGENTBRIDGE_A2A_PEERS" \
     AGENTBRIDGE_PROFILES_DIR="$PROFILES" PYTHONDONTWRITEBYTECODE=1 \
     "$BIN" --net-block "${NET_ALLOW_FLAGS[@]}" \
-    --read "$AGENTBRIDGE_TMP_DIR" --write "$AGENTBRIDGE_TMP_DIR" \
+    --read "$AGENTBRIDGE_TMP_DIR" --write "$AGENTBRIDGE_TMP_DIR" --read "$HUMAN_DIR" \
     --read "$PWD" --read "$HOME" --read /usr --read /opt/homebrew --read /Library \
     --read "$(dirname "$AB")" --read "$(dirname "$BIN")" -- \
     "$AB" register --tool "$id" --command "$WS" --a2a-listen "$listen" \
@@ -138,6 +144,7 @@ cleanup() {
     kill -INT "$p" 2>/dev/null
     wait "$p" 2>/dev/null
   done
+  rm -rf "$HUMAN_DIR"
 }
 trap cleanup EXIT
 
@@ -154,14 +161,14 @@ COPILOT_URL="$(lease_field copilot url)"
 [ -n "$COPILOT_DID" ] && [ -n "$COPILOT_URL" ] || { echo "missing copilot lease"; exit 1; }
 
 step "1/4 echo PONG by DID (locator from lease)..."
-env POLIS_AGENT_ID=avatar "$AB" delegate "PING from avatar" \
+env POLIS_AGENT_ID=avatar AGENTBRIDGE_HUMAN_KEY="$HUMAN_KEY" "$AB" delegate "PING from avatar" \
   --to "$COPILOT_DID" --agent-id avatar \
   >"$LOG/echo.raw" 2>&1 || true
 strip <"$LOG/echo.raw" | sed 's/^/  /'
 grep -q "PONG" "$LOG/echo.raw" || { echo "expected PONG"; exit 1; }
 
 step "2/4 dest DID mismatch is rejected (URL is only a locator)..."
-env POLIS_AGENT_ID=avatar "$AB" delegate "PING should not run" \
+env POLIS_AGENT_ID=avatar AGENTBRIDGE_HUMAN_KEY="$HUMAN_KEY" "$AB" delegate "PING should not run" \
   --to "did:key:zWrongDestinationDidxxxxxxxxxxxxxxxxxxxxxxxx" \
   --a2a-url "$COPILOT_URL" --agent-id avatar \
   >"$LOG/mismatch.raw" 2>&1 || true
@@ -195,7 +202,7 @@ done
 MOVED_URL="$(lease_field copilot url)"
 step "  copilot moved $COPILOT_URL → $MOVED_URL (did=$COPILOT_DID)"
 [ "$MOVED_URL" != "$COPILOT_URL" ] || { echo "expected a new listen URL"; cat "$LOG/copilot-agent.log" | tail -n 30; exit 1; }
-env POLIS_AGENT_ID=avatar "$AB" delegate "PING after move" \
+env POLIS_AGENT_ID=avatar AGENTBRIDGE_HUMAN_KEY="$HUMAN_KEY" "$AB" delegate "PING after move" \
   --to "$COPILOT_DID" --agent-id avatar \
   >"$LOG/moved.raw" 2>&1 || true
 strip <"$LOG/moved.raw" | sed 's/^/  /'
@@ -321,7 +328,7 @@ while [ "$hop" -lt "$max_hops" ]; do
   cp "$SRC" "$before"
   build_prompt "$GOAL" "$SRC" "$TESTLOG" "$agent" "$hop" >"$prompt_file"
   step "  hop $hop / $max_hops → $agent"
-  env POLIS_AGENT_ID=avatar "$AB" delegate "$(cat "$prompt_file")" \
+  env POLIS_AGENT_ID=avatar AGENTBRIDGE_HUMAN_KEY="$HUMAN_KEY" "$AB" delegate "$(cat "$prompt_file")" \
     --to "$agent" --agent-id avatar \
     >"$raw_file" 2>&1 || true
   reply="$LOG/${turn_id}.reply"

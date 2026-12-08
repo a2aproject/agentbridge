@@ -55,7 +55,9 @@ listener A2A-dispatches `NEXT` to the chosen peer → apply-capped-edit →
 
 `TRANSPORT=grpc` (or `jsonrpc` / `http+json`) skips the SLIM node and uses
 `register --a2a-listen --a2a-binding` plus DID→locator lookup for the same
-fifo/lru finishing condition. A no-CLI loopback run that reproduces that
+fifo/lru finishing condition. Those listeners admit only a throwaway human the
+script makes for the run, whose key signs every task's binding (see
+[A2A unicast](a2a-grpc.md)). A no-CLI loopback run that reproduces that
 fifo `cargo test` outcome is [A2A unicast](a2a-grpc.md)
 ([sample run](a2a-grpc-sample.md)).
 

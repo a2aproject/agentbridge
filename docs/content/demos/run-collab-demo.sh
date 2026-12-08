@@ -62,9 +62,17 @@ USER_TLS_CERT="${SLIM_TLS_CERT:-}"
 USER_TLS_KEY="${SLIM_TLS_KEY:-}"
 # shellcheck source=/dev/null
 source docs/content/demos/demo-env.sh
+HUMAN_DIR=""
 if unicast_transport; then
   # clap register --slim-endpoint reads SLIM_ENDPOINT. Unicast-only must not dual-listen.
   unset SLIM_ENDPOINT
+  # The unicast listeners admit only this run's human (demo_human,
+  # demo-bin.sh). `delegate` signs avatar's binding with its key, and the
+  # listeners sign theirs for the HANDOFF they forward to the peer named in
+  # NEXT, so their sandbox can read the key's directory too: fine for a
+  # throwaway key only.
+  demo_human || { rm -rf "${HUMAN_DIR:-}"; exit 1; }
+  export AGENTBRIDGE_HUMAN_KEY="$HUMAN_KEY"
 elif remote_slim; then
   export SLIM_TLS_CERT="$USER_TLS_CERT" SLIM_TLS_KEY="$USER_TLS_KEY"
   if [ -z "${SLIM_AUTH_TOKEN_FILE:-}" ] && [ -z "$SLIM_TLS_CERT" ]; then
@@ -98,7 +106,7 @@ if remote_slim; then
   step "remote SLIM node: $SLIM_ENDPOINT"
 elif ! unicast_transport; then
   step "starting SLIM node..."
-  "$BIN" slim start-node >"$LOG/node.log" 2>&1 &
+  "$AB" slim start-node >"$LOG/node.log" 2>&1 &
   NODE_PID=$!
   sleep 2
 fi
@@ -153,6 +161,9 @@ if [ -n "${COLLAB_NET_ALLOW:-}" ]; then
 fi
 
 EXTRA_READ=()
+if [ -n "$HUMAN_DIR" ]; then
+  EXTRA_READ+=(--read "$HUMAN_DIR")
+fi
 if [ -n "${AGENTBRIDGE_PROFILES_DIR:-}" ]; then
   EXTRA_READ+=(--read "$AGENTBRIDGE_PROFILES_DIR" --read "$PWD")
 fi
@@ -177,6 +188,9 @@ for a in "${AGENTS[@]}"; do
   )
   if [ -n "${AGENTBRIDGE_PROFILES_DIR:-}" ]; then
     register_env+=(AGENTBRIDGE_PROFILES_DIR="$AGENTBRIDGE_PROFILES_DIR")
+  fi
+  if [ -n "$HUMAN_DIR" ]; then
+    register_env+=(AGENTBRIDGE_HUMAN_KEY="$HUMAN_KEY")
   fi
   env "${register_env[@]}" \
     "$BIN" --net-block "${NET_ALLOW_FLAGS[@]}" \
@@ -403,7 +417,7 @@ run_problem() {
 
     step "problem $name — hop $hop / $max_hops → $agent (max 2 lines; agent picks next)"
     env POLIS_AGENT_ID=avatar "$AB" delegate "$(cat "$prompt_file")" \
-      --to "$agent" --agent-id avatar --endpoint "$SLIM_ENDPOINT" \
+      --to "$agent" --agent-id avatar ${SLIM_ENDPOINT:+--endpoint "$SLIM_ENDPOINT"} \
       >"$raw_file" 2>&1 || true
     extract_response <"$raw_file" >"$LOG/${turn_id}.reply"
 
@@ -486,6 +500,7 @@ case "$PROBLEM" in
 esac
 
 for p in "${REGISTER_PIDS[@]}"; do kill -INT "$p" 2>/dev/null; wait "$p" 2>/dev/null; done
+[ -z "$HUMAN_DIR" ] || rm -rf "$HUMAN_DIR"
 if [ -n "$NODE_PID" ]; then
   kill "$NODE_PID" 2>/dev/null
   wait "$NODE_PID" 2>/dev/null

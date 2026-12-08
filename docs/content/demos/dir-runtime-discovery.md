@@ -6,14 +6,6 @@ running A2A agent with `agentbridge register --record`, and finds it again by
 skill through runtime discovery: the registry of running workloads that
 `dirctl daemon` keeps next to Directory's registry of records.
 
-!!! warning "Does not run on a released binary yet"
-    `--a2a-listen` listeners refuse to start without `--admission-policy` or
-    `AGENTBRIDGE_MEMBER_HUMAN_DIDS` ([#82](https://github.com/agntcy/agentbridge/issues/82)),
-    and `agentbridge delegate --human-key`, which sends the human binding the
-    listener then requires ([#72](https://github.com/agntcy/agentbridge/issues/72)),
-    isn't in a release yet. Until it is, build agentbridge from `main`
-    (`cargo build -p agntcy-agentbridge-cli`) and put `target/debug` first on `PATH`.
-
 It complements the [Agent Directory Discovery Demo](dir-group-discovery.md),
 which forms a SLIM group from announced agents. This demo keeps Directory for
 what is built once (the skill record) and runtime discovery for what runs (the
@@ -165,8 +157,8 @@ In fish, start a shell that inherits it with
   refuses to start with no human to admit and no `--admission-policy`.
   `delegate --human-key "$DEMO_HUMAN_KEY"` signs that binding for every task.
   The key stays outside what the sandbox grants, so no harness can read it.
-  The script reads the DID with `agentbridge slim whoami`, so build agentbridge
-  before sourcing it.
+  The script reads the DID with `agentbridge slim whoami`, so install
+  agentbridge before sourcing it (or set `AGENTBRIDGE` to another build).
 - **`AGENTBRIDGE_TMP_DIR`**, the demo's working state, as a real path: each run's
   harness configuration (`agentbridge-record/`), the registry of local
   listeners (`agentbridge-local/`) and the harnesses' work directory
