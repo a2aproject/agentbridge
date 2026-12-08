@@ -1475,11 +1475,14 @@ fn require_sandbox_enforced(agent_id: &str, endpoint: &str) -> Result<(), String
     if agentbridge::confinement::network_confined() {
         return Ok(());
     }
+    // The allow-list is enforced per port and reads an entry as `host:port`, so
+    // a scheme-bearing endpoint has to lose it here or the entry looks portless.
+    let allow = super::announce::slim_node(endpoint);
     Err(format!(
         "agentbridge register --slim-endpoint / --a2a-listen requires a sandbox that blocks \
          network by default — a remote-reachable listener must not execute tasks \
          unsandboxed. Launch under one, for example:\n\n  \
-         shadictl --net-block --net-allow {endpoint} -- agentbridge register --tool {agent_id} \
+         shadictl --net-block --net-allow {allow} -- agentbridge register --tool {agent_id} \
          --slim-endpoint {endpoint} ...\n  \
          docker run --network=none ... agentbridge register --tool {agent_id} \
          --a2a-listen {endpoint} ...\n"
@@ -1598,7 +1601,7 @@ fn run_slim_listener(
         allowed_human_dids().len(),
     )?;
 
-    let access = ClientAccess::from_env(Some(agent_id))?;
+    let access = ClientAccess::from_env(Some(agent_id), endpoint)?;
 
     let service = Service::new(listener_service_name());
     let connection_id = service
@@ -2868,6 +2871,14 @@ mod tests {
         assert!(err.contains("network by default"));
         assert!(err.contains("--tool copilot"));
         assert!(err.contains("127.0.0.1:47357"));
+
+        let err = require_sandbox_enforced("copilot", "http://slim-dp:46367")
+            .expect_err("must reject when not running under any sandbox");
+        assert!(
+            err.contains("--net-allow slim-dp:46367"),
+            "a scheme-less entry is the only form the allow-list reads: {err}"
+        );
+        assert!(err.contains("--slim-endpoint http://slim-dp:46367"), "{err}");
 
         // The gate asks the kernel, so the `SHADI_SANDBOX_*` variables carry no authority:
         // exporting them by hand must change nothing.
@@ -5909,7 +5920,7 @@ test push ... FAILED
     ) {
         open_admission_gate_check(admission, false, allowed_human_dids().len()).unwrap();
         let service = Service::new(format!("echo-listener-{agent_id}"));
-        let access = ClientAccess::from_env(Some(agent_id)).unwrap();
+        let access = ClientAccess::from_env(Some(agent_id), endpoint).unwrap();
         let connection_id = service.connect(access.client_config(endpoint)).unwrap();
         let ListenerApp { app, did, .. } =
             open_listener_app(&service, agent_id, connection_id, admission).unwrap();
@@ -6262,7 +6273,7 @@ test push ... FAILED
 
         let service = Service::new(format!("text-sender-{agent_id}-{}", std::process::id()));
         let sent = (|| -> Result<a2a::SendMessageResponse, String> {
-            let access = ClientAccess::from_env(Some(agent_id))?;
+            let access = ClientAccess::from_env(Some(agent_id), endpoint)?;
             let connection_id = service
                 .connect(access.client_config(endpoint))
                 .map_err(|e| e.to_string())?;

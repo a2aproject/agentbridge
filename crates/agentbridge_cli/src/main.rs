@@ -61,6 +61,9 @@ enum Cmd {
         /// Start a SLIM A2A listener so remote callers can reach this adapter.
         /// Authenticates via DID/keys (POLIS_AUTH=did, POLIS_HUMAN_SEED,
         /// SLIM_MEMBER_DIDS) — shared secrets are not supported.
+        /// The node is dialled over TLS unless the address names `http://`,
+        /// which says TLS ends before it (an ingress, or a listener reachable
+        /// only from inside a cluster).
         #[arg(long, env = "SLIM_ENDPOINT")]
         slim_endpoint: Option<String>,
 
