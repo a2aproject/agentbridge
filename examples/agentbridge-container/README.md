@@ -45,7 +45,6 @@ Run agentbridge agents as host processes and as Docker containers, and find them
   grants, and list its DID. `delegate --human-key` signs with it:
 
   ```sh
-  export PATH="$PWD/target/debug:$PATH"
   export DEMO_HUMAN_KEY="${DEMO_HUMAN_KEY:-$HOME/.config/agentbridge-demo/human_ed25519}"
   if [ ! -f "$DEMO_HUMAN_KEY" ]; then
     (umask 077 && mkdir -p "$(dirname "$DEMO_HUMAN_KEY")" \
@@ -54,7 +53,7 @@ Run agentbridge agents as host processes and as Docker containers, and find them
   unset AGENTBRIDGE_MEMBER_HUMAN_DIDS
   AGENTBRIDGE_MEMBER_HUMAN_DIDS="$(
     AGENTBRIDGE_HUMAN_BINDING='' SLIM_HUMAN_DID='' AGENTBRIDGE_HUMAN_KEY="$DEMO_HUMAN_KEY" \
-      "$PWD/target/debug/agentbridge" slim whoami |
+      agentbridge slim whoami |
       awk '$1 == "human:" && $2 ~ /^did:key:/ {print $2}'
   )"
   export AGENTBRIDGE_MEMBER_HUMAN_DIDS="${AGENTBRIDGE_MEMBER_HUMAN_DIDS:?could not read the demo human DID}"
@@ -64,7 +63,7 @@ Run agentbridge agents as host processes and as Docker containers, and find them
 
 ```sh
 export AGENTBRIDGE_PROFILES_DIR=$PWD/examples/agentbridge-container/profiles
-export PATH=$PWD/target/debug:$PWD/examples/agentbridge-container:$PATH   # agentbridge, shadictl, fake-harness
+export PATH=$PWD/examples/agentbridge-container:$PATH   # fake-harness
 export FAKE_HARNESS_SKILLS=software_engineering/code_debugging/error_handling   # what fake-harness prints
 
 (umask 077 && mkdir -p ~/.agntcy/dir-runtime/workloads.d)   # shadictl refuses a grant that isn't there

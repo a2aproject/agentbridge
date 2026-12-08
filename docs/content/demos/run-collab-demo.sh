@@ -63,6 +63,26 @@ USER_TLS_KEY="${SLIM_TLS_KEY:-}"
 # shellcheck source=/dev/null
 source docs/content/demos/demo-env.sh
 HUMAN_DIR=""
+NODE_PID=""
+REGISTER_PIDS=()
+# Stop the listeners before removing the key they sign with; runs on Ctrl-C
+# and SIGTERM too.
+cleanup() {
+  local p
+  for p in "${REGISTER_PIDS[@]:-}"; do
+    [ -n "$p" ] || continue
+    kill -INT "$p" 2>/dev/null
+    wait "$p" 2>/dev/null
+  done
+  REGISTER_PIDS=()
+  if [ -n "$NODE_PID" ]; then
+    kill "$NODE_PID" 2>/dev/null
+    wait "$NODE_PID" 2>/dev/null
+    NODE_PID=""
+  fi
+  [ -z "$HUMAN_DIR" ] || rm -rf "$HUMAN_DIR"
+}
+trap cleanup EXIT
 if unicast_transport; then
   # clap register --slim-endpoint reads SLIM_ENDPOINT. Unicast-only must not dual-listen.
   unset SLIM_ENDPOINT
@@ -101,7 +121,6 @@ step "logs: $LOG"
 step "watch live:  bash docs/content/demos/watch-collab-demo.sh"
 step "transport: $TRANSPORT"
 
-NODE_PID=""
 if remote_slim; then
   step "remote SLIM node: $SLIM_ENDPOINT"
 elif ! unicast_transport; then
@@ -112,7 +131,6 @@ elif ! unicast_transport; then
 fi
 
 step "registering ${#AGENTS[@]} agentbridge adapters..."
-REGISTER_PIDS=()
 # Copilot/Codex inherit TMPDIR; pin it to the writable demo tree.
 export TMPDIR="$AGENTBRIDGE_TMP_DIR"
 # HOME stays read-only. These CLI state dirs need write for token refresh
@@ -499,12 +517,7 @@ case "$PROBLEM" in
   *) echo "PROBLEM must be lru, fifo, or both"; STATUS=2 ;;
 esac
 
-for p in "${REGISTER_PIDS[@]}"; do kill -INT "$p" 2>/dev/null; wait "$p" 2>/dev/null; done
-[ -z "$HUMAN_DIR" ] || rm -rf "$HUMAN_DIR"
-if [ -n "$NODE_PID" ]; then
-  kill "$NODE_PID" 2>/dev/null
-  wait "$NODE_PID" 2>/dev/null
-fi
+cleanup
 
 echo
 echo "================ local listeners ================"

@@ -38,6 +38,7 @@ esac
 # theirs for the HANDOFF they forward to the peer named in NEXT, so their
 # sandbox can read the key's directory too: fine for a throwaway key only.
 demo_human || { rm -rf "${HUMAN_DIR:-}"; exit 1; }
+trap 'rm -rf "$HUMAN_DIR"' EXIT   # replaced by cleanup once listeners start
 
 LOG="$AGENTBRIDGE_TMP_DIR/logs"; mkdir -p "$LOG"
 WS="$AGENTBRIDGE_TMP_DIR/workspace"; mkdir -p "$WS"

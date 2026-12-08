@@ -40,12 +40,20 @@ skipped.
 
 ## 2. Find out who you are
 
+An agent's DID comes from a key: `POLIS_HUMAN_SEED`, from which every agent's
+DID is derived, or one agent's own `POLIS_AGENT_KEY`. Set one, with
+`POLIS_AUTH=did`, in every shell you run the steps below from:
+
 ```bash
+export POLIS_AUTH=did POLIS_HUMAN_SEED=my-local-seed
 agentbridge slim whoami
 ```
 
 Prints this agent's SLIM name, role and DID. The DID is the portable name —
-URLs are locators and can change.
+URLs are locators and can change. Without `POLIS_AUTH=did`, `whoami` shows
+`auth: shared-secret` and no DID. See
+[DID authentication](agentbridge.md#did-authentication) for keeping the seed
+out of the agent's environment.
 
 ## 3. Expose a local tool
 
@@ -67,6 +75,8 @@ SSH Ed25519 key; use a dedicated one, not your main SSH key. Its DID is the
 ```bash
 AGENTBRIDGE_HUMAN_KEY=~/.ssh/agentbridge_ed25519 agentbridge slim whoami
 ```
+
+`whoami` prints the `human:` line only with the step 2 identity set.
 
 Any sandbox satisfies the check — Docker, `unshare -n`, systemd with
 `PrivateNetwork=`, gVisor, Firejail, or `shadictl --net-block`. AgentBridge
