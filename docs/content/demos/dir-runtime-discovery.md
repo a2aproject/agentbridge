@@ -6,13 +6,6 @@ running A2A agent with `agentbridge register --record`, and finds it again by
 skill through runtime discovery: the registry of running workloads that
 `dirctl daemon` keeps next to Directory's registry of records.
 
-!!! warning "Does not run on a released binary yet"
-    `--a2a-listen` listeners refuse to start without `--admission-policy` or
-    `AGENTBRIDGE_MEMBER_HUMAN_DIDS` ([#82](https://github.com/agntcy/agentbridge/issues/82)).
-    With the variable set, `agentbridge delegate` cannot send the human binding
-    the listener then requires, so every task comes back `AUTH_REQUIRED`
-    ([#72](https://github.com/agntcy/agentbridge/issues/72)).
-
 It complements the [Agent Directory Discovery Demo](dir-group-discovery.md),
 which forms a SLIM group from announced agents. This demo keeps Directory for
 what is built once (the skill record) and runtime discovery for what runs (the
@@ -21,6 +14,62 @@ agent instance), so stopping an agent removes it from discovery.
 The agents use a stand-in harness, `fake-harness`
 (`examples/agentbridge-container`), which answers without a model and prints
 the skills it was given, so nothing here spends tokens.
+
+## Record, agent, card and workload
+
+Four things in this demo describe the same agent, and they are easy to mix
+up. Every step below creates, reads or removes one of them.
+
+| | What it is | Where it lives | How long it lasts |
+| --- | --- | --- | --- |
+| **DIR record** | An [OASF](https://schema.oasf.outshift.com) description of something built once. Here it is an agent skill: `code-review`, its `SKILL.md` and its OASF skill and domain classes. It is content-addressed by its CID and can be signed. It doesn't run and has no address. | The Directory node (`dirctl import`, `dirctl info`, `dirctl pull`) | Until it is deleted. A new version is a new record with a new CID. |
+| **Agent** | The running `agentbridge register` process: a harness given the record's skills, serving A2A in a sandbox. It has a name (`code-review-fake-harness-isolated`) and a DID derived from that name. | Your machine, or a container | While the process runs |
+| **A2A agent card** | The agent's description of itself in A2A's format: name, version, URL and transport. The record's OASF classes go into the card's `discovery` extension. | Served by the agent at `/.well-known/agent-card.json` | Built when the agent starts, gone when it stops |
+| **Workload** | dir-runtime's entry for one running instance: whether it is a process or a container, its locators (where to reach it), its DID, the CID of the record it was built from, and the card that dir-runtime fetched from it. | dir-runtime, read with `dirctl runtime list` | From `--dir-announce` until the agent stops |
+
+How they connect:
+
+```text
+DIR record  code-review (CID baeare…)              Directory: built once
+    │
+    │  register --record: resolve, pull, verify, write the skills into the harness
+    ▼
+agent  code-review-fake-harness-isolated           your machine: running
+did:key:z6Mk…
+    │                                │
+    │ serves                         │ --dir-announce writes a descriptor:
+    ▼                                ▼ PID, locators, DID, record CID
+A2A card ──── fetched by dir-runtime ───▶ workload  code-review-…-<DID suffix>-<PID>
+                                                    dir-runtime: while it runs
+```
+
+What follows from this:
+
+- **You search records for things to run, and workloads for agents to talk
+  to.** A record has no address, so you can't send it a task. A workload has
+  locators. `dirctl search` finds records; `dirctl runtime list` finds
+  workloads (step 4).
+- **A2A is how you talk to the agent.** `agentbridge delegate` sends an A2A
+  task to the URL the workload lists (step 5). The card is A2A's format and the
+  record is OASF's. The two meet in the card's `discovery` extension, which
+  carries the record's OASF classes. The card's own A2A `skills` list stays
+  empty.
+- **One record, many agents.** The same record run on two harnesses gives two
+  agents, with two names, two DIDs, two cards and two workloads (step 6). Each
+  workload points back to the record by its CID
+  (`org.agntcy/agent-record`).
+- **A restart is a new workload of the same agent.** The PID in the workload
+  ID changes, but the name and the DID don't.
+- **The record outlives the agent, and the card doesn't.** agentbridge never
+  pushes the card to Directory. It exists only while the agent serves it, and
+  stopping the agent removes its workload. A card someone else publishes as a
+  Directory record (`dirctl import --type=a2a`) stays listed after its agent
+  stops, and you can't run one with `--record`: there is no skill in it to
+  give a harness (step 10).
+- **Each one answers a different trust question.** The record's signature
+  says who published the skill (step 3). The DID says which agent you are
+  talking to. The human binding says whose agent sent the task (step 5). For
+  now, the workload is only what the agent says about itself (step 4).
 
 ## What this demo shows
 
@@ -63,18 +112,16 @@ the skills it was given, so nothing here spends tokens.
     sandbox that blocks network by default, so `docker run --network=none` works
     too; the `--net-allow` grants below then become published ports.
 
-2. Build dirctl with runtime discovery (dirctl daemon + dirctl runtime list)
+2. Install dirctl 1.9.0 or later (dirctl daemon + dirctl runtime list)
 
     ```bash
-    git clone https://github.com/agntcy/dir.git ../dir
-    (cd ../dir/cli && go build -o "$HOME/go/bin/dirctl-dev" .)
+    brew install dirctl
+    git clone https://github.com/agntcy/dir.git ../dir   # for the sample skill in step 2
     ```
 
-`dirctl runtime list` and process discovery in `dirctl daemon` ship with Directory
-1.8.0. The JSON output used here
-([agntcy/dir#2366](https://github.com/agntcy/dir/pull/2366)) and the clean-up
-of stale descriptors ([agntcy/dir#2373](https://github.com/agntcy/dir/pull/2373))
-are on `main` but not in a release yet, so build `dirctl` from `main` as above.
+`dirctl runtime list`, its JSON output and process discovery in `dirctl daemon`
+are all in Directory 1.9.0. To use a `dirctl` you built yourself, set `DIRCTL`
+to its path before sourcing the environment below.
 
 !!! note "Runtime discovery is local for now"
     The runtime discovery API is served by `dirctl daemon`, which runs Directory's
@@ -83,10 +130,10 @@ are on `main` but not in a release yet, so build `dirctl` from `main` as above.
     ([agntcy/dir#2309](https://github.com/agntcy/dir/issues/2309)), so `dirctl runtime list` against it answers
     `Unimplemented`. Everything below uses a local `dirctl daemon`.
 
-!!! note "Build dirctl outside /tmp"
+!!! note "Keep dirctl outside /tmp"
     `shadictl`'s sandbox refuses to run programs through the `/tmp` symlink, so a
     `dirctl` there fails inside `shadictl` with `Operation not permitted`. Use
-    a path under `$HOME` (as above) or `/private/tmp/…`.
+    a path under `$HOME`, Homebrew's, or `/private/tmp/…`.
 
 ## 1. Shared environment (every terminal)
 
@@ -102,17 +149,24 @@ In fish, start a shell that inherits it with
 
 - **DID auth** (`POLIS_AUTH=did`, `POLIS_HUMAN_SEED`), and
   `SLIM_MEMBER_DIDS` with the `avatar` DID `agentbridge delegate` signs as.
-  It restricts SLIM sessions only. An `--a2a-listen` listener needs
-  `--admission-policy` or `AGENTBRIDGE_MEMBER_HUMAN_DIDS` to start at all, and the
-  variable makes it require a binding from a listed human (see the note at the
-  top).
+  It restricts SLIM sessions only.
+- **The demo's human**: `DEMO_HUMAN_KEY`, an SSH Ed25519 key made for this
+  demo on first use (`~/.config/agentbridge-demo/human_ed25519`, no
+  passphrase), and `AGENTBRIDGE_MEMBER_HUMAN_DIDS`, its `did:key`. A listener runs a
+  task only from an agent that a listed human has bound to themselves, and
+  refuses to start with no human to admit and no `--admission-policy`.
+  `delegate --human-key "$DEMO_HUMAN_KEY"` signs that binding for every task.
+  The key stays outside what the sandbox grants, so no harness can read it.
+  The script reads the DID with `agentbridge slim whoami`, so install
+  agentbridge before sourcing it (or set `AGENTBRIDGE` to another build).
 - **`AGENTBRIDGE_TMP_DIR`**, the demo's working state, as a real path: each run's
   harness configuration (`agentbridge-record/`), the registry of local
   listeners (`agentbridge-local/`) and the harnesses' work directory
   (`work/`). Agent terminals grant it to the sandbox with
   `--allow "$AGENTBRIDGE_TMP_DIR"`, and every terminal must use the same one.
 - **`DIRCTL`** and **`AGENTBRIDGE_DIRCTL_BINARY`**: the `dirctl` you run and the one
-  agentbridge runs inside the sandbox; `DIRECTORY_CLIENT_SERVER_ADDRESS` points
+  agentbridge runs inside the sandbox (the first `dirctl` on `PATH` unless you
+  set `DIRCTL`); `DIRECTORY_CLIENT_SERVER_ADDRESS` points
   `dirctl` at the local daemon.
 - **`PATH`** and **`AGENTBRIDGE_PROFILES_DIR`** for the stand-in harness and
   its profile.
@@ -123,7 +177,7 @@ sandbox and a fresh install may not have yet (`~/.dir`, `~/.config/dirctl`,
 that doesn't exist.
 
 `AGENTBRIDGE_DIRCTL_BINARY` picks the `dirctl` agentbridge runs inside the sandbox,
-where an older one (e.g. from Homebrew) can come first on `PATH`.
+where another one can come first on `PATH`.
 
 ### Start a local Agent Directory node with runtime discovery
 
@@ -197,9 +251,12 @@ shadictl --net-block \
 [agentbridge] 'code-review' resolved to baeareigguj5x…; pass --record baeareigguj5x… to run exactly this record
 [agentbridge] provisioned agent skill 'code-review' into …/agentbridge-record/Xp3kQ9ab/skills/code-review
 Registered fake-harness-isolated adapter from profile (agent id: code-review-fake-harness-isolated, from the --record's name and the profile; dir: …)
-[agentbridge] announced to dir-runtime as code-review-fake-harness-isolated-<DID suffix>-21162 (…/workloads.d/code-review-fake-harness-isolated-<DID suffix>-21162.json)
 Starting A2A HTTP+JSON listener on 127.0.0.1:19960 ...
+[agentbridge] 'code-review-fake-harness-isolated' signs as did:key:z6Mk… (key derived from POLIS_HUMAN_SEED)
+⚠️  Incoming A2A tasks on http://127.0.0.1:19960 (HTTP+JSON) are executed by the local 'code-review-fake-harness-isolated' CLI tool. …
 [agentbridge] ready — A2A HTTP+JSON on http://127.0.0.1:19960
+[agentbridge] announced to dir-runtime as code-review-fake-harness-isolated-<DID suffix>-21162 (…/workloads.d/code-review-fake-harness-isolated-<DID suffix>-21162.json)
+[agentbridge] Press Ctrl-C to stop.
 ```
 
 What happened before the listener started:
@@ -265,10 +322,19 @@ code-review-fake-harness-isolated-<DID suffix>-21162
 Workloads are listed as announced; nothing here is verified.
 ```
 
+This is the workload, not the record. Each field comes from one of the
+pieces [above](#record-agent-card-and-workload):
+
 - The first line is the workload ID: for a process, the agent name, the end
   of its DID and its PID.
-- The version, skill and domain come from the record; `authors` is the
-  record's author. The card itself names no owner yet.
+- `runtime`, `host` and `locators` come from the descriptor `--dir-announce`
+  wrote: where this instance runs and how to reach it.
+- `agent`, `skills` and `domains` come from the card dir-runtime fetched from
+  the agent. `register` built the card from the record, so the version,
+  skills and domains are the record's. `authors` is the record's author. The
+  card itself names no owner yet.
+- `record` is the CID of the record the agent was built from. It is the link
+  back to Directory: `dirctl pull <CID>` fetches that record.
 - `--output raw` prints only workload IDs; `--output json` prints the
   workloads as runtime discovery returns them, A2A card included. `--label`
   takes `key=regex`, so `org.agntcy/agent-record=.` keeps every workload
@@ -317,17 +383,29 @@ later, and with an older one it says so and lists only local listeners.
 **Terminal C:**
 
 ```bash
-agentbridge delegate --to code-review-fake-harness-isolated "Review: return a / b"
+agentbridge delegate --human-key "$DEMO_HUMAN_KEY" \
+  --to code-review-fake-harness-isolated "Review: return a / b"
 ```
 
 ```text
 [agentbridge] 'code-review-fake-harness-isolated' (did:key:z6Mk…) was found through dir-runtime localhost:8888: its DID and address are what it announced about itself, and nothing checks that the DID answers there yet (agntcy/shadi#504)
-Response from 'code-review-fake-harness-isolated' (488ms):
+Delegating task … to 'code-review-fake-harness-isolated' (did=did:key:z6Mk…) via http+json://127.0.0.1:19960...
+Response from 'code-review-fake-harness-isolated' (342ms):
+[fake-harness] fake harness: no model was called
 [fake-harness] received: Review: return a / b
 [fake-harness] agent skill: code-review: Toolkit for performing structured code reviews. Covers identifying bugs, security issues, performance problems, and style violations. Use when asked to review code changes, pull requests, or individual files.
 ```
 
-The harness answered with the skill it was given. `--to` takes an agent name
+The harness answered with the skill it was given. The task carried a binding
+`--human-key` signed: the demo human's signature that `avatar`, the agent
+`delegate` signs as, is theirs, valid for five minutes. The listener admits it
+because that human's DID is in `AGENTBRIDGE_MEMBER_HUMAN_DIDS`; without
+`--human-key` (or `AGENTBRIDGE_HUMAN_KEY`) the task is refused. An encrypted key is
+opened with `POLIS_SSH_PASSPHRASE`. The demo signs with the key because it is
+a throwaway made for the demo; with a key you care about, give agents a
+certificate instead ([Security](../security.md#identity-spoofing-and-provenance-ambiguity)).
+
+`--to` takes an agent name
 or DID: a name that isn't a listener on this host is looked up at the
 dir-runtime (`--runtime`, default `localhost:8888`), which reports this
 announced agent with its DID and locator. A DID is looked up in its
@@ -431,7 +509,8 @@ shadictl --net-block \
 **Terminal C:**
 
 ```bash
-agentbridge delegate --to code-review-claude-code-isolated \
+agentbridge delegate --human-key "$DEMO_HUMAN_KEY" \
+  --to code-review-claude-code-isolated \
   "Review this function: def div(a, b): return a / b"
 ```
 
@@ -454,8 +533,8 @@ Both agents run the same record, so each is named after its harness:
     passes only its tool's credential variables; a plain profile still
     inherits agentbridge's whole environment. Use a key you can revoke,
     ideally with a spending limit.
-    `SLIM_MEMBER_DIDS` limits who can send over SLIM; a unicast listener starts
-    only with `--admission-policy` or `AGENTBRIDGE_MEMBER_HUMAN_DIDS`. Keeping the credential
+    `SLIM_MEMBER_DIDS` limits who can send over SLIM, and
+    `AGENTBRIDGE_MEMBER_HUMAN_DIDS` whose agents can send at all. Keeping the credential
     out of the harness is [agentbridge#97](https://github.com/agntcy/agentbridge/issues/97); shadi's own secrets (such as
     `POLIS_HUMAN_SEED`) are kept out of its environment by [shadi#487](https://github.com/agntcy/shadi/issues/487).
 
@@ -510,6 +589,9 @@ the SLIM node, the announced agents and the moderator.
 
 ## 9. Containers
 
+With `demo-env-runtime.sh` sourced, so the containers admit the demo human's
+agents (`AGENTBRIDGE_MEMBER_HUMAN_DIDS`):
+
 ```bash
 docker compose -f examples/agentbridge-container/compose.yaml up -d --build
 "$DIRCTL" runtime list --runtime docker
@@ -534,6 +616,7 @@ step 3 unless noted.
 | Invalid skill | `register … --skill software_engineering/not_a_skill` | `skills or domains are not in OASF 1.1.0: skills[0]: Unknown "name" value; no class is defined for not_a_skill.` |
 | Domain without a skill | `register … --domain technology/software_engineering` | `--domain needs at least one --skill: the OASF discovery object requires skills` |
 | OASF server blocked | Step 7 without `--net-allow schema.oasf.outshift.com:443` | `could not reach the OASF server …`, naming the `--net-allow` to add, or `--skip-oasf-validation` |
+| No human to admit | Step 3 without `AGENTBRIDGE_MEMBER_HUMAN_DIDS` | `refusing to start: no --admission-policy and AGENTBRIDGE_MEMBER_HUMAN_DIDS is unset …` |
 | Announce without a listener | `agentbridge register --tool fake-harness --dir-announce` | `--dir-announce needs an A2A listener: pass --slim-endpoint or --a2a-listen` |
 | Unknown record | `register … --record no-such-skill …` | `could not find record 'no-such-skill' on localhost:8888: … no record found with name "no-such-skill"` |
 | `dirctl` blocked by the sandbox | Step 3 without `--read ~/.dir --read ~/.config/dirctl` | `dirctl info code-review failed: panic: mkdir …/.dir: file exists`, with the flags to add |
@@ -543,6 +626,10 @@ step 3 unless noted.
 | A harness that isn't isolated | `register --tool claude-code … --record code-review …` | Starts, with `warning: profile 'claude-code' isn't isolated. The harness also reads your own configuration …`; the skill goes into `<workdir>/.claude/skills` |
 | A harness with nowhere to put skills | A profile in `AGENTBRIDGE_PROFILES_DIR` without `provision.skills`, with `--record code-review` | `profile '…' can't run a DIR record: it has no provision.skills section, so there is nowhere to put the record's skills` |
 | A record in another OASF version | A record imported with `schema_version: "1.0.0"` | Starts, but `warning: record … uses OASF 1.0.0, the card OASF 1.1.0; its skills and domains are not advertised` |
+
+One failure comes from `delegate` instead, once the listener runs: without
+`--human-key`, the task carries no binding and the listener asks for one until
+`delegate` gives up with `AUTH_REQUIRED denied: exceeded 2 attempts`.
 
 An agent without any skill (no `--skill`, no `--record`) starts, but its card
 has no `discovery` extension, so `--skill` filters don't find it.

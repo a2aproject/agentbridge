@@ -25,7 +25,7 @@ pub(crate) fn run_slim_group(args: crate::commands::slim::SlimGroupArgs) -> Resu
 
     let mut state = SlimShellState::new();
     println!("{}", state.create_group_session(&args.channel)?);
-    println!("{}", state.whoami()?);
+    println!("{}", state.whoami(false)?);
 
     // A resolved candidate is addressed at the listener its DID implies; a
     // peer that joined with `slim join` registers under its own name, which
@@ -57,7 +57,7 @@ pub(crate) fn run_slim_join(args: crate::commands::slim::SlimJoinArgs) -> Result
     require_did_auth_for_group()?;
 
     let mut state = SlimShellState::new();
-    println!("{}", state.whoami()?);
+    println!("{}", state.whoami(false)?);
     let timeout = args.timeout_seconds.map(Duration::from_secs);
     match timeout {
         Some(limit) => println!(
@@ -80,6 +80,6 @@ pub(crate) fn run_slim_join(args: crate::commands::slim::SlimJoinArgs) -> Result
 /// is why it is a command rather than something only the shell showed.
 pub(crate) fn run_slim_whoami() -> Result<(), String> {
     let mut state = SlimShellState::new();
-    println!("{}", state.whoami()?);
+    println!("{}", state.whoami(true)?);
     Ok(())
 }

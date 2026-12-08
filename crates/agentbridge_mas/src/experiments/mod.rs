@@ -116,12 +116,17 @@ pub struct LiveA2ATaskAdapter {
     dispatches: Mutex<Vec<LiveTaskDispatchRecord>>,
     policy: Option<Arc<dyn AgentVerifier>>,
     presenter: Option<Presenter>,
+    binder: Option<Binder>,
     caller_trace_parent: Option<opentelemetry::Context>,
     context_id: Option<String>,
 }
 
 /// Turns an opaque challenge into a `vp_token`.
 type Presenter = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
+/// Issues a fresh human binding certificate for the sending agent, called for
+/// every send: `Ok(None)` sends this one unbound.
+pub type Binder = Arc<dyn Fn() -> Result<Option<Vec<u8>>, String> + Send + Sync>;
 
 impl LiveA2ATaskAdapter {
     pub fn new(config: LiveA2ATaskAdapterConfig) -> Self {
@@ -130,6 +135,7 @@ impl LiveA2ATaskAdapter {
             dispatches: Mutex::new(Vec::new()),
             policy: None,
             presenter: None,
+            binder: None,
             caller_trace_parent: None,
             context_id: None,
         }
@@ -153,6 +159,14 @@ impl LiveA2ATaskAdapter {
     /// The adapter frames the token onto the signed payload itself.
     pub fn with_presenter(mut self, presenter: Presenter) -> Self {
         self.presenter = Some(presenter);
+        self
+    }
+
+    /// Put a binding certificate from `binder` in front of every payload, so a
+    /// listener that admits agents by human DID can tell whose agent this is.
+    /// The binding is sealed and signed with the rest of the payload.
+    pub fn with_binder(mut self, binder: Binder) -> Self {
+        self.binder = Some(binder);
         self
     }
 
@@ -229,6 +243,9 @@ impl LiveA2ATaskAdapter {
                     let token = presenter(challenge)?;
                     payload = polis_identity::wrap_vp(&token, &payload)
                         .map_err(|err| err.to_string())?;
+                }
+                if let Some(binding) = self.binder.as_ref().map(|b| b()).transpose()?.flatten() {
+                    payload = frame_binding(binding, payload);
                 }
                 let signed = seal_and_sign_from_env(
                     &self.config.agent_id,
@@ -461,6 +478,13 @@ impl LiveA2ATaskAdapter {
             format!("failed to send A2A task {} for an unknown reason", task.task_id)
         }))
     }
+}
+
+/// The listener reads a binding first, then the credential, then the task.
+fn frame_binding(mut certificate: Vec<u8>, payload: Vec<u8>) -> Vec<u8> {
+    certificate.push(b'\n');
+    certificate.extend_from_slice(&payload);
+    certificate
 }
 
 /// Sign `body` for `agent_id` the way [`polis_identity::sign_message_from_env`]
@@ -722,6 +746,25 @@ mod transport_tests {
             correlation_id: Some("corr-1".to_string()),
             body: b"hello world".to_vec(),
         }
+    }
+
+    #[test]
+    fn a_binding_frames_outside_a_credential_presentation() {
+        // The order a listener unwraps: binding, then credential, then task.
+        let human = polis_identity::AgentIdentity::from_signing_key_bytes(&[1u8; 32]);
+        let agent = polis_identity::AgentIdentity::from_signing_key_bytes(&[2u8; 32]);
+        let cert =
+            polis_identity::issue_binding(&human, &agent.did(), "avatar", 2_000_000_000).unwrap();
+        let presented = polis_identity::wrap_vp("tok~en", b"task body").unwrap();
+        let framed = frame_binding(cert, presented);
+
+        let (cert, rest) = polis_identity::split_binding(&framed).unwrap();
+        let verified = polis_identity::verify_binding(cert, 1_700_000_000).unwrap();
+        assert_eq!(verified.human_did, human.did());
+        assert_eq!(verified.agent_did, agent.did());
+        let (token, body) = polis_identity::split_vp(rest).unwrap();
+        assert_eq!(token, Some("tok~en"));
+        assert_eq!(body, b"task body");
     }
 
     #[test]

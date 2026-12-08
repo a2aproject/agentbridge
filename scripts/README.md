@@ -19,17 +19,22 @@ On Windows PowerShell:
 These scripts default to local paths and can be overridden per terminal.
 
 ### Shared
-- AGENTBRIDGE_TMP_DIR: Base directory for per-agent data (default: ./\.tmp).
+- AGENTBRIDGE_TMP_DIR: Base directory for per-agent data (default: `<repo>/.tmp`, set by `agentbridge_env.sh` and `launch_slim.sh` / `.ps1`; both launchers also accept the legacy `SHADI_TMP_DIR`). This differs from the binaries' own default, `~/.agntcy/agentbridge`, so commands run outside these scripts (for example `agentbridge register` from a project directory) must export the same `AGENTBRIDGE_TMP_DIR` to find the node's certificates.
 - POLIS_AGENT_ID: Agent-specific suffix used for isolation.
 - POLIS_SECRET_BACKEND: Secret store backend (`onepassword` or `keychain`, default: `keychain`).
 - POLIS_OP_VAULT: 1Password vault name (default: `shadi`). Only used when backend is `onepassword`.
 - POLIS_OP_ACCOUNT: 1Password account for multi-account setups. Only used when backend is `onepassword`.
-- SLIM_TLS_CERT: Client cert (default: ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/client.crt).
-- SLIM_TLS_KEY: Client key (default: ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/client.key).
+- SLIM_TLS_CERT: Client cert. The agentbridge_shell*.sh scripts always use ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/client-avatar.crt (exported by `docs/content/demos/demo-env.sh`, which `agentbridge_env.sh` sources), whatever was set before.
+- SLIM_TLS_KEY: Client key. The agentbridge_shell*.sh scripts always use ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/client-avatar.key (same source).
 - SLIM_TLS_CA: CA cert (default: ${AGENTBRIDGE_TMP_DIR}/agentbridge-slim-mtls/ca.crt).
 
 ### SLIM node
 - SLIM_ENDPOINT: Host:port for the node (default: 127.0.0.1:47357).
+
+Generate the node's certificates into the launcher's directory, not the
+generator's own default: `bash tools/generate_slim_mtls_certs.sh "<repo>/.tmp/agentbridge-slim-mtls"`
+(or run the generator with the same `AGENTBRIDGE_TMP_DIR` exported). The
+launchers stop with this command when `server.crt` is missing.
 
 ## Example per-terminal env
 

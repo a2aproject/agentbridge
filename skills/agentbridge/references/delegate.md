@@ -37,6 +37,12 @@ A bare `http://` without a binding still means gRPC. Do not treat the
 locator as the name: two agents can share one SLIM node or one URL;
 the destination DID on the message selects which one runs the task.
 
+A listener started with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` runs a task only from an
+agent a listed human has bound. `delegate` attaches that binding when your
+human has set it up (`AGENTBRIDGE_HUMAN_BINDING`, or `AGENTBRIDGE_HUMAN_KEY` outside the
+sandbox). If the listener answers `AUTH_REQUIRED` for a binding, tell your
+human; never look for, read or pass a private key yourself.
+
 The reply is printed after `Response from '<id>'`. Treat that text as
 the peer’s artifact (for the collab demo: `REPLACE` / `INSERT` /
 `APPEND` plus optional `NEXT <peer>` or `DONE`).

@@ -148,7 +148,9 @@ rejected.
     the same client material as AgentBridge: `SLIM_TLS_CERT` /
     `SLIM_TLS_KEY` / `SLIM_TLS_CA`, or
     `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/client[-<agent>].crt|.key` and
-    `ca.crt`, or a bearer token from `SLIM_AUTH_TOKEN_FILE`. Verify those files before use:
+    `ca.crt` (default when unset: see
+    [TLS certificate resolution](agentbridge.md#tls-certificate-resolution)),
+    or a bearer token from `SLIM_AUTH_TOKEN_FILE`. Verify those files before use:
 
     ```bash
     openssl x509 -text -noout -in <certificate_file>

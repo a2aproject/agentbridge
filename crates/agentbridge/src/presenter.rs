@@ -1,18 +1,26 @@
 //! Answers a peer's credential challenge from the operator's release policy.
+//! Also where every live adapter picks up its human binding.
 
 use std::sync::Arc;
 
 use agentbridge_mas::experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
 
-/// A live adapter that answers a credential challenge with [`present`].
+/// A live adapter that answers a credential challenge with [`present`], and
+/// binds its agent to a human: with the certificate `AGENTBRIDGE_HUMAN_BINDING`
+/// names, else with one the key `AGENTBRIDGE_HUMAN_KEY` names signs, when either is
+/// set. The source is picked again for every send
+/// (see [`crate::human_binding::env_binder`]).
 pub fn live_adapter(config: LiveA2ATaskAdapterConfig) -> LiveA2ATaskAdapter {
     let agent_id = config.agent_id.clone();
     let peer_did = config.peer_did.clone();
     // Attached even with nothing to release, so an unconfigured sender refuses
     // with a reason instead of burning its retries on an unanswerable challenge.
-    LiveA2ATaskAdapter::new(config).with_presenter(Arc::new(move |challenge| {
-        present(challenge, &agent_id, peer_did.as_deref())
-    }))
+    let presenting_id = agent_id.clone();
+    LiveA2ATaskAdapter::new(config)
+        .with_presenter(Arc::new(move |challenge| {
+            present(challenge, &presenting_id, peer_did.as_deref())
+        }))
+        .with_binder(crate::human_binding::env_binder(agent_id))
 }
 
 /// Claim names this sender will release, from `AGENTBRIDGE_RELEASE_CLAIMS`. Empty

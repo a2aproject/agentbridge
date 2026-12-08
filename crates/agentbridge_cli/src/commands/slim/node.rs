@@ -57,7 +57,7 @@ pub(crate) struct SlimStatus {
     pub(crate) active_session_id: Option<u32>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TlsMaterial {
     pub(crate) crt: PathBuf,
     pub(crate) key: PathBuf,
@@ -167,10 +167,13 @@ impl SlimShellState {
             .clone()
             .unwrap_or_else(|| "<unknown>".to_string());
         let agent_id = self.agent_id()?;
+        // The invite shows only the moderator DID, so the human is not read.
         Ok(format_invite_message(
             &participant_name.to_string(),
             &channel,
-            did_identity_for_display(&agent_id),
+            polis_identity::agent_identity_from_env(&agent_id)
+                .ok()
+                .map(|agent| (agent.did(), None)),
         ))
     }
     pub(crate) fn join_group_session(
@@ -349,17 +352,48 @@ impl SlimShellState {
 
     /// Report this agent's identity and role: agent name, auth mode, session role,
     /// and (under DID auth) its derived DID plus the human DID it belongs to.
-    pub(crate) fn whoami(&mut self) -> Result<String, String> {
+    ///
+    /// `strict` is for `slim whoami`, whose `human:` line is what a listener
+    /// lists in `AGENTBRIDGE_MEMBER_HUMAN_DIDS`: a binding source that can't be used
+    /// is an error. `slim group` and `slim join` don't send bindings, so for
+    /// them it is a warning, and the `human:` line is left out.
+    pub(crate) fn whoami(&mut self, strict: bool) -> Result<String, String> {
         let local = self.local_name_string()?;
         let agent_id = self.agent_id()?;
         let role = self.role.map(SlimRole::as_str).unwrap_or("none");
-        Ok(match did_identity_for_display(&agent_id) {
-            Some((did, human)) => format!(
-                "agent {local}\n  auth:  did\n  role:  {role}\n  did:   {did}\n  human: {}",
-                human.unwrap_or_else(|| "<unset SLIM_HUMAN_DID>".to_string())
-            ),
-            None => format!("agent {local}\n  auth:  shared-secret\n  role:  {role}"),
-        })
+        if !did_auth_selected() {
+            return Ok(format!("agent {local}\n  auth:  shared-secret\n  role:  {role}"));
+        }
+        // DID auth is selected, so an agent identity that can't be derived is
+        // an error, not shared-secret mode.
+        let agent =
+            polis_identity::agent_identity_from_env(&agent_id).map_err(|e| e.to_string())?;
+        let mut output = format!(
+            "agent {local}\n  auth:  did\n  role:  {role}\n  did:   {}",
+            agent.did()
+        );
+        let human = agentbridge::human_binding::Choice::from_env(&agent_id).and_then(|choice| {
+            // Only `slim whoami` answers "which human?"; group and join stay
+            // quiet. Printed before the key is opened: it says why the key is
+            // used at all.
+            if let Some(skipped) = choice.skipped.as_deref().filter(|_| strict) {
+                eprintln!(
+                    "[agentbridge] note: {skipped} (the agent comes from POLIS_AGENT_ID or \
+                     AGENTBRIDGE_SLIM_LOCAL_NAME, with POLIS_HUMAN_SEED or POLIS_AGENT_KEY)"
+                );
+            }
+            choice.human_did()
+        });
+        match human {
+            Ok(human) => {
+                let human = human.or_else(slim_human_did_from_env);
+                let human = human.as_deref().unwrap_or(UNSET_HUMAN);
+                output.push_str(&format!("\n  human: {human}"));
+            }
+            Err(err) if strict => return Err(err),
+            Err(err) => eprintln!("[agentbridge] warning: {err}"),
+        }
+        Ok(output)
     }
 
     fn shared_secret(&mut self) -> Result<String, String> {
@@ -398,13 +432,17 @@ pub(crate) fn invite_targets(
         .collect()
 }
 
+/// Whether `POLIS_AUTH` selects DID auth.
+fn did_auth_selected() -> bool {
+    std::env::var("POLIS_AUTH")
+        .unwrap_or_default()
+        .eq_ignore_ascii_case("did")
+}
+
 /// A group's trust set is meaningless under shared-secret auth: every peer
 /// presents the same secret, so the DID allow-list admits nobody in particular.
 pub(crate) fn require_did_auth_for_group() -> Result<(), String> {
-    if std::env::var("POLIS_AUTH")
-        .unwrap_or_default()
-        .eq_ignore_ascii_case("did")
-    {
+    if did_auth_selected() {
         return Ok(());
     }
     Err("`slim group` requires DID auth (set POLIS_AUTH=did, plus POLIS_HUMAN_SEED or \
@@ -560,16 +598,39 @@ pub(crate) fn build_server_config_for_endpoint(endpoint: &str, tls: &TlsMaterial
 }
 
 pub(crate) fn resolve_server_tls_material() -> Result<TlsMaterial, String> {
-    let tls_dir = slim_tls_dir();
-    let tls = TlsMaterial {
-        crt: tls_dir.join("server.crt"),
-        key: tls_dir.join("server.key"),
-        ca: tls_dir.join("ca.crt"),
+    let path = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    let tls = match (path("SLIM_SERVER_TLS_CERT"), path("SLIM_SERVER_TLS_KEY")) {
+        // The CA decides which client certificates are admitted: a custom
+        // server identity must not silently trust the generated dev CA.
+        (Some(crt), Some(key)) => TlsMaterial {
+            crt,
+            key,
+            ca: path("SLIM_SERVER_TLS_CA").ok_or(
+                "SLIM_SERVER_TLS_CA must be set with SLIM_SERVER_TLS_CERT and SLIM_SERVER_TLS_KEY",
+            )?,
+        },
+        (None, None) => {
+            let dir = slim_tls_dir()?;
+            TlsMaterial {
+                crt: dir.join("server.crt"),
+                key: dir.join("server.key"),
+                ca: path("SLIM_SERVER_TLS_CA").unwrap_or_else(|| dir.join("ca.crt")),
+            }
+        }
+        _ => {
+            return Err(
+                "SLIM_SERVER_TLS_CERT and SLIM_SERVER_TLS_KEY must be set together".to_string(),
+            )
+        }
     };
 
-    ensure_file_exists(&tls.crt, "SLIM server certificate")?;
-    ensure_file_exists(&tls.key, "SLIM server key")?;
-    ensure_file_exists(&tls.ca, "SLIM client CA")?;
+    ensure_file_exists(&tls.crt, "SLIM server certificate (SLIM_SERVER_TLS_CERT)")?;
+    ensure_file_exists(&tls.key, "SLIM server key (SLIM_SERVER_TLS_KEY)")?;
+    ensure_file_exists(&tls.ca, "SLIM client CA (SLIM_SERVER_TLS_CA)")?;
 
     Ok(tls)
 }
@@ -611,15 +672,34 @@ pub(crate) fn resolve_slim_auth(agent_id: &str) -> Result<agentbridge_transport_
     }
 }
 
+/// What `whoami` prints when no human DID is configured.
+const UNSET_HUMAN: &str = "<unset AGENTBRIDGE_HUMAN_BINDING, AGENTBRIDGE_HUMAN_KEY and SLIM_HUMAN_DID>";
+
+/// The human DID `agent_id` belongs to. The binding source wins when one is
+/// set (`AGENTBRIDGE_HUMAN_BINDING`, else `AGENTBRIDGE_HUMAN_KEY`): that is the DID a
+/// binding names, so the one a listener must list. `SLIM_HUMAN_DID` is only
+/// the fallback when neither is set. A set source that can't be used is an
+/// error, never "unset" and never the other variable.
+fn human_did_for_display(agent_id: &str) -> Result<Option<String>, String> {
+    let human = agentbridge::human_binding::Choice::from_env(agent_id)?.human_did()?;
+    Ok(human.or_else(slim_human_did_from_env))
+}
+
+/// `SLIM_HUMAN_DID`, when it is set to something.
+fn slim_human_did_from_env() -> Option<String> {
+    std::env::var("SLIM_HUMAN_DID")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+}
+
 /// The DID identity to display for `agent_id` when DID auth is active: its
-/// `did:key` (derived from `POLIS_HUMAN_SEED` or from `POLIS_AGENT_KEY`) plus the human DID it belongs to (`SLIM_HUMAN_DID`, optional). Returns
-/// `None` under shared-secret auth, so callers keep their legacy output.
+/// `did:key` (derived from `POLIS_HUMAN_SEED` or from `POLIS_AGENT_KEY`) plus
+/// the human DID it belongs to (see [`human_did_for_display`]; left out when
+/// the binding source can't be used). Returns `None` under shared-secret
+/// auth, so callers keep their legacy output.
 fn did_identity_for_display(agent_id: &str) -> Option<(String, Option<String>)> {
     let agent = polis_identity::agent_identity_from_env(agent_id).ok()?;
-    let human = std::env::var("SLIM_HUMAN_DID")
-        .ok()
-        .filter(|value| !value.trim().is_empty());
-    Some((agent.did(), human))
+    Some((agent.did(), human_did_for_display(agent_id).ok().flatten()))
 }
 
 /// Format the `create-channel` result: moderator DID (+ human DID) under DID auth,
@@ -725,6 +805,14 @@ mod tests {
 
     fn lock_env() -> MutexGuard<'static, ()> {
         crate::commands::slim::lock_test_env()
+    }
+
+    fn unset_server_tls() -> [ScopedEnvVar; 3] {
+        [
+            ScopedEnvVar::unset("SLIM_SERVER_TLS_CERT"),
+            ScopedEnvVar::unset("SLIM_SERVER_TLS_KEY"),
+            ScopedEnvVar::unset("SLIM_SERVER_TLS_CA"),
+        ]
     }
 
     fn candidate(name: &str, slim_name: Option<&str>) -> agentbridge::member_source::CandidateMember {
@@ -845,7 +933,10 @@ mod tests {
         let _guard = lock_env();
         let _auth = ScopedEnvVar::set("POLIS_AUTH", "did");
         let _seed = ScopedEnvVar::set("POLIS_HUMAN_SEED", "human-root");
+        let _agent_key = ScopedEnvVar::unset("POLIS_AGENT_KEY");
         let _human = ScopedEnvVar::set("SLIM_HUMAN_DID", "did:key:zHUMAN");
+        let _key = ScopedEnvVar::unset(agentbridge::human_binding::HUMAN_KEY_ENV);
+        let _cert = ScopedEnvVar::unset(agentbridge::human_binding::HUMAN_BINDING_ENV);
 
         let (did, human) = did_identity_for_display("avatar").expect("did identity");
         assert!(did.starts_with("did:key:z"));
@@ -928,11 +1019,14 @@ mod tests {
         let _agent = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
         let _auth = ScopedEnvVar::set("POLIS_AUTH", "did");
         let _seed = ScopedEnvVar::set("POLIS_HUMAN_SEED", "human-root");
+        let _agent_key = ScopedEnvVar::unset("POLIS_AGENT_KEY");
         let _human = ScopedEnvVar::set("SLIM_HUMAN_DID", "did:key:zHUMAN");
+        let _key = ScopedEnvVar::unset(agentbridge::human_binding::HUMAN_KEY_ENV);
+        let _cert = ScopedEnvVar::unset(agentbridge::human_binding::HUMAN_BINDING_ENV);
 
         let mut state = SlimShellState::new();
         state.role = Some(SlimRole::Moderator);
-        let out = state.whoami().expect("whoami");
+        let out = state.whoami(true).expect("whoami");
         assert!(out.contains("role:  moderator"), "{out}");
         assert!(out.contains("auth:  did"), "{out}");
         assert!(out.contains("did:key:zHUMAN"), "{out}");
@@ -947,10 +1041,128 @@ mod tests {
         let _auth = ScopedEnvVar::unset("POLIS_AUTH");
 
         let mut state = SlimShellState::new();
-        let out = state.whoami().expect("whoami");
+        let out = state.whoami(true).expect("whoami");
         assert!(out.contains("auth:  shared-secret"), "{out}");
         assert!(out.contains("role:  none"), "{out}");
         assert!(!out.contains("did:key:"), "{out}");
+    }
+
+    #[test]
+    fn whoami_reports_a_did_identity_it_cannot_derive() {
+        let _guard = lock_env();
+        let _custom = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
+        let _agent = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
+        let _auth = ScopedEnvVar::set("POLIS_AUTH", "did");
+        let _seed = ScopedEnvVar::unset("POLIS_HUMAN_SEED");
+        let _key = ScopedEnvVar::set("POLIS_AGENT_KEY", "not base64!");
+
+        let mut state = SlimShellState::new();
+        assert!(state.whoami(true).is_err());
+        assert!(state.whoami(false).is_err());
+    }
+
+    #[test]
+    fn whoami_prints_a_certificate_s_human_for_its_agent_only() {
+        let _guard = lock_env();
+        let _custom = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
+        let _auth = ScopedEnvVar::set("POLIS_AUTH", "did");
+        let _seed = ScopedEnvVar::set("POLIS_HUMAN_SEED", "human-root");
+        let _agent_key = ScopedEnvVar::unset("POLIS_AGENT_KEY");
+        let _human = ScopedEnvVar::set("SLIM_HUMAN_DID", "did:key:zHUMAN");
+        let _key = ScopedEnvVar::unset(agentbridge::human_binding::HUMAN_KEY_ENV);
+        let dir = TestDir::new("whoami-binding-cert");
+        let (pem, _) = polis_identity::ssh::generate_ed25519_openssh("human", None).unwrap();
+        let human = polis_identity::AgentIdentity::from_signing_key_bytes(
+            &polis_identity::ssh::seed_from_openssh_private_key(pem.as_bytes(), None).unwrap(),
+        );
+        let avatar = polis_identity::agent_identity_from_env("avatar").unwrap();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let cert = polis_identity::issue_binding(&human, &avatar.did(), "avatar", now + 3600).unwrap();
+        let path = dir.path().join("avatar.binding");
+        fs::write(&path, cert).unwrap();
+        let _cert = ScopedEnvVar::set(
+            agentbridge::human_binding::HUMAN_BINDING_ENV,
+            path.to_str().unwrap(),
+        );
+
+        // As `avatar`, the certificate's human wins over SLIM_HUMAN_DID.
+        let _agent = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
+        let mut state = SlimShellState::new();
+        let out = state.whoami(true).expect("whoami as avatar");
+        assert!(out.contains(&format!("human: {}", human.did())), "{out}");
+
+        // As another agent the certificate is skipped, so the fallback shows.
+        let _other = ScopedEnvVar::set("POLIS_AGENT_ID", "coordinator");
+        let mut state = SlimShellState::new();
+        let out = state.whoami(true).expect("whoami as coordinator");
+        assert!(out.contains("human: did:key:zHUMAN"), "{out}");
+    }
+
+    #[test]
+    fn whoami_prints_the_binding_key_s_human_over_slim_human_did() {
+        let _guard = lock_env();
+        let _custom = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
+        let _agent = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
+        let _auth = ScopedEnvVar::set("POLIS_AUTH", "did");
+        let _seed = ScopedEnvVar::set("POLIS_HUMAN_SEED", "human-root");
+        let _agent_key = ScopedEnvVar::unset("POLIS_AGENT_KEY");
+        let _human = ScopedEnvVar::set("SLIM_HUMAN_DID", "did:key:zHUMAN");
+        let _cert = ScopedEnvVar::unset(agentbridge::human_binding::HUMAN_BINDING_ENV);
+        let _pass = ScopedEnvVar::unset(agentbridge::human_binding::PASSPHRASE_ENV);
+        let dir = TestDir::new("whoami-human-key");
+        let key = dir.path().join("human_ed25519");
+        let (pem, _) = polis_identity::ssh::generate_ed25519_openssh("human", None).unwrap();
+        fs::write(&key, pem).unwrap();
+        let expected = agentbridge::human_binding::human_did(&key).unwrap();
+        let _key = ScopedEnvVar::set(agentbridge::human_binding::HUMAN_KEY_ENV, key.to_str().unwrap());
+
+        let mut state = SlimShellState::new();
+        for strict in [true, false] {
+            let out = state.whoami(strict).expect("whoami");
+            assert!(out.contains(&format!("human: {expected}")), "{out}");
+            assert!(!out.contains("zHUMAN"), "{out}");
+        }
+        assert_eq!(did_identity_for_display("avatar").unwrap().1, Some(expected));
+    }
+
+    #[test]
+    fn whoami_reports_a_binding_key_it_cannot_use() {
+        let _guard = lock_env();
+        let _custom = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
+        let _agent = ScopedEnvVar::set("POLIS_AGENT_ID", "avatar");
+        let _auth = ScopedEnvVar::set("POLIS_AUTH", "did");
+        let _seed = ScopedEnvVar::set("POLIS_HUMAN_SEED", "human-root");
+        let _agent_key = ScopedEnvVar::unset("POLIS_AGENT_KEY");
+        let _human = ScopedEnvVar::set("SLIM_HUMAN_DID", "did:key:zHUMAN");
+        let _cert = ScopedEnvVar::unset(agentbridge::human_binding::HUMAN_BINDING_ENV);
+        let _pass = ScopedEnvVar::unset(agentbridge::human_binding::PASSPHRASE_ENV);
+        let _key = ScopedEnvVar::set(
+            agentbridge::human_binding::HUMAN_KEY_ENV,
+            "/nonexistent/human_ed25519",
+        );
+
+        let mut state = SlimShellState::new();
+        // `slim whoami`: an error, not a placeholder awk could pick up.
+        let err = state.whoami(true).unwrap_err();
+        assert!(err.contains("/nonexistent/human_ed25519"), "{err}");
+        // `slim group` / `slim join`: carry on without a human, and never the other variable.
+        let out = state.whoami(false).expect("session whoami");
+        assert!(!out.contains("human:"), "{out}");
+        assert!(!out.contains("zHUMAN"), "{out}");
+        assert_eq!(did_identity_for_display("avatar").unwrap().1, None);
+
+        // An encrypted key with no passphrase names the variable that opens it.
+        let dir = TestDir::new("whoami-encrypted-key");
+        let key = dir.path().join("human_ed25519");
+        let (pem, _) = polis_identity::ssh::generate_ed25519_openssh("human", Some("pw")).unwrap();
+        fs::write(&key, pem).unwrap();
+        let _enc = ScopedEnvVar::set(agentbridge::human_binding::HUMAN_KEY_ENV, key.to_str().unwrap());
+        let err = state.whoami(true).unwrap_err();
+        assert!(err.contains(agentbridge::human_binding::PASSPHRASE_ENV), "{err}");
+
+        // Shared-secret mode prints no DID lines, so it never reads the key.
+        let _auth = ScopedEnvVar::unset("POLIS_AUTH");
+        assert!(state.whoami(true).expect("shared-secret").contains("auth:  shared-secret"));
     }
 
     struct TestDir {
@@ -980,6 +1192,143 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.path);
         }
+    }
+
+    /// Writes the generated-bundle files under `base` and returns what the
+    /// node resolves when no server TLS variable is set.
+    fn server_tls_bundle(base: &TestDir) -> TlsMaterial {
+        let dir = base.path().join("agentbridge-slim-mtls");
+        fs::create_dir_all(&dir).expect("create bundle TLS dir");
+        for name in ["server.crt", "server.key", "ca.crt"] {
+            fs::write(dir.join(name), "pem").expect("write bundle TLS file");
+        }
+        TlsMaterial {
+            crt: dir.join("server.crt"),
+            key: dir.join("server.key"),
+            ca: dir.join("ca.crt"),
+        }
+    }
+
+    #[test]
+    fn server_tls_material_prefers_explicit_server_paths() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let fallback = TestDir::new("server-tls-fallback");
+        server_tls_bundle(&fallback);
+
+        let explicit = TestDir::new("server-tls-explicit");
+        let cert = explicit.path().join("node.crt");
+        let key = explicit.path().join("node.key");
+        let ca = explicit.path().join("clients.crt");
+        for path in [&cert, &key, &ca] {
+            fs::write(path, "explicit").expect("write explicit TLS file");
+        }
+
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", fallback.path());
+        let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &cert);
+        let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", &key);
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &ca);
+
+        let tls = resolve_server_tls_material().expect("resolve server TLS");
+        assert_eq!(tls, TlsMaterial { crt: cert, key, ca });
+    }
+
+    #[test]
+    fn server_tls_material_defaults_to_the_bundle() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-bundle");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+
+        assert_eq!(resolve_server_tls_material(), Ok(bundle));
+    }
+
+    #[test]
+    fn server_tls_material_treats_empty_variables_as_unset() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-empty");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", "");
+        let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", "");
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", "");
+
+        assert_eq!(resolve_server_tls_material(), Ok(bundle));
+    }
+
+    #[test]
+    fn server_tls_material_requires_cert_and_key_together() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-pair");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+
+        {
+            let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &bundle.crt);
+            let err = resolve_server_tls_material().expect_err("cert without key");
+            assert!(err.contains("must be set together"), "{err}");
+        }
+        {
+            let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", &bundle.key);
+            let err = resolve_server_tls_material().expect_err("key without cert");
+            assert!(err.contains("must be set together"), "{err}");
+        }
+        {
+            let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &bundle.crt);
+            let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", "");
+            let err = resolve_server_tls_material().expect_err("cert with empty key");
+            assert!(err.contains("must be set together"), "{err}");
+        }
+    }
+
+    #[test]
+    fn server_tls_material_requires_ca_with_explicit_identity() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-no-ca");
+        let bundle = server_tls_bundle(&base);
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _cert = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", &bundle.crt);
+        let _key = ScopedEnvVar::set("SLIM_SERVER_TLS_KEY", &bundle.key);
+
+        let err = resolve_server_tls_material().expect_err("CA unset");
+        assert!(err.contains("SLIM_SERVER_TLS_CA must be set"), "{err}");
+
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", "");
+        let err = resolve_server_tls_material().expect_err("CA empty");
+        assert!(err.contains("SLIM_SERVER_TLS_CA must be set"), "{err}");
+    }
+
+    #[test]
+    fn server_tls_material_accepts_an_explicit_ca_alone() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-ca-only");
+        let bundle = server_tls_bundle(&base);
+        let ca = base.path().join("clients.crt");
+        fs::write(&ca, "pem").expect("write explicit CA");
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &ca);
+
+        assert_eq!(resolve_server_tls_material(), Ok(TlsMaterial { ca, ..bundle }));
+    }
+
+    #[test]
+    fn server_tls_material_names_the_variable_of_a_missing_file() {
+        let _guard = lock_env();
+        let _server_tls = unset_server_tls();
+        let base = TestDir::new("server-tls-missing-ca");
+        server_tls_bundle(&base);
+        let missing = base.path().join("missing-ca.crt");
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", base.path());
+        let _ca = ScopedEnvVar::set("SLIM_SERVER_TLS_CA", &missing);
+
+        let err = resolve_server_tls_material().expect_err("missing CA file");
+        assert!(err.contains("SLIM_SERVER_TLS_CA"), "{err}");
+        assert!(err.contains(&missing.display().to_string()), "{err}");
     }
 
     #[cfg(not(windows))]
@@ -1261,6 +1610,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let mut state = SlimShellState::new();
         let start_message = state.start_node().expect("start node");
@@ -1294,6 +1644,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let peer_args = SlimA2AEchoPeerArgs {
             endpoint: Some(endpoint.clone()),
@@ -1337,6 +1688,65 @@ mod tests {
 
     #[test]
     #[cfg(not(windows))]
+    fn the_echo_peer_ignores_server_tls_when_it_starts_no_node() {
+        use crate::commands::slim::{a2a, SlimA2AEchoPeerArgs, SlimA2ASendArgs};
+
+        let _guard = lock_env();
+        let dir = TestDir::new("a2a-peer-no-node");
+        let tls_dir = generate_test_tls_dir(dir.path());
+        let endpoint = reserve_test_endpoint();
+        let ready = dir.path().join("peer-ready");
+
+        let _tmp_dir = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", dir.path().as_os_str());
+        let _endpoint_env = ScopedEnvVar::set("SLIM_ENDPOINT", &endpoint);
+        let _secret = ScopedEnvVar::set("SLIM_SHARED_SECRET", TEST_SHARED_SECRET);
+        let _auth = ScopedEnvVar::unset("POLIS_AUTH");
+        let _local_name = ScopedEnvVar::unset("AGENTBRIDGE_SLIM_LOCAL_NAME");
+        let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
+        let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
+        let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
+
+        let mut state = SlimShellState::new();
+        state.start_node().expect("start node");
+
+        // The node is up; from here on the server TLS settings are unusable.
+        let _half_pair = ScopedEnvVar::set("SLIM_SERVER_TLS_CERT", tls_dir.join("server.crt"));
+        assert!(resolve_server_tls_material().is_err());
+
+        let peer_args = SlimA2AEchoPeerArgs {
+            endpoint: Some(endpoint.clone()),
+            agent_id: "secops-a".to_string(),
+            listen_timeout_seconds: 30,
+            ready_file: Some(ready.clone()),
+            start_local_node: false,
+        };
+        let peer = thread::spawn(move || a2a::run_a2a_echo_peer(peer_args));
+        for _ in 0..200 {
+            if ready.exists() || peer.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert!(ready.exists(), "the echo peer never became ready");
+
+        a2a::run_a2a_send(SlimA2ASendArgs {
+            endpoint: Some(endpoint),
+            agent_id: "avatar".to_string(),
+            peer_agent_id: "secops-a".to_string(),
+            destination: None,
+            message: "ping".to_string(),
+            stream: false,
+            timeout_seconds: 10,
+            session_id: "agentbridge-a2a-session".to_string(),
+        })
+        .expect("send reaches the echo peer");
+        peer.join().expect("peer thread").expect("the peer served the request");
+        state.shutdown();
+    }
+
+    #[test]
+    #[cfg(not(windows))]
     fn given_generated_assets_when_joining_group_session_then_state_is_updated() {
         let _guard = lock_env();
         let dir = TestDir::new("shell-join-group-flow");
@@ -1356,6 +1766,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let mut state = SlimShellState::new();
         let start_message = state.start_node().expect("start node");
@@ -1466,6 +1877,7 @@ mod tests {
         let _cert = ScopedEnvVar::unset("SLIM_TLS_CERT");
         let _key = ScopedEnvVar::unset("SLIM_TLS_KEY");
         let _ca = ScopedEnvVar::unset("SLIM_TLS_CA");
+        let _server_tls = unset_server_tls();
 
         let (ready_tx, ready_rx) = mpsc::channel();
         let endpoint_for_participant = endpoint.clone();

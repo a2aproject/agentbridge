@@ -73,6 +73,13 @@ brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
 brew install agntcy/agentbridge/agentbridge
 ```
 
+Homebrew 7 does not load formulae from third-party taps until you trust them.
+Use the full `agntcy/agentbridge/agentbridge` name: `brew install` then trusts
+that one formula for you. If you see an untrusted-tap error (for example after
+`brew install agentbridge` with the short name), run
+`brew trust --formula agntcy/agentbridge/agentbridge`. To trust the whole tap,
+run `brew trust --tap agntcy/agentbridge`.
+
 On Windows, once the matching WinGet manifest has landed in the default source:
 
 ```powershell
@@ -88,7 +95,10 @@ on Linux take the archive from the release or build from source.
 
 For unreleased changes or any other host, build from source with
 `cargo build --release -p agntcy-agentbridge-cli`; the binary lands at
-`target/release/agentbridge`.
+`target/release/agentbridge`. The build needs `cmake`, a C compiler and
+`protobuf-compiler`, plus `pkg-config` (and `libssl-dev` on Linux). See
+[Install the CLI](https://github.com/agntcy/agentbridge/blob/main/docs/content/install.md#from-source)
+for the commands.
 
 ## Quick start
 

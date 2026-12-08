@@ -89,6 +89,47 @@ agentbridge delegate --to did:key:z6Mk... "write the parser tests"
 | `--endpoint <ADDR>` | SLIM node (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
 | `--a2a-url <URL>` | Locator override. Does **not** identify the peer — still pass `--to did:key:…` |
 | `--context-id <ID>` | A2A context to send in. Tasks in one context continue a single harness session on the peer. Omitted, it derives one from `IOC_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_SESSION_ID`; pass empty for an independent task |
+| `--human-key <PATH>` | Your OpenSSH Ed25519 private key. Each task carries a binding it signs for your agent DID, valid for five minutes, which a listener with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` requires. An encrypted key is opened with `POLIS_SSH_PASSPHRASE` |
+| `--binding <PATH>` | A binding certificate issued for your agent DID elsewhere (agntcy/shadi#354), attached to each task as it is. When it names your agent it is used instead of `--human-key`. The send fails if it has expired, doesn't verify, or names another agent |
+
+Without either flag, `delegate` uses `AGENTBRIDGE_HUMAN_BINDING`, else
+`AGENTBRIDGE_HUMAN_KEY`: a flag on the command line always wins over the
+environment.
+
+A listener started with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` runs a task only from an
+agent bound to one of those humans. `POLIS_HUMAN_SEED` or `POLIS_AGENT_KEY`
+still provides the agent's own DID; `--human-key` / `AGENTBRIDGE_HUMAN_KEY` is
+separate and supplies the human key that signs the binding, or
+`--binding` / `AGENTBRIDGE_HUMAN_BINDING` a certificate it signed earlier.
+`agentbridge slim whoami` prints the human DID of that certificate or key —
+check that it matches an entry in an existing listener's
+`AGENTBRIDGE_MEMBER_HUMAN_DIDS` (an unlisted human DID is rejected, not parked as
+`AUTH_REQUIRED`), or update that allow-list. A certificate names one agent:
+run `whoami` with the agent ID you send as (`POLIS_AGENT_ID=avatar`, the
+`delegate` default; `whoami` otherwise uses `agent`). With
+`AGENTBRIDGE_HUMAN_BINDING` or `AGENTBRIDGE_HUMAN_KEY` set, every command that sends a
+task (`delegate`, `handoff`, `request-invite`, `coordinate`, and a
+listener's own sends) attaches the binding. A command sending as another
+agent than the certificate names, such as `coordinate` (`coordinator`),
+signs with `AGENTBRIDGE_HUMAN_KEY` instead, or sends unbound when it isn't set,
+and logs a warning once. Set `AGENTBRIDGE_HUMAN_BINDING_STRICT=1` to make such a
+certificate an error instead. `--binding` is always strict: a certificate you
+name on the command line must be for the agent you send as. These
+commands pick the certificate or key again for every task they send, so a
+reissued certificate is used from the next one. `coordinate` checks the
+certificate or key once before a run with `slim:` agents, so one it can't use
+stops the run before it starts.
+
+!!! warning "The human key can enrol any agent"
+    Whoever can read the human key can sign a binding for any agent DID, and
+    every listener that lists that human admits it. Harnesses don't get
+    `AGENTBRIDGE_HUMAN_KEY` or `POLIS_SSH_PASSPHRASE`, but a harness running as
+    the same OS user can still read the key file. On a host where agents run,
+    prefer a certificate (`AGENTBRIDGE_HUMAN_BINDING`) and keep the key
+    elsewhere, use a dedicated key rather than your main SSH key, and see
+    [Security](security.md#identity-spoofing-and-provenance-ambiguity).
+    Making send-time signing with the key opt-in is
+    [agentbridge#161](https://github.com/agntcy/agentbridge/issues/161).
 
 ## `agentbridge coordinate`
 
@@ -165,6 +206,22 @@ member lookups use the same variable.
   whoami           Print this agent's SLIM name, role and DID
   controller       Drive a SLIM node's controller API
 ```
+
+### `slim start-node`
+
+The node reads its server certificate, private key and client CA from
+`SLIM_SERVER_TLS_CERT`, `SLIM_SERVER_TLS_KEY` and `SLIM_SERVER_TLS_CA`.
+An empty variable counts as unset. Set the certificate and key together;
+when they are set, `SLIM_SERVER_TLS_CA` is required too, because it decides
+which client certificates the node admits. `SLIM_SERVER_TLS_CA` on its own
+overrides only the client CA. With none set, the node uses `server.crt`,
+`server.key` and `ca.crt` under `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/`.
+An unset or empty `AGENTBRIDGE_TMP_DIR` defaults to `~/.agntcy/agentbridge`,
+so the bundle is `~/.agntcy/agentbridge/agentbridge-slim-mtls/`: the same directory
+clients use, and where `tools/generate_slim_mtls_certs.sh` writes by default.
+A missing-file error includes the resolved path.
+`slim a2a-echo-peer --start-local-node` starts its node the same way;
+without `--start-local-node` the echo peer reads none of these variables.
 
 ### `slim group`
 

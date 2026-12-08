@@ -28,9 +28,9 @@ Run agentbridge agents as host processes and as Docker containers, and find them
   export DIRECTORY_CLIENT_SERVER_ADDRESS=localhost:8888
   ```
 
-- `agentbridge` built from this repository (`cargo build -p agntcy-agentbridge-cli`).
+- `agentbridge` on `PATH` ([install it](../../docs/content/install.md)).
 - For the host-side run below, a sandbox that blocks network by default — the
-  listeners refuse to start unconfined. `shadictl` is one, built from
+  listeners refuse to start unconfined. `shadictl` is one, installed from
   [agntcy/shadi](https://github.com/agntcy/shadi); it is no longer in this
   workspace. The container route needs none: it confines itself.
 - DID auth for the listener. Any seed works for trying this out; the member list must name at least one DID:
@@ -40,11 +40,30 @@ Run agentbridge agents as host processes and as Docker containers, and find them
          SLIM_MEMBER_DIDS=did:key:z6MkrhcocVRv9BLgeheEArx536VjSoRFz1x91djJhkmviwUs
   ```
 
+- A human whose agents the listener admits: it refuses to start without one.
+  Make an SSH Ed25519 key for trying this out, outside anything the sandbox
+  grants, and list its DID. `delegate --human-key` signs with it:
+
+  ```sh
+  export DEMO_HUMAN_KEY="${DEMO_HUMAN_KEY:-$HOME/.config/agentbridge-demo/human_ed25519}"
+  if [ ! -f "$DEMO_HUMAN_KEY" ]; then
+    (umask 077 && mkdir -p "$(dirname "$DEMO_HUMAN_KEY")" \
+      && ssh-keygen -q -t ed25519 -N '' -C agentbridge-demo-human -f "$DEMO_HUMAN_KEY")
+  fi
+  unset AGENTBRIDGE_MEMBER_HUMAN_DIDS
+  AGENTBRIDGE_MEMBER_HUMAN_DIDS="$(
+    AGENTBRIDGE_HUMAN_BINDING='' SLIM_HUMAN_DID='' AGENTBRIDGE_HUMAN_KEY="$DEMO_HUMAN_KEY" \
+      agentbridge slim whoami |
+      awk '$1 == "human:" && $2 ~ /^did:key:/ {print $2}'
+  )"
+  export AGENTBRIDGE_MEMBER_HUMAN_DIDS="${AGENTBRIDGE_MEMBER_HUMAN_DIDS:?could not read the demo human DID}"
+  ```
+
 ## A host process
 
 ```sh
 export AGENTBRIDGE_PROFILES_DIR=$PWD/examples/agentbridge-container/profiles
-export PATH=$PWD/target/debug:$PWD/examples/agentbridge-container:$PATH   # agentbridge, shadictl, fake-harness
+export PATH=$PWD/examples/agentbridge-container:$PATH   # fake-harness
 export FAKE_HARNESS_SKILLS=software_engineering/code_debugging/error_handling   # what fake-harness prints
 
 (umask 077 && mkdir -p ~/.agntcy/dir-runtime/workloads.d)   # shadictl refuses a grant that isn't there
@@ -109,11 +128,15 @@ shadictl --net-block \
      --record code-review --record-server localhost:8888 --dir-announce
 ```
 
-`register` keeps running. In another terminal, with the same `PATH` and `AGENTBRIDGE_PROFILES_DIR`:
+`register` keeps running. In another terminal, with the same `PATH` and
+`AGENTBRIDGE_PROFILES_DIR`, the same agent identity (`POLIS_AUTH`,
+`POLIS_HUMAN_SEED`) and the demo human's key:
 
 ```sh
+export POLIS_AUTH=did POLIS_HUMAN_SEED=demo-human-seed
+export DEMO_HUMAN_KEY="${DEMO_HUMAN_KEY:-$HOME/.config/agentbridge-demo/human_ed25519}"
 dirctl runtime list --label org.agntcy/agent-record=.
-agentbridge delegate --to code-review-fake-harness-isolated "Review: return a / b"   # answers with the code-review skill
+agentbridge delegate --human-key "$DEMO_HUMAN_KEY" --to code-review-fake-harness-isolated "Review: return a / b"   # answers with the code-review skill
 ```
 
 ## Containers
@@ -164,7 +187,7 @@ mkcert -install && mkcert -cert-file /tmp/agent.pem -key-file /tmp/agent-key.pem
 docker run … -v /tmp/agent.pem:/tls/cert.pem:ro -v /tmp/agent-key.pem:/tls/key.pem:ro \
   -e A2A_TLS_CERT=/tls/cert.pem -e A2A_TLS_KEY=/tls/key.pem agentbridge-fake …
 docker exec <container> agentbridge list --local   # prints the agent's DID
-agentbridge delegate --to <that DID> --a2a-url https://127.0.0.1:38443 --a2a-binding http+json "…"
+agentbridge delegate --human-key "$DEMO_HUMAN_KEY" --to <that DID> --a2a-url https://127.0.0.1:38443 --a2a-binding http+json "…"
 ```
 
 The container runs as uid 10001 and must be able to read the key. Docker Desktop handles that; on Linux, mount a copy owned by that user (`cp /tmp/agent-key.pem /tmp/agent-key-10001.pem && sudo chown 10001 /tmp/agent-key-10001.pem`, still mode 0600) instead of making the key world-readable.
@@ -176,6 +199,7 @@ docker run -d --name my-agent -p 127.0.0.1:38443:8443 -p 127.0.0.1:38081:8081 \
   --label org.agntcy/discover=true --label org.agntcy/agent-type=a2a \
   -e POLIS_AUTH=did -e POLIS_HUMAN_SEED=demo-human-seed \
   -e SLIM_MEMBER_DIDS=did:key:z6MkrhcocVRv9BLgeheEArx536VjSoRFz1x91djJhkmviwUs \
+  -e AGENTBRIDGE_MEMBER_HUMAN_DIDS \
   -e FAKE_HARNESS_SKILLS=software_engineering/code_generation \
   agentbridge-fake --skill software_engineering/code_generation \
   --advertise-url https://127.0.0.1:38443
