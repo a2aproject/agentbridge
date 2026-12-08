@@ -1380,7 +1380,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex 2.0.1",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3277,7 +3277,7 @@ dependencies = [
 [[package]]
 name = "ioc-concord"
 version = "0.3.0"
-source = "git+https://github.com/ioc-project/cognition-protocols?rev=8310d833db0e096e9f04b6648c8f0c1c3a58eff4#8310d833db0e096e9f04b6648c8f0c1c3a58eff4"
+source = "git+https://github.com/ioc-project/cognition-protocols?rev=b323435861067d4d9b1ec60f7c4577950b447ae9#b323435861067d4d9b1ec60f7c4577950b447ae9"
 dependencies = [
  "indexmap",
  "ioc-protocol",
@@ -3291,7 +3291,7 @@ dependencies = [
 [[package]]
 name = "ioc-protocol"
 version = "0.1.0"
-source = "git+https://github.com/ioc-project/cognition-protocols?rev=8310d833db0e096e9f04b6648c8f0c1c3a58eff4#8310d833db0e096e9f04b6648c8f0c1c3a58eff4"
+source = "git+https://github.com/ioc-project/cognition-protocols?rev=b323435861067d4d9b1ec60f7c4577950b447ae9#b323435861067d4d9b1ec60f7c4577950b447ae9"
 dependencies = [
  "regex",
  "roxmltree",
@@ -6352,7 +6352,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6950,7 +6950,7 @@ version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 dependencies = [
- "rand 0.10.4",
+ "rand 0.9.5",
 ]
 
 [[package]]

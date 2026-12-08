@@ -7,17 +7,20 @@
 //! Every CONCORD message is one text [`Part`] carrying the verbatim CONCORD
 //! XML and the media type [`MEDIA_TYPE`]. A group channel delivers each
 //! message to every member, so nothing here wraps, acknowledges or addresses
-//! a message: sending is [`message`], receiving is [`texts`]. This module
-//! knows A2A and nothing of CONCORD itself, so it does not need the
-//! `ioc-concord` library.
+//! a message: sending is [`message`], receiving is [`texts`].
+//!
+//! The media type comes from `ioc_concord::binding`, so it cannot drift from
+//! the library. What stays here is what needs the A2A SDK: building and
+//! reading `Part`s and `Message`s, and the typed AgentCard skill.
 
 use a2a::{AgentSkill, Message, Part, PartContent, Role};
+use ioc_concord::binding;
 
 /// Media type of a Part that carries a CONCORD message.
-pub const MEDIA_TYPE: &str = "application/vnd.ioc-project.concord+xml";
+pub const MEDIA_TYPE: &str = binding::MEDIA_TYPE;
 
 /// Id of the AgentCard skill of an agent that takes part in CONCORD runs.
-pub const SKILL_ID: &str = "concord-participant";
+pub const SKILL_ID: &str = binding::SKILL_ID;
 
 /// The Part for one CONCORD message. `text` goes in as it is: the binding
 /// forbids paraphrasing or reformatting it.
@@ -38,7 +41,7 @@ pub fn texts(message: &Message) -> Vec<String> {
     message
         .parts
         .iter()
-        .filter(|p| is_concord(p.media_type.as_deref()))
+        .filter(|p| p.media_type.as_deref().is_some_and(binding::is_media_type))
         .filter_map(|p| match &p.content {
             PartContent::Text(t) => Some(t.clone()),
             PartContent::Raw(bytes) => String::from_utf8(bytes.clone()).ok(),
@@ -47,32 +50,12 @@ pub fn texts(message: &Message) -> Vec<String> {
         .collect()
 }
 
-/// Whether a media type is [`MEDIA_TYPE`], ignoring case and any parameters.
-fn is_concord(media_type: Option<&str>) -> bool {
-    media_type
-        .and_then(|m| m.split(';').next())
-        .is_some_and(|m| m.trim().eq_ignore_ascii_case(MEDIA_TYPE))
-}
-
 /// The AgentCard skill that an agent implementing the participant role must
-/// advertise.
+/// advertise: the library's skill object, as the SDK type. Nothing calls it
+/// yet; `register` will, when it advertises the skill.
 pub fn participant_skill() -> AgentSkill {
-    AgentSkill {
-        id: SKILL_ID.to_string(),
-        name: "CONCORD Participant".to_string(),
-        description: "Takes part in CONCORD negotiations: receives the messages of the group \
-                      and contributes to the joint decision."
-            .to_string(),
-        tags: vec![
-            "concord".to_string(),
-            "negotiation".to_string(),
-            "consensus".to_string(),
-        ],
-        examples: None,
-        input_modes: Some(vec![MEDIA_TYPE.to_string()]),
-        output_modes: Some(vec![MEDIA_TYPE.to_string()]),
-        security_requirements: None,
-    }
+    serde_json::from_value(binding::skill())
+        .expect("the skill of ioc_concord::binding is an AgentCard skill")
 }
 
 #[cfg(test)]
@@ -137,10 +120,25 @@ mod tests {
     }
 
     #[test]
-    fn the_skill_declares_the_binding_modes() {
-        let skill = participant_skill();
-        assert_eq!(skill.id, SKILL_ID);
-        assert_eq!(skill.input_modes, Some(vec![MEDIA_TYPE.to_string()]));
-        assert_eq!(skill.output_modes, Some(vec![MEDIA_TYPE.to_string()]));
+    fn a_part_serializes_as_the_binding_fixtures_do() {
+        let part = serde_json::to_value(part(XML)).unwrap();
+        assert_eq!(
+            part,
+            serde_json::json!({"text": XML, "mediaType": MEDIA_TYPE})
+        );
+    }
+
+    #[test]
+    fn the_skill_is_the_one_of_the_library() {
+        let skill = serde_json::to_value(participant_skill()).unwrap();
+        let want = binding::skill();
+        assert_eq!(
+            skill.as_object().unwrap().len(),
+            want.as_object().unwrap().len()
+        );
+        for (key, value) in want.as_object().unwrap() {
+            assert_eq!(&skill[key.as_str()], value, "{key}");
+        }
+        assert_eq!(participant_skill().id, SKILL_ID);
     }
 }
