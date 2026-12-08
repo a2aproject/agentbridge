@@ -77,7 +77,12 @@ impl ClientAccess {
                 }
             }
             None => {
-                let base = tls_dir(var("AGENTBRIDGE_TMP_DIR"));
+                // Only consulted for a default, so explicit paths work without a home.
+                let base = || {
+                    let tmp_dir = var(crate::env::TMP_DIR.name)
+                        .or_else(|| var(crate::env::TMP_DIR.legacy));
+                    tls_dir(tmp_dir, std::env::home_dir())
+                };
                 let identity = match identity {
                     Some(identity) => identity,
                     None => {
@@ -90,12 +95,16 @@ impl ClientAccess {
                                 .as_deref()
                                 .and_then(named)
                         });
-                        default_identity(&base, agent_id.as_deref())?
+                        default_identity(&base()?, agent_id.as_deref())?
                     }
+                };
+                let ca = match ca {
+                    Some(ca) => ca,
+                    None => base()?.join("ca.crt"),
                 };
                 Self {
                     identity: Some(identity),
-                    ca: Some(ca.unwrap_or_else(|| base.join("ca.crt"))),
+                    ca: Some(ca),
                     token_file: None,
                 }
             }
@@ -159,17 +168,27 @@ impl ClientAccess {
     }
 }
 
-/// Where the local node's generated mTLS material lives.
-pub fn slim_tls_dir() -> PathBuf {
-    tls_dir(crate::env::var_os(&crate::env::TMP_DIR))
+/// Where the local node's generated mTLS material lives:
+/// `$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls`, by default under
+/// `~/.agntcy/agentbridge`.
+pub fn slim_tls_dir() -> Result<PathBuf, String> {
+    tls_dir(crate::env::var_os(&crate::env::TMP_DIR), std::env::home_dir())
 }
 
-fn tls_dir(tmp_dir: Option<OsString>) -> PathBuf {
-    tmp_dir
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tmp"))
-        .join("agentbridge-slim-mtls")
+/// Never the working directory or the shared temp dir: whoever controls
+/// either would choose the CA the node and its clients trust.
+// ponytail: one fixed per-user root beside ~/.agntcy/dir-runtime, no XDG/dirs
+// crate; AGENTBRIDGE_TMP_DIR overrides it.
+fn tls_dir(tmp_dir: Option<OsString>, home: Option<PathBuf>) -> Result<PathBuf, String> {
+    let base = match tmp_dir.filter(|value| !value.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => home
+            .filter(|home| home.is_absolute())
+            .ok_or("no home directory for the SLIM mTLS material; set AGENTBRIDGE_TMP_DIR")?
+            .join(".agntcy")
+            .join("agentbridge"),
+    };
+    Ok(base.join("agentbridge-slim-mtls"))
 }
 
 fn default_identity(base: &Path, agent_id: Option<&str>) -> Result<ClientIdentity, String> {
@@ -480,12 +499,54 @@ mod tests {
     }
 
     #[test]
-    fn tls_dir_is_under_the_tmp_dir() {
+    fn the_legacy_tmp_dir_name_is_read() {
+        let dir = Dir::new("legacy-tmp");
+        let ca = dir.tls("ca.crt");
+        dir.tls("client.crt");
+        dir.tls("client.key");
+
+        let access = resolve(&[("SHADI_TMP_DIR", &dir.0)], None).expect("access");
+
+        assert_eq!(access.ca, Some(ca));
+    }
+
+    #[test]
+    fn the_new_tmp_dir_name_wins_over_the_legacy_one() {
+        let new = Dir::new("tmp-new");
+        let old = Dir::new("tmp-old");
+        for dir in [&new, &old] {
+            dir.tls("ca.crt");
+            dir.tls("client.crt");
+            dir.tls("client.key");
+        }
+
+        let access = resolve(
+            &[("AGENTBRIDGE_TMP_DIR", &new.0), ("SHADI_TMP_DIR", &old.0)],
+            None,
+        )
+        .expect("access");
+
+        assert_eq!(access.ca, Some(new.0.join("agentbridge-slim-mtls/ca.crt")));
+    }
+
+    #[test]
+    fn tls_dir_is_under_the_tmp_dir_else_a_per_user_dir() {
+        let root = std::env::temp_dir();
+        let home = root.join("home");
+        let per_user = home
+            .join(".agntcy")
+            .join("agentbridge")
+            .join("agentbridge-slim-mtls");
+
         assert_eq!(
-            tls_dir(Some("/x".into())),
-            Path::new("/x").join("agentbridge-slim-mtls")
+            tls_dir(Some(root.clone().into_os_string()), Some(home.clone())),
+            Ok(root.join("agentbridge-slim-mtls"))
         );
-        assert!(tls_dir(None).ends_with(".tmp/agentbridge-slim-mtls"));
-        assert!(slim_tls_dir().ends_with("agentbridge-slim-mtls"));
+        assert_eq!(tls_dir(None, Some(home.clone())), Ok(per_user.clone()));
+        assert_eq!(tls_dir(Some("".into()), Some(home)), Ok(per_user));
+
+        let err = tls_dir(None, None).expect_err("no home");
+        assert!(err.contains("AGENTBRIDGE_TMP_DIR"), "{err}");
+        assert!(tls_dir(None, Some(PathBuf::from("home"))).is_err());
     }
 }

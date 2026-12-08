@@ -250,9 +250,9 @@ pub(crate) fn run_a2a_echo_peer(args: SlimA2AEchoPeerArgs) -> Result<(), String>
     let auth = resolve_slim_auth(&args.agent_id)?;
     let peer_name = slim_name(&args.agent_id);
     let client_access = ClientAccess::from_env(Some(&args.agent_id))?;
-    let server_tls = resolve_server_tls_material()?;
 
     let node_service = if args.start_local_node {
+        let server_tls = resolve_server_tls_material()?;
         let service = Service::new(format!("agentbridge-a2a-node-{}", std::process::id()));
         service
             .run_server(build_server_config_for_endpoint(&endpoint, &server_tls))
