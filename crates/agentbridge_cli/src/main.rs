@@ -282,6 +282,24 @@ enum Cmd {
         /// Pass an empty value to start an independent task.
         #[arg(long)]
         context_id: Option<String>,
+
+        /// Your OpenSSH Ed25519 private key. Each task carries a short-lived
+        /// binding it signs for your agent DID, which a listener that admits
+        /// agents by human DID (`AGENTBRIDGE_MEMBER_HUMAN_DIDS`) requires. An
+        /// encrypted key is opened with `POLIS_SSH_PASSPHRASE`. Without
+        /// `--human-key` or `--binding`, `AGENTBRIDGE_HUMAN_BINDING` or
+        /// `AGENTBRIDGE_HUMAN_KEY` is used.
+        // Not `env =`: a flag on the command line must beat a variable left in
+        // the environment, and an empty variable means unset, not an error.
+        #[arg(long, value_name = "PATH")]
+        human_key: Option<std::path::PathBuf>,
+
+        /// A binding certificate issued for your agent DID elsewhere
+        /// (agntcy/shadi#354), attached to each task as it is. When it names
+        /// your agent it is used instead of `--human-key`, and fails the send
+        /// if it has expired or doesn't verify, or names another agent.
+        #[arg(long, value_name = "PATH")]
+        binding: Option<std::path::PathBuf>,
     },
 
     /// Ask a channel's owner over A2A to let someone into the channel.
@@ -710,6 +728,8 @@ fn main() {
             a2a_binding,
             runtime,
             context_id,
+            human_key,
+            binding,
         } => commands::delegate::run(
             &prompt,
             &to,
@@ -719,6 +739,8 @@ fn main() {
             a2a_binding,
             &runtime,
             context_id.as_deref(),
+            binding,
+            human_key,
         ),
         Cmd::RequestInvite {
             owner,

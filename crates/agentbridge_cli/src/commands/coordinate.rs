@@ -234,6 +234,9 @@ pub fn run(opts: Options<'_>) -> anyhow::Result<()> {
     let session = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     println!("session={session}");
 
+    check_binding_for_slim_agents(agent_specs, || {
+        agentbridge::human_binding::Choice::from_env(COORDINATOR_AGENT_ID)
+    })?;
     let agents = build_agents(agent_specs, slim_endpoint, &session, runtime)?;
     if agents.is_empty() {
         anyhow::bail!(
@@ -1148,6 +1151,33 @@ fn slim_target(
     }
 }
 
+/// The agent ID `coordinate` sends to `slim:` agents as.
+const COORDINATOR_AGENT_ID: &str = "coordinator";
+
+/// Checks the human binding source up front when a `slim:` agent will be sent
+/// tasks, so a key or certificate that can't be used stops the run before it
+/// starts, instead of failing only the remote agents' proposals and ballots
+/// while local harnesses carry on. Sends still pick the source again each time.
+fn check_binding_for_slim_agents(
+    specs: &[String],
+    choose: impl FnOnce() -> Result<agentbridge::human_binding::Choice, String>,
+) -> anyhow::Result<()> {
+    if !specs.iter().any(|spec| spec.starts_with("slim:")) {
+        return Ok(());
+    }
+    let choice = choose().map_err(|err| anyhow::anyhow!("coordinate: {err}"))?;
+    // The note first: it says why a key that fails the check is used at all.
+    if let Some(note) = choice.note() {
+        eprintln!(
+            "[agentbridge] note: {note} (coordinate sends to slim: agents as '{COORDINATOR_AGENT_ID}')"
+        );
+    }
+    choice
+        .check(COORDINATOR_AGENT_ID)
+        .map_err(|err| anyhow::anyhow!("coordinate: {err}"))?;
+    Ok(())
+}
+
 fn build_agents(
     specs: &[String],
     slim_endpoint: &str,
@@ -1217,7 +1247,7 @@ fn build_agents_with(
             .map_err(|e| anyhow::anyhow!("{e}"))?;
             let config = LiveA2ATaskAdapterConfig {
                 endpoint: target.endpoint,
-                agent_id: "coordinator".to_string(),
+                agent_id: COORDINATOR_AGENT_ID.to_string(),
                 local_name: Some(format!("agntcy/agentbridge/coordinator-{session}-a2a-client")),
                 peer_agent_id: agent_id.clone(),
                 destination: Some(target.destination),
@@ -1635,6 +1665,24 @@ mod tests {
         assert_eq!(executed["mean_reference_gap"], 2.0);
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_binding_source_that_cannot_be_used_stops_a_run_with_slim_agents() {
+        use agentbridge::human_binding::{Choice, Chosen};
+        let missing = || {
+            Ok(Choice {
+                chosen: Some(Chosen::Key("/nonexistent/human_ed25519".into())),
+                skipped: None,
+            })
+        };
+        let slim = vec!["claude-code".to_string(), "slim:peer".to_string()];
+        let err = check_binding_for_slim_agents(&slim, missing).unwrap_err().to_string();
+        assert!(err.starts_with("coordinate: ") && err.contains("/nonexistent/human_ed25519"), "{err}");
+        // Local harnesses send no bindings, and no source means unbound sends.
+        let local = vec!["claude-code".to_string()];
+        assert!(check_binding_for_slim_agents(&local, missing).is_ok());
+        assert!(check_binding_for_slim_agents(&slim, || Ok(Choice::default())).is_ok());
     }
 
     #[test]

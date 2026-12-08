@@ -28,6 +28,12 @@ x-agent: &agent
     # The avatar DID demo-human-seed derives (what `agentbridge delegate`
     # signs as with that seed).
     SLIM_MEMBER_DIDS: ${DEMO_MEMBER_DIDS:-did:key:z6MkrhcocVRv9BLgeheEArx536VjSoRFz1x91djJhkmviwUs}
+    # The humans whose agents may send a task: a listener refuses to start
+    # without one. demo-env-runtime.sh sets it to the demo human's DID; send
+    # with `agentbridge delegate --human-key` and that human's key. Not
+    # required here, so `docker compose down` works from a fresh shell; the
+    # listener refuses to start when it is empty.
+    AGENTBRIDGE_MEMBER_HUMAN_DIDS: ${AGENTBRIDGE_MEMBER_HUMAN_DIDS:-}
 
 services:
   debugger:

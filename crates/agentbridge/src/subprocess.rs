@@ -30,6 +30,9 @@ pub const WITHHELD_FROM_HARNESS: &[&str] = &[
     "POLIS_KEYRING_PATH",
     "POLIS_KEYRING_PASSWORD_FILE",
     "SLIM_SHARED_SECRET",
+    // The human's OpenSSH private key that signs agent bindings, as a path,
+    // and its passphrase.
+    "AGENTBRIDGE_HUMAN_KEY",
     "POLIS_SSH_PASSPHRASE",
     "SHADI_MEMORY_KEY",
     "SLIM_TLS_KEY",
@@ -173,15 +176,16 @@ mod tests {
         cmd.env("POLIS_HUMAN_SEED", "root-secret")
             .env("A2A_TLS_KEY", "/keys/a2a.key")
             .env("POLIS_AGENT_KEY", "agent-secret")
+            .env("AGENTBRIDGE_HUMAN_KEY", "/keys/human_ed25519")
             .env("HARNESS_OK", "kept")
             .arg("-c")
-            .arg("echo ${POLIS_HUMAN_SEED-unset} ${A2A_TLS_KEY-unset} ${POLIS_AGENT_KEY-unset} ${HARNESS_OK-unset}");
+            .arg("echo ${POLIS_HUMAN_SEED-unset} ${A2A_TLS_KEY-unset} ${POLIS_AGENT_KEY-unset} ${AGENTBRIDGE_HUMAN_KEY-unset} ${HARNESS_OK-unset}");
         withhold_secrets(&mut cmd);
 
         let out = cmd.output().unwrap();
         assert_eq!(
             String::from_utf8_lossy(&out.stdout).trim(),
-            "unset unset unset kept"
+            "unset unset unset unset kept"
         );
     }
 

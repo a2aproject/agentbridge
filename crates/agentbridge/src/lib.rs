@@ -7,6 +7,7 @@ pub mod bounded_task_store;
 pub mod confinement;
 pub mod context;
 pub mod dir_registry;
+pub mod human_binding;
 pub mod local_registry;
 pub mod member_source;
 pub mod owner;
