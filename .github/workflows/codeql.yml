@@ -18,9 +18,9 @@ permissions:
 
 jobs:
   # "Analyze rust" is a required check, so a workflow-level `paths:` filter
-  # would leave it pending forever. Its steps are skipped instead when nothing
-  # Rust changed, and the check still reports. A push to main always scans,
-  # which keeps the alert baseline current.
+  # would leave it pending forever. Its steps are skipped instead when a change
+  # touches only docs, as in ci.yml, and the check still reports. A push to
+  # main always scans, which keeps the alert baseline current.
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - name: Detect changes that affect the Rust analysis
+      - name: Detect docs-only changes
         id: filter
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -52,7 +52,8 @@ jobs:
             echo "rust=true" >>"$GITHUB_OUTPUT"; exit 0
           fi
           echo "Changed files:"; printf '%s\n' "$changed" | sed 's/^/  /'
-          if printf '%s\n' "$changed" | grep -qE '(\.rs$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain|^\.cargo/|^\.github/workflows/codeql\.yml$)'; then
+          # Same list as ci.yml: anything outside it scans.
+          if printf '%s\n' "$changed" | grep -qvE '(^docs/|\.md$|^LICENSE$|^CODEOWNERS$|^\.gitignore$|^\.github/ISSUE_TEMPLATE/)'; then
             echo "rust=true" >>"$GITHUB_OUTPUT"
           else
             echo "rust=false" >>"$GITHUB_OUTPUT"
@@ -61,6 +62,10 @@ jobs:
   analyze:
     name: Analyze ${{ matrix.language }}
     needs: changes
+    # A skipped required check counts as passed, so a failed `changes` job
+    # must not skip this one: run anyway, and scan Rust when its output is
+    # missing.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       security-events: write
@@ -80,18 +85,18 @@ jobs:
             build-mode: none
     steps:
       - name: Checkout repository
-        if: matrix.language != 'rust' || needs.changes.outputs.rust == 'true'
+        if: matrix.language != 'rust' || needs.changes.outputs.rust != 'false'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Initialize CodeQL
-        if: matrix.language != 'rust' || needs.changes.outputs.rust == 'true'
+        if: matrix.language != 'rust' || needs.changes.outputs.rust != 'false'
         uses: github/codeql-action/init@c16c0f3f2812ec4bb3750a5ed64873fe2ce0fbef # codeql-bundle-v2.26.3
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
       - name: Analyze
-        if: matrix.language != 'rust' || needs.changes.outputs.rust == 'true'
+        if: matrix.language != 'rust' || needs.changes.outputs.rust != 'false'
         uses: github/codeql-action/analyze@c16c0f3f2812ec4bb3750a5ed64873fe2ce0fbef # codeql-bundle-v2.26.3
         with:
           category: "/language:${{ matrix.language }}"
