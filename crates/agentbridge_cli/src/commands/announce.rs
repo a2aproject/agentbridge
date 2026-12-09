@@ -1,3 +1,7 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
 //! Announcing a running `register` to runtime discovery (dir-runtime).
 //!
 //! With `--dir-announce`, `register` writes a process descriptor into

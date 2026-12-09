@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright AGNTCY Contributors (https://github.com/agntcy)
+# Copyright A2A Contributors (https://github.com/a2aproject)
 # SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
@@ -232,7 +233,7 @@ def render_default_locale_manifest(
         PackageVersion: {version}
         PackageLocale: {PACKAGE_LOCALE}
         Publisher: {PUBLISHER}
-        PublisherUrl: https://github.com/agntcy
+        PublisherUrl: https://github.com/a2aproject
         PublisherSupportUrl: {repository_url}/issues
         Author: AGNTCY Contributors
         PackageName: {PACKAGE_NAME}

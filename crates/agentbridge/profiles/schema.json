@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/agntcy/shadi/crates/agentbridge/profiles/schema.json",
+  "$id": "https://github.com/a2aproject/agentbridge/crates/agentbridge/profiles/schema.json",
   "title": "agentbridge CLI register profile",
   "type": "object",
   "additionalProperties": false,

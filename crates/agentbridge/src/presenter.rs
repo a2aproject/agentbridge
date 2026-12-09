@@ -1,3 +1,7 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
 //! Answers a peer's credential challenge from the operator's release policy.
 //! Also where every live adapter picks up its human binding.
 
