@@ -1,3 +1,7 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
 //! The one check a message passes before it leaves agentbridge: the reply to
 //! a task, the automatic `NEXT` handoff, and `delegate`, `handoff` and
 //! `coordinate`.

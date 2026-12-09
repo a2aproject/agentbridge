@@ -44,7 +44,7 @@ see [MAS Runtime](mas.md) and
   process is already confined — but the confinement is someone else's:
   [shadi](https://github.com/agntcy/shadi), Docker, systemd, gVisor, Firejail.
 - **It does not mint identities.** Agent DIDs come from
-  [polis](https://github.com/agntcy/polis).
+  [polis](https://github.com/a2aproject/polis).
 
 ## Next steps
 

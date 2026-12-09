@@ -7,57 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.9.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.9.0...agntcy-agentbridge-v0.9.1) - 2026-12-08
+## [0.9.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.9.0...agntcy-agentbridge-v0.9.1) - 2026-12-08
 
 ### Fixed
 
-- *(agentbridge)* sign the human binding delegate sends to a closed listener ([#154](https://github.com/agntcy/agentbridge/pull/154))
+- *(agentbridge)* sign the human binding delegate sends to a closed listener ([#154](https://github.com/a2aproject/agentbridge/pull/154))
 
-## [0.9.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.8.0...agntcy-agentbridge-v0.9.0) - 2026-12-07
-
-### Added
-
-- [**breaking**] retire --dir-publish for --dir-announce ([#148](https://github.com/agntcy/agentbridge/pull/148))
-
-## [0.8.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.7.2...agntcy-agentbridge-v0.8.0) - 2026-12-06
+## [0.9.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.8.0...agntcy-agentbridge-v0.9.0) - 2026-12-07
 
 ### Added
 
-- [**breaking**] adopt polis 0.6 and read its POLIS_ variables ([#142](https://github.com/agntcy/agentbridge/pull/142))
-- [**breaking**] rename the shadi wire formats, paths and API that agentbridge owns ([#138](https://github.com/agntcy/agentbridge/pull/138))
-- *(slim)* [**breaking**] name the default SLIM namespace agentbridge, not shadi ([#137](https://github.com/agntcy/agentbridge/pull/137))
+- [**breaking**] retire --dir-publish for --dir-announce ([#148](https://github.com/a2aproject/agentbridge/pull/148))
 
-## [0.7.2](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.7.1...agntcy-agentbridge-v0.7.2) - 2026-12-05
+## [0.8.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.7.2...agntcy-agentbridge-v0.8.0) - 2026-12-06
 
 ### Added
 
-- rename the SHADI_* variables only agentbridge reads to AGENTBRIDGE_* ([#125](https://github.com/agntcy/agentbridge/pull/125))
+- [**breaking**] adopt polis 0.6 and read its POLIS_ variables ([#142](https://github.com/a2aproject/agentbridge/pull/142))
+- [**breaking**] rename the shadi wire formats, paths and API that agentbridge owns ([#138](https://github.com/a2aproject/agentbridge/pull/138))
+- *(slim)* [**breaking**] name the default SLIM namespace agentbridge, not shadi ([#137](https://github.com/a2aproject/agentbridge/pull/137))
+
+## [0.7.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.7.1...agntcy-agentbridge-v0.7.2) - 2026-12-05
+
+### Added
+
+- rename the SHADI_* variables only agentbridge reads to AGENTBRIDGE_* ([#125](https://github.com/a2aproject/agentbridge/pull/125))
 
 ### Other
 
-- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/agntcy/agentbridge/pull/123))
+- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/a2aproject/agentbridge/pull/123))
 
-## [0.7.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.7.0...agntcy-agentbridge-v0.7.1) - 2026-12-04
+## [0.7.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.7.0...agntcy-agentbridge-v0.7.1) - 2026-12-04
 
 ### Added
 
-- *(cli)* add agentbridge dir, moved from shadictl ([#112](https://github.com/agntcy/agentbridge/pull/112))
+- *(cli)* add agentbridge dir, moved from shadictl ([#112](https://github.com/a2aproject/agentbridge/pull/112))
 
 ### Other
 
-- docs site updates ([#79](https://github.com/agntcy/agentbridge/pull/79))
+- docs site updates ([#79](https://github.com/a2aproject/agentbridge/pull/79))
 
-## [0.7.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-v0.6.0...agntcy-agentbridge-v0.7.0) - 2026-12-03
+## [0.7.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.6.0...agntcy-agentbridge-v0.7.0) - 2026-12-03
 
 ### Fixed
 
-- *(deps)* depend on the published agntcy-polis-* crates ([#48](https://github.com/agntcy/agentbridge/pull/48))
+- *(deps)* depend on the published agntcy-polis-* crates ([#48](https://github.com/a2aproject/agentbridge/pull/48))
 
 ### Other
 
-- *(fuzz)* re-resolve the fuzz lockfile ([#36](https://github.com/agntcy/agentbridge/pull/36))
-- *(agentbridge)* [**breaking**] rename the crates this repository publishes ([#20](https://github.com/agntcy/agentbridge/pull/20))
-- *(agentbridge)* ask the kernel for confinement, not the environment ([#10](https://github.com/agntcy/agentbridge/pull/10))
+- *(fuzz)* re-resolve the fuzz lockfile ([#36](https://github.com/a2aproject/agentbridge/pull/36))
+- *(agentbridge)* [**breaking**] rename the crates this repository publishes ([#20](https://github.com/a2aproject/agentbridge/pull/20))
+- *(agentbridge)* ask the kernel for confinement, not the environment ([#10](https://github.com/a2aproject/agentbridge/pull/10))
 
 ## [0.6.0](https://github.com/agntcy/shadi/compare/agntcy-agentbridge-v0.5.0...agntcy-agentbridge-v0.6.0) - 2026-11-30
 

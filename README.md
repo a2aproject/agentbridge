@@ -1,10 +1,10 @@
 # AgentBridge
 
-[![CI](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml)
-[![Docs](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml)
-[![Crates](https://github.com/agntcy/agentbridge/actions/workflows/release-rust.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/release-rust.yml)
-[![codecov](https://codecov.io/gh/agntcy/agentbridge/branch/main/graph/badge.svg)](https://codecov.io/gh/agntcy/agentbridge)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/agntcy/agentbridge/badge)](https://scorecard.dev/viewer/?uri=github.com/agntcy/agentbridge)
+[![CI](https://github.com/a2aproject/agentbridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/a2aproject/agentbridge/actions/workflows/ci.yml)
+[![Docs](https://github.com/a2aproject/agentbridge/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/a2aproject/agentbridge/actions/workflows/docs-pages.yml)
+[![Crates](https://github.com/a2aproject/agentbridge/actions/workflows/release-rust.yml/badge.svg?branch=main)](https://github.com/a2aproject/agentbridge/actions/workflows/release-rust.yml)
+[![codecov](https://codecov.io/gh/a2aproject/agentbridge/branch/main/graph/badge.svg)](https://codecov.io/gh/a2aproject/agentbridge)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/a2aproject/agentbridge/badge)](https://scorecard.dev/viewer/?uri=github.com/a2aproject/agentbridge)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17381/badge)](https://www.bestpractices.dev/projects/17381)
 
 **AgentBridge** is the agent interconnect over A2A. It wraps a CLI coding
@@ -59,7 +59,7 @@ The crates behind it:
   SLIM transport integration and the stdio bridge.
 
 Identity, secrets, credentials and telemetry come from the published
-`agntcy-polis-*` crates ([polis](https://github.com/agntcy/polis)).
+`agntcy-polis-*` crates ([polis](https://github.com/a2aproject/polis)).
 
 ## Install the CLI
 
@@ -69,16 +69,16 @@ Homebrew formula and the WinGet manifest.
 On macOS:
 
 ```bash
-brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
-brew install agntcy/agentbridge/agentbridge
+brew tap a2aproject/agentbridge https://github.com/a2aproject/agentbridge
+brew install a2aproject/agentbridge/agentbridge
 ```
 
 Homebrew 7 does not load formulae from third-party taps until you trust them.
-Use the full `agntcy/agentbridge/agentbridge` name: `brew install` then trusts
+Use the full `a2aproject/agentbridge/agentbridge` name: `brew install` then trusts
 that one formula for you. If you see an untrusted-tap error (for example after
 `brew install agentbridge` with the short name), run
-`brew trust --formula agntcy/agentbridge/agentbridge`. To trust the whole tap,
-run `brew trust --tap agntcy/agentbridge`.
+`brew trust --formula a2aproject/agentbridge/agentbridge`. To trust the whole tap,
+run `brew trust --tap a2aproject/agentbridge`.
 
 On Windows, once the matching WinGet manifest has landed in the default source:
 
@@ -97,7 +97,7 @@ For unreleased changes or any other host, build from source with
 `cargo build --release -p agntcy-agentbridge-cli`; the binary lands at
 `target/release/agentbridge`. The build needs `cmake`, a C compiler and
 `protobuf-compiler`, plus `pkg-config` (and `libssl-dev` on Linux). See
-[Install the CLI](https://github.com/agntcy/agentbridge/blob/main/docs/content/install.md#from-source)
+[Install the CLI](https://github.com/a2aproject/agentbridge/blob/main/docs/content/install.md#from-source)
 for the commands.
 
 ## Quick start
@@ -106,7 +106,7 @@ With the released `agentbridge` on your `PATH`, run the one-command demo from a
 clone of this repository:
 
 ```bash
-git clone https://github.com/agntcy/agentbridge && cd agentbridge
+git clone https://github.com/a2aproject/agentbridge && cd agentbridge
 bash docs/content/demos/run-demo.sh
 ```
 
