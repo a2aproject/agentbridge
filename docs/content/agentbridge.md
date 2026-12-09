@@ -65,7 +65,7 @@ flowchart LR
     direction TB
     tool["CLI tool\ngeneric-stdio | claude-code | copilot | codex | cursor-agent | goose | opencode"]
     ca["CliAdapter\nexecute_prompt(prompt) → text"]
-    srv["A2A server\nAgentBridgeRequestHandler\nInMemoryTaskStore"]
+    srv["A2A server\nAgentBridgeRequestHandler\nBoundedTaskStore"]
     tool -- "stdin / stdout" --> ca --> srv
   end
 
@@ -84,9 +84,10 @@ flowchart LR
 ```
 
 `register --tool` accepts `generic-stdio` or a bundled profile id
-(`claude-code`, `copilot`, `codex`, `cursor-agent`, `goose`, `opencode`).
+(`claude-code`, `copilot`, `codex`, `cursor-agent`, `goose`, `opencode`, and the
+`-isolated` variant of each, which needs `--record`).
 After a listener starts, `agentbridge list --local` shows it (name, DID,
-`slim://…` and/or `http://…`) from the lease file under `$AGENTBRIDGE_TMP_DIR`.
+`slim://…` and/or `http://…`) from the lease file under `$AGENTBRIDGE_TMP_DIR/agentbridge-local`.
 
 `goose` and `opencode` keep their own provider config (`~/.config/goose`,
 `~/.config/opencode`). Agentbridge does not set a base URL or API key.
@@ -391,14 +392,19 @@ SlimRpcHandler (agentbridge_a2a)          ← SLIMRPC frames
 GrpcHandler (a2a-grpc)              ← official A2A gRPC (tonic)
 jsonrpc_router / rest_router        ← official JSON-RPC / HTTP+JSON (axum)
   └─ AgentBridgeRequestHandler      ← full A2A protocol surface
-       ├─ DefaultRequestHandler      ← routes send/get/list/cancel/subscribe/push
+       ├─ DefaultRequestHandler      ← routes send/get/push
        │    └─ AgentBridgeExecutor   ← executes the task against the CliAdapter
-       └─ InMemoryTaskStore          ← stores task state for get/list operations
+       └─ BoundedTaskStore           ← task state, capped (1024 tasks); parked tasks expire
 ```
 
-`AgentBridgeRequestHandler` implements all A2A request methods and delegates
-to `DefaultRequestHandler` for everything except `get_extended_agent_card`,
-which returns a static `AgentCard` describing the adapter:
+`AgentBridgeRequestHandler` implements all A2A request methods. It delegates
+send, streaming send and the push-config methods to `DefaultRequestHandler`.
+It refuses three methods on every listener: `list_tasks`, `cancel_task` and
+`subscribe_to_task`. A caller can be unauthenticated, and under closed SLIM
+admission one member must not reach the tasks of another. `get_task` by id
+stays, so a client can fetch its own parked task; a session-bound listener
+refuses that too. Push configs are refused on a `send_message` request.
+`get_extended_agent_card` returns a static `AgentCard` describing the adapter:
 
 | Field | Value |
 |-------|-------|
@@ -513,7 +519,7 @@ so it can act non-interactively.
 
 Controls:
 
-- **Enforced**: `register --slim-endpoint` refuses to start unless the process is
+- **Enforced**: `register --slim-endpoint` or `--a2a-listen` refuses to start unless the process is
   running under a sandbox with network blocked by default
   (`agentbridge::confinement::network_confined`, which checks that the kernel
   refuses outbound connections rather than trusting environment variables).
@@ -586,8 +592,9 @@ scalar paper driver. `--assembly` infers the class first. See
 [ASSEMBLY and CONVERGE](assembly-converge.md).
 
 `LiveA2ATaskAdapter` (in `agentbridge_mas::experiments`) is the live task
-dispatch used by `delegate`, `handoff --from/--to slim:…`, and
-`coordinate` over SLIM or official A2A unicast. `CliToolAdapter` is
+dispatch used by `delegate` (over SLIM or official A2A unicast), and by
+`handoff --from/--to slim:…` and `coordinate` (over SLIM only).
+`CliToolAdapter` is
 AgentBridge’s `ToolAdapter` over a local CLI profile.
 
 ### DevelopmentEngine
@@ -653,8 +660,8 @@ corrupting the state machine.
     **Yes — substantially.** Every component of the target architecture existed or
     was extended from existing infrastructure:
 
-    - **A2A**: `agentbridge_a2a::A2AChannel` / `A2AChannelBuilder` provide identity-verified A2A over SLIMRPC or gRPC. `LiveA2ATaskAdapter` in `agentbridge_mas` is a ready-made task dispatcher.
-    - **SLIM**: `agentbridge_transport_slim::NativeSlimSession` and `LiveSlimMessagingAdapter` provide group and point-to-point messaging. The `LiveSlimGroupSender` handles multi-agent broadcast with receipt acknowledgements.
+    - **A2A**: `agentbridge_a2a::A2AChannel` / `A2AChannelBuilder` provide identity-verified A2A over SLIMRPC, gRPC, JSON-RPC or HTTP+JSON. `LiveA2ATaskAdapter` in `agentbridge_mas` is a ready-made task dispatcher.
+    - **SLIM**: `agentbridge_transport_slim::NativeSlimSession` provides group and point-to-point messaging. `agentbridge_a2a::A2AGroupChannel` carries the group relay (`slim a2a-collaborate`).
     - **DIR**: a `dir` subcommand already integrated with `agntcy/dir`. OASF records are the natural format for adapter agent cards.
     - **agentbridge_mas**: The `DevelopmentEngine` required a new `PatternKind` and engine implementation, but the runtime, epoch discipline, adapter traits, and test infrastructure were already in place.
     - **Memory**: an encrypted `ContextPacket` store was available with no additional code. That crate stayed in shadi when the repositories split.

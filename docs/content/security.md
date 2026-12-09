@@ -73,12 +73,19 @@ listeners — `require_did_auth_from_env` rejects anything else. See the
 [Secure Agent Group Demo](demos/did-agent-group.md) for the full admission
 model.
 
+Admission is **closed** by default: only the DIDs in `SLIM_MEMBER_DIDS` can
+reach the listener. `AGENTBRIDGE_SLIM_ADMISSION=open` turns that off, so any
+holder of a valid DID can connect. Do not set it together with
+`SLIM_MEMBER_DIDS`: the two contradict and startup fails. Under open admission,
+control who may send a task with `--admission-policy` or
+`AGENTBRIDGE_MEMBER_HUMAN_DIDS` (see the [CLI Reference](cli.md)).
+
 Transport is mutually authenticated with SLIMRPC over TLS; keep the CA bundle
 private to trusted peers.
 
 ### What a task can do
 
-`register --slim-endpoint` refuses to start unless the kernel already confines
+`register --slim-endpoint` or `--a2a-listen` refuses to start unless the kernel already confines
 this process's network. It establishes that by **asking the kernel, not the
 caller**: it attempts connections to documentation addresses on the discard
 port (RFC 5737 for IPv4, RFC 3849 for IPv6 — never a real peer, never on an

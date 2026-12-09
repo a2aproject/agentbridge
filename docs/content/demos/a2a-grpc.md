@@ -35,13 +35,12 @@ is safe for a throwaway key only. Keep a real key off the agents' host
 The script uses the `agentbridge` and `shadictl` on `PATH`. To use another
 build, set `AGENTBRIDGE=/path/to/agentbridge` or `SHADICTL=/path/to/shadictl`.
 
-The script then does these five steps:
+The script first registers `copilot` and `codex` with `--a2a-listen` and `--a2a-binding` (loopback HTTP, DID proof on the message). It then does four steps:
 
-1. Registers `copilot` and `codex` with `--a2a-listen` and `--a2a-binding` (loopback HTTP, DID proof on the message).
-2. `delegate --to did:key:…` a `PING` and expects `PONG` (lease URL lookup).
-3. Sends a task to a **different** DID at copilot's URL and expects a reject — two agents can share a locator; `a2a-dst-did` selects who runs.
-4. Moves copilot to a new port, same DID, and `PING`s again by DID.
-5. Token-passes fifo (`REPLACE` + `NEXT`) until `cargo test` passes — the same finishing condition as SLIM collab.
+1. `delegate --to did:key:…` a `PING` and expects `PONG` (lease URL lookup).
+2. Sends a task to a **different** DID at copilot's URL and expects a reject — two agents can share a locator; `a2a-dst-did` selects who runs.
+3. Moves copilot to a new port, same DID, and `PING`s again by DID.
+4. Token-passes fifo (`REPLACE` + `NEXT`) until `cargo test` passes — the same finishing condition as SLIM collab.
 
 Paid CLIs, same unicast path:
 

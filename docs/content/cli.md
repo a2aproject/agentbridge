@@ -15,7 +15,8 @@ agentbridge <COMMAND>
 
 ## `agentbridge register`
 
-Exposes a local tool as an A2A service. **It refuses to start unconfined** —
+Exposes a local tool as an A2A service. With `--slim-endpoint` or
+`--a2a-listen`, **it refuses to start unconfined** —
 see [Security Notes](security.md#what-a-task-can-do).
 
 ```bash
@@ -25,8 +26,8 @@ docker run --network=none ... agentbridge register \
 
 | Flag | Meaning |
 | --- | --- |
-| `--tool <TOOL>` | `generic-stdio`, or a bundled profile: `claude-code`, `copilot`, `codex`, `cursor-agent`, `goose`, `opencode` |
-| `--name <NAME>` | The agent's name — its card, its SLIM name (`agntcy/agentbridge/<NAME>-a2a`), what `delegate --to` reaches, and with `POLIS_HUMAN_SEED` its DID. ASCII letters, digits, `-`, `_`; max 64 |
+| `--tool <TOOL>` | `generic-stdio`, or a bundled profile: `claude-code`, `copilot`, `codex`, `cursor-agent`, `goose`, `opencode`. Each also has an `-isolated` variant (for example `claude-code-isolated`) that runs with a fresh configuration and needs `--record` |
+| `--name <NAME>` | The agent's name — its card, its local lease, what `delegate --to` reaches, and with `POLIS_HUMAN_SEED` its DID. The SLIM name follows the DID (`agntcy/agentbridge/<did key>-a2a`); `agntcy/agentbridge/<NAME>-a2a` is also answered for one release. ASCII letters, digits, `-`, `_`; max 64; may not start with `-`. Default: `<record name>-<tool>` with `--record`, else the tool's profile id |
 | `--command <COMMAND>` | Subprocess command (required for `generic-stdio`) |
 | `--arg <ARG>` | Extra arguments forwarded to the subprocess |
 | `--slim-endpoint <ADDR>` | Start a SLIM A2A listener. DID auth only — shared secrets are not supported |
@@ -35,6 +36,19 @@ docker run --network=none ... agentbridge register \
 | `--a2a-binding <B>` | `grpc` (default), `jsonrpc`, or `http+json` |
 | `--admission-policy <FILE>` | Callers must present a credential it accepts |
 | `--dir-announce` | Announce the agent to runtime discovery (dir-runtime) while it runs. Needs a listener |
+| `--dir-announce-dir <DIR>` | dir-runtime's descriptor directory (`DISCOVERY_RUNTIME_PROCESS_DIR`, default `~/.agntcy/dir-runtime/workloads.d`) |
+| `--card-listen <ADDR>` | Serve only the agent card at `/.well-known/agent-card.json` on this address, so runtime discovery can read it. Needs a listener. With `--dir-announce` and a SLIM or gRPC binding, a free loopback port is used when unset |
+| `--advertise-url <URL>` | URL to put in the card for `--a2a-listen` when clients reach it elsewhere. Needs `--a2a-listen`. A wildcard or port-0 `--a2a-listen` with `--dir-announce` needs it |
+| `--skill <OASF_SKILL>` | OASF skill the agent offers (repeatable). With none, the card has no discovery extension and `list --skill` does not find the agent |
+| `--domain <OASF_DOMAIN>` | OASF domain the agent applies to (repeatable). Needs at least one `--skill` |
+| `--version <VERSION>` | The agent's semantic version, shown in its card (default: agentbridge's) |
+| `--oasf-schema-url <URL>` | OASF server that checks skills and domains (`OASF_SCHEMA_URL`, default `https://schema.oasf.outshift.com`). https, or http on loopback only |
+| `--oasf-schema-version <V>` | OASF version to check against and advertise (`OASF_SCHEMA_VERSION`, default `1.1.0`) |
+| `--skip-oasf-validation` | Advertise skills and domains without asking the OASF server |
+| `--record <REF>` | Run an agent skill from a DIR record (CID or `name[:version][@digest]`). Needs a listener and a profile with `provision.skills`. Prefer an `-isolated` profile: a plain one starts with a warning and the harness also reads your own configuration |
+| `--record-server <ADDR>` | DIR node that holds the record (default `localhost:8888`) |
+| `--record-oidc-issuer <ISSUER>`, `--record-oidc-subject <SUBJECT>` | Require the record to be signed by this identity, matched exactly. Give both or neither |
+| `--source-record <CID>` / `--no-source-record` | Set, or leave out, the `org.agntcy/agent-record` label on the announced workload. Default: the `--record` CID |
 | `--verbose` | Print full request/response text rather than a one-line preview |
 
 Each distinct `--name` is its own identity, which is what lets one host run
@@ -54,9 +68,9 @@ agentbridge list --skill code-generation
 
 | Flag | Meaning |
 | --- | --- |
-| `--local` | Listeners started on this host |
+| `--local` | Only listeners started on this host (their leases). Without it, `list` also asks dir-runtime and merges the results. Cannot be combined with `--skill` or `--runtime` |
 | `--skill <OASF_SKILL>` | Only agents with this skill (repeatable). Listeners that aren't announced carry no skills and are left out |
-| `--runtime <ADDR>` | dir-runtime to ask for running agents (default `localhost:8888`) |
+| `--runtime <ADDR>` | dir-runtime to ask for running agents (repeatable, default `localhost:8888`). One that can't be reached is reported and skipped |
 
 ## `agentbridge handoff`
 
@@ -67,8 +81,11 @@ agentbridge handoff --from claude-code --to copilot --save ctx.json
 ```
 
 `--from` and `--to` take the same specs as `coordinate`: a native tool name,
-`generic-stdio:<cmd>`, `slim:<id>`, or a bare command. `--from-file` replays a
-saved `ContextPacket` instead of snapshotting a live source.
+`generic-stdio:<cmd>`, `slim:<id>`, or a bare command. `--save <PATH>` writes
+the captured `ContextPacket`; `--from-file <FILE>` replays a saved one instead
+of snapshotting a live source. `--slim-endpoint <ADDR>` (`SLIM_ENDPOINT`,
+default `127.0.0.1:47357`) is the SLIM node used for `slim:<id>` specs.
+`handoff` runs over SLIM only.
 
 !!! note "The snapshot is a summary"
 
@@ -87,7 +104,9 @@ agentbridge delegate --to did:key:z6Mk... "write the parser tests"
 | `--to <TO>` | Agent DID, or a local alias from `list --local`. **The DID is the portable name; URLs are locators and can change** |
 | `--agent-id <ID>` | Your local agent ID (`POLIS_AGENT_ID`, default `avatar`) |
 | `--endpoint <ADDR>` | SLIM node (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
-| `--a2a-url <URL>` | Locator override. Does **not** identify the peer — still pass `--to did:key:…` |
+| `--a2a-url <URL>` | Locator override (`grpc://`, `jsonrpc://`, `http+json://`, or a bare `http(s)://`). Does **not** identify the peer — still pass `--to did:key:…` |
+| `--a2a-binding <B>` | Binding for a bare `--a2a-url http://…` (`grpc` by default). Ignored when the URL has a locator scheme |
+| `--runtime <ADDR>` | dir-runtime that `--to` is looked up in when it is not a listener on this host (default `localhost:8888`) |
 | `--context-id <ID>` | A2A context to send in. Tasks in one context continue a single harness session on the peer. Omitted, it derives one from `IOC_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_SESSION_ID`; pass empty for an independent task |
 | `--human-key <PATH>` | Your OpenSSH Ed25519 private key. Each task carries a binding it signs for your agent DID, valid for five minutes, which a listener with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` requires. An encrypted key is opened with `POLIS_SSH_PASSPHRASE` |
 | `--binding <PATH>` | A binding certificate issued for your agent DID elsewhere (agntcy/shadi#354), attached to each task as it is. When it names your agent it is used instead of `--human-key`. The send fails if it has expired, doesn't verify, or names another agent |
@@ -143,11 +162,14 @@ agentbridge coordinate --goal "implement a JSON parser in Rust" \
 | Flag | Meaning |
 | --- | --- |
 | `--goal <GOAL>` | What to achieve |
-| `--agents <SPECS>` | Comma-separated: `claude-code`, `goose`, `claude-code:/path`, `generic-stdio:<cmd>`, `slim:<id>`, `slim:<id>@<host:port>` |
+| `--agents <SPECS>` | Comma-separated: a native tool (`claude-code`, `copilot`, `codex`, `cursor-agent`, `goose`, `opencode`), `claude-code:/path`, `generic-stdio:<cmd>`, `slim:<id>`, `slim:<id>@<host:port>` |
 | `--quorum <N>` | Endorsements the winner needs (default 2). A round without them repeats; the last round takes the most-endorsed artifact |
 | `--max-rounds <N>` | Rounds before force-finalising (default 5) |
-| `--pattern <P>` | CONVERGE class: `development` (default, propose/vote for code), `preference`, `cascade`, `resource` |
+| `--output <PATH>` | Write the winning artifact to this file |
+| `--pattern <P>` | CONVERGE class: `development` (default, propose/vote for code), `preference`, `cascade`, `resource`, or `unmapped` (force ASSEMBLY; CONVERGE starts only if an implemented class is inferred) |
 | `--assembly` | Run ASSEMBLY first and infer the CONVERGE class from replies |
+| `--slim-endpoint <ADDR>` | SLIM node for `slim:<id>` specs (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
+| `--runtime <ADDR>` | dir-runtime that `slim:<id>` specs are looked up in when they are not listeners on this host (default `localhost:8888`) |
 | `--require-human` | Require explicit approval before accepting the result |
 | `--session <ID>` | Scopes the coordinator's SLIM name so concurrent runs don't collide |
 | `--report <PATH>` | Machine-readable JSON run report |
@@ -166,7 +188,9 @@ agentbridge request-invite --owner agntcy/agentbridge/owner \
 
 `--owner-did` is sealed into the signed request so it cannot be redirected to
 a different agent. No discovery for it exists yet — the caller must already
-know it.
+know it. The request goes to the service `<owner>-owner`. `--agent-id`
+(`POLIS_AGENT_ID`, default `avatar`) is the agent whose DID signs it, and
+`--endpoint` (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) the SLIM node.
 
 ## `agentbridge dir`
 
@@ -180,15 +204,18 @@ agentbridge dir verify bafkrei... --oidc-issuer https://token.actions.githubuser
 
 | Command | Meaning |
 | --- | --- |
-| `login` | Authenticate with the Agent Directory and keep the token in the secret store |
+| `login [--no-browser] [--force]` | Authenticate with the Agent Directory and keep the token in the secret store. `--no-browser` prints the URL instead of opening one; `--force` re-authenticates even with a valid cached token |
 | `pull <REF>` | Fetch an OASF record and cache it in `~/.agentbridge/records/` |
 | `info <REF>` | Summarise a record |
-| `search --skill <SKILL>` | Search records by OASF skill |
-| `verify <CID>` | Verify a record's Sigstore signature |
+| `search --skill <SKILL> [--limit <N>]` | Search records by OASF skill (repeatable; default limit 10) |
+| `verify <CID>` | Verify a record's Sigstore signature. Pin the signer with `--oidc-issuer` and `--oidc-subject`, or `--key`; other options are `--from-server`, `--ignore-tlog` and `--trusted-root-path` |
 
 The token is `--gh-token` (or `DIRECTORY_CLIENT_GITHUB_TOKEN`), else the secret
 store key `--token-key` (default `dir/gh_token`), else `dirctl`'s own cached
-login. `--server-addr` defaults to `prod.gateway.ads.outshift.io:443`.
+login. These two go before the command: `agentbridge dir --token-key KEY pull REF`.
+`--server-addr` (or `DIRECTORY_CLIENT_SERVER_ADDRESS`) goes after it, on
+`pull`, `info`, `search` and `verify`, and defaults to
+`prod.gateway.ads.outshift.io:443`.
 
 The `dirctl` it runs is the one on the `PATH`, or the one `AGENTBRIDGE_DIRCTL_BINARY`
 names (`SHADI_DIRCTL_BINARY` still works). `register --record`, `list` and the
@@ -239,7 +266,9 @@ agentbridge slim group --channel agntcy/agentbridge/my-room \
 | `--channel <NAME>` | Channel to create and moderate |
 | `--members <SPEC>` | Repeatable: `skill:<skill>`, `running:<skill>`, `did:<did>`, `explicit:<name>=<did>[@<endpoint>]` |
 | `--invite <SLIM_NAME>` | A name to invite literally, repeatable |
-| `--runtime <ADDR>` | dir-runtime for `running:` specs |
+| `--runtime <ADDR>` | dir-runtime for `running:` specs (default `localhost:8888`) |
+| `--dir-server <ADDR>` | Agent Directory for `skill:` and `did:` specs (default `prod.gateway.ads.outshift.io:443`) |
+| `--gh-token <TOKEN>` | GitHub token for the Agent Directory (or `DIRECTORY_CLIENT_GITHUB_TOKEN`) |
 | `--limit <N>` | Max results per resolved member source (default 20) |
 
 !!! important "`--members` and `--invite` address peers differently"
@@ -258,6 +287,17 @@ agentbridge slim join --channel agntcy/agentbridge/my-room --timeout-seconds 60
 
 Without `--timeout-seconds` it waits indefinitely. Start joiners **before**
 `slim group`, which invites as soon as it opens the channel.
+
+### `slim controller`
+
+Drives a running node through its controller server. `--endpoint` is the
+controller address, not the data-plane address.
+
+| Command | Meaning |
+| --- | --- |
+| `controller connect --endpoint <E>` | Create or delete connections (`--create-connection <LINK_ID@ENDPOINT>`, `--delete-connection <LINK_ID>`) and routes (`--set-route <NAME@LINK_ID>`, `--delete-route <NAME@LINK_ID>`). All are repeatable |
+| `controller list-routes --endpoint <E>` | List the routes the node holds |
+| `controller list-connections --endpoint <E>` | List the connections the node holds |
 
 ## Next steps
 
