@@ -34,7 +34,8 @@ enum Cmd {
         /// name (agntcy/agentbridge/<NAME>-a2a), the name `delegate --to` reaches it
         /// by, and, with POLIS_HUMAN_SEED, its DID, so each name is its own
         /// identity. ASCII letters, digits, '-' and '_', at most 64. Defaults to
-        /// `<record name>-<tool>` with --record, else to --tool.
+        /// `<record name>-<tool>` with --record, else to --tool. With
+        /// --protocol concord it is the agent's id in the group.
         #[arg(long, value_name = "NAME")]
         name: Option<String>,
 
@@ -202,7 +203,7 @@ enum Cmd {
             value_enum,
             requires = "peer_agent_ids",
             conflicts_with_all = [
-                "name", "slim_advertise", "a2a_listen", "a2a_binding", "admission_policy",
+                "slim_advertise", "a2a_listen", "a2a_binding", "admission_policy",
                 "dir_publish", "dir_announce", "card_listen", "record", "source_record",
                 "no_source_record", "skills", "domains", "agent_version", "advertise_url",
                 "skip_oasf_validation",
@@ -687,6 +688,7 @@ fn main() {
         Cmd::Register {
             protocol: Some(commands::concord::Protocol::Concord),
             tool,
+            name,
             command,
             args,
             slim_endpoint,
@@ -695,6 +697,7 @@ fn main() {
             ..
         } => commands::concord::register(commands::concord::MemberOptions {
             tool: &tool,
+            name: name.as_deref(),
             command: command.as_deref(),
             args: &args,
             slim_endpoint: slim_endpoint.as_deref(),
@@ -1110,6 +1113,29 @@ mod tests {
                 assert_eq!(protocol, Some(commands::concord::Protocol::Concord));
                 assert_eq!(peer_agent_ids, ["copilot", "codex", "coordinator"]);
             }
+            _ => panic!("expected register subcommand"),
+        }
+    }
+
+    #[test]
+    fn register_concord_takes_the_name_of_the_member() {
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "claude-code",
+            "--name",
+            "microservices",
+            "--slim-endpoint",
+            "127.0.0.1:47357",
+            "--protocol",
+            "concord",
+            "--peer-agent-ids",
+            "monolith,coordinator",
+        ])
+        .expect("--name is the id of the member in the group");
+        match cli.command {
+            Cmd::Register { name, .. } => assert_eq!(name.as_deref(), Some("microservices")),
             _ => panic!("expected register subcommand"),
         }
     }

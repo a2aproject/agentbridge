@@ -31,6 +31,7 @@ mod disabled {
     #[allow(dead_code)]
     pub struct MemberOptions<'a> {
         pub tool: &'a str,
+        pub name: Option<&'a str>,
         pub command: Option<&'a str>,
         pub args: &'a [String],
         pub slim_endpoint: Option<&'a str>,
@@ -73,6 +74,7 @@ mod disabled {
         fn without_the_feature_both_commands_say_how_to_get_it() {
             let error = register(MemberOptions {
                 tool: "claude-code",
+                name: None,
                 command: None,
                 args: &[],
                 slim_endpoint: Some("127.0.0.1:1"),
@@ -108,7 +110,7 @@ mod enabled {
     use anyhow::{anyhow, bail, Context};
 
     use super::super::concord_channel::{CollaborateChannel, CollaborateConfig};
-    use super::super::register::{require_sandbox_enforced, work_dir};
+    use super::super::register::{agent_name, require_sandbox_enforced, work_dir};
 
     /// How long one broadcast may take before it is given up.
     const BROADCAST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -118,6 +120,7 @@ mod enabled {
 
     pub struct MemberOptions<'a> {
         pub tool: &'a str,
+        pub name: Option<&'a str>,
         pub command: Option<&'a str>,
         pub args: &'a [String],
         pub slim_endpoint: Option<&'a str>,
@@ -201,7 +204,9 @@ mod enabled {
         // The harness reads what the peers write and acts on it, as it does for
         // a task: the same sandbox requirement as the A2A listener.
         require_sandbox_enforced(opts.tool, endpoint).map_err(|e| anyhow!("{e}"))?;
-        let (id, adapter) = open_adapter(opts.tool, opts.command, opts.args)?;
+        let (profile, adapter) = open_adapter(opts.tool, opts.command, opts.args)?;
+        // The id in the group is `--name`, else the tool's profile id.
+        let id = agent_name(opts.name, None, &profile)?.id;
         eprintln!(
             "⚠️  What the other members write is read by the local '{id}' CLI tool, as part of \
              its prompt. Only join groups of trusted peers."
@@ -513,6 +518,7 @@ mod enabled {
             let peers = names(&["b"]);
             let no_endpoint = register(MemberOptions {
                 tool: "claude-code",
+                name: None,
                 command: None,
                 args: &[],
                 slim_endpoint: None,
@@ -525,6 +531,7 @@ mod enabled {
 
             let no_peers = register(MemberOptions {
                 tool: "claude-code",
+                name: None,
                 command: None,
                 args: &[],
                 slim_endpoint: Some("127.0.0.1:1"),

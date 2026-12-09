@@ -29,7 +29,7 @@ thiserror = "2.0"
 tracing = "0.1"
 time = { version = "0.3", features = ["formatting"] }
 # CONCORD protocol library, pinned to a commit until it is released.
-ioc-concord = { git = "https://github.com/ioc-project/cognition-protocols", rev = "b323435861067d4d9b1ec60f7c4577950b447ae9", optional = true }
+ioc-concord = { git = "https://github.com/ioc-project/cognition-protocols", rev = "51f6b2221131b8d916d169eec74c1ab89b7e44c0", optional = true }
 
 [features]
 # CONCORD negotiation over A2A Collaborate (see `concord`).
