@@ -35,7 +35,7 @@ WINDOWS_ARCHITECTURE = "x64"
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 DEPENDENCIES = ["Microsoft.VCRedist.2015+.x64"]
 DOCS_URL = "https://a2aproject.github.io/agentbridge"
-USER_AGENT = "a2aproject-release-tooling"
+USER_AGENT = "agntcy-release-tooling"
 TAG_PATTERN = re.compile(r"^agntcy-agentbridge-cli-v(?P<version>[0-9A-Za-z.+-]+)$")
 REPOSITORY_PATTERN = re.compile(
     r"^https://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?$"

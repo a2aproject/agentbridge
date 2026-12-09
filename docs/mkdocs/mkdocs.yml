@@ -10,7 +10,7 @@ site_url: !ENV [MKDOCS_SITE_URL, 'http://127.0.0.1:8000/']
 docs_dir: ../content
 
 repo_url: https://github.com/a2aproject/agentbridge
-repo_name: a2aproject/agentbridge
+repo_name: agentbridge
 edit_uri: edit/main/docs/content/
 
 extra:
