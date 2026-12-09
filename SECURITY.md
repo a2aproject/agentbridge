@@ -2,7 +2,8 @@
 
 The AgentBridge project team welcomes security reports and is committed to
 providing prompt attention to security issues. Security issues should be
-reported privately via [security@agntcy.org](mailto:security@agntcy.org).
+reported privately through
+[GitHub Security Advisories](https://github.com/a2aproject/agentbridge/security/advisories/new).
 Security issues should not be reported via the public GitHub Issue tracker.
 
 ## Vulnerability coordination
@@ -15,7 +16,8 @@ users of AgentBridge, and maintainers of upstream dependencies if applicable.
 
 Downstream project maintainers and AgentBridge users can request participation in
 coordination of applicable security issues by sending your contact email address,
-GitHub username(s) and any other salient information to [security@agntcy.org](mailto:security@agntcy.org).
+GitHub username(s) and any other salient information through a
+[private security advisory](https://github.com/a2aproject/agentbridge/security/advisories/new).
 Participation in security issue coordination processes is at the discretion of the AgentBridge team.
 
 ## Security advisories

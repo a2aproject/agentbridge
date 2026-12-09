@@ -7,7 +7,8 @@ this repository.
 
 !!! info "Reporting a vulnerability"
 
-    Report security issues privately to [security@agntcy.org](mailto:security@agntcy.org),
+    Report security issues privately through a
+    [GitHub private security advisory](https://github.com/a2aproject/agentbridge/security/advisories/new),
     not via the public issue tracker. The project tracks and publishes
     advisories in the [GitHub Security Advisories space](https://github.com/a2aproject/agentbridge/security/advisories) —
     see [SECURITY.md](https://github.com/a2aproject/agentbridge/blob/main/SECURITY.md)
