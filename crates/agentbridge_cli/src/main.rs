@@ -1431,31 +1431,26 @@ mod tests {
 
     #[test]
     fn coordinate_concord_refuses_what_belongs_to_accord() {
-        for flag in [["--key-terms", "latency"]] {
-            let message = problem(
-                &[
-                    "agentbridge",
-                    "coordinate",
-                    "--goal",
-                    "g",
-                    "--protocol",
-                    "concord",
-                    "--agents",
-                    "a,b",
-                    "--reject",
-                    "x",
-                    "--ideal",
-                    "y",
-                ]
-                .into_iter()
-                .chain(flag)
-                .collect::<Vec<_>>(),
-            );
-            assert!(
-                message.is_some_and(|m| m.contains("for --protocol accord")),
-                "{flag:?}: {message:?}"
-            );
-        }
+        let message = problem(&[
+            "agentbridge",
+            "coordinate",
+            "--goal",
+            "g",
+            "--protocol",
+            "concord",
+            "--agents",
+            "a,b",
+            "--reject",
+            "x",
+            "--ideal",
+            "y",
+            "--key-terms",
+            "latency",
+        ]);
+        assert!(
+            message.is_some_and(|m| m.contains("for --protocol accord")),
+            "{message:?}"
+        );
     }
 
     #[test]
