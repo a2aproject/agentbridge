@@ -1660,7 +1660,7 @@ fn run_slim_listener(
     // The effective admission mode, counts only (never the DIDs).
     let member_count = member_did_count();
     eprintln!("{}", admission_banner(admission, member_count));
-    if let Some(onward) = super::harness_delegate::Settings::from_env(&agent_id, None) {
+    if let Some(onward) = super::harness_delegate::Settings::from_env(agent_id, None) {
         eprintln!("{}", onward.describe());
     }
     tracing::info!(
