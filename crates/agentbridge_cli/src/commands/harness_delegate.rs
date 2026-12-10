@@ -22,7 +22,7 @@ use agentbridge::adapters::profile::{
     DELEGATE_SESSION_ENV, LISTENER_DELEGATE_SOCKET_ENV, LISTENER_DELEGATE_TOKEN_ENV,
 };
 use agentbridge::local_registry::LocalAdapterRegistry;
-use agentbridge::member_source::parse_peer_did;
+use agentbridge::member_source::{parse_peer_did, CandidateMember};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -45,6 +45,10 @@ const IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 const ACCEPT_POLL: std::time::Duration = std::time::Duration::from_millis(25);
 /// Onward sends one task may have under way at once.
 const MAX_IN_FLIGHT: usize = 8;
+/// Connections one task's socket serves at once, sends or not; more are
+/// closed unanswered.
+#[cfg(unix)]
+const MAX_CONNECTIONS: usize = 16;
 /// The dir-runtime peers are looked up in, as `delegate --runtime` defaults to.
 const RUNTIME: &str = "localhost:8888";
 /// Longest socket path the platforms take (`sun_path` is 104 bytes on macOS).
@@ -87,32 +91,47 @@ pub(crate) struct Settings {
     agent_id: String,
     endpoint: String,
     allowed: Vec<String>,
+    /// Entries on the list that aren't DIDs, skipped.
+    ignored: usize,
 }
 
 impl Settings {
     /// For a listener signing as `agent_id` on `slim_endpoint` (else
     /// `SLIM_ENDPOINT`), from [`ENABLE_ENV`] and [`PEERS_ENV`].
     pub(crate) fn from_env(agent_id: &str, slim_endpoint: Option<&str>) -> Option<Self> {
-        enabled(std::env::var(ENABLE_ENV).ok().as_deref()).then(|| Self {
+        if !enabled(std::env::var(ENABLE_ENV).ok().as_deref()) {
+            return None;
+        }
+        let (allowed, ignored) = allowed_peers(
+            std::env::var(PEERS_ENV).ok().as_deref(),
+            std::env::var("SLIM_MEMBER_DIDS").ok().as_deref(),
+        );
+        Some(Self {
             agent_id: agent_id.to_string(),
             endpoint: slim_endpoint
                 .map(str::to_string)
                 .or_else(|| std::env::var("SLIM_ENDPOINT").ok())
                 .unwrap_or_else(|| "127.0.0.1:47357".to_string()),
-            allowed: allowed_peers(
-                std::env::var(PEERS_ENV).ok().as_deref(),
-                std::env::var("SLIM_MEMBER_DIDS").ok().as_deref(),
-            ),
+            allowed,
+            ignored,
         })
     }
 
     /// One line for the listener's startup log.
     pub(crate) fn describe(&self) -> String {
         let n = self.allowed.len();
-        format!(
+        let mut line = format!(
             "onward sends for the harness: on, to {n} DID{} ({PEERS_ENV} or SLIM_MEMBER_DIDS)",
             if n == 1 { "" } else { "s" }
-        )
+        );
+        if self.ignored > 0 {
+            line.push_str(&format!(
+                "; {} entr{} that aren't DIDs skipped: list DIDs, not names",
+                self.ignored,
+                if self.ignored == 1 { "y" } else { "ies" }
+            ));
+        }
+        line
     }
 }
 
@@ -124,16 +143,22 @@ fn enabled(raw: Option<&str>) -> bool {
 /// The DIDs on the list: [`PEERS_ENV`], else `SLIM_MEMBER_DIDS`. Entries that
 /// aren't DIDs are skipped: a name would be only as good as the leases in
 /// `AGENTBRIDGE_TMP_DIR`, which the harness can write.
-fn allowed_peers(peers: Option<&str>, members: Option<&str>) -> Vec<String> {
-    peers
+fn allowed_peers(peers: Option<&str>, members: Option<&str>) -> (Vec<String>, usize) {
+    let entries: Vec<&str> = peers
         .filter(|p| !p.trim().is_empty())
         .or(members)
         .unwrap_or("")
         .split(',')
         .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let allowed: Vec<String> = entries
+        .iter()
         .filter(|s| parse_peer_did(s).is_some())
-        .map(str::to_string)
-        .collect()
+        .map(|s| s.to_string())
+        .collect();
+    let ignored = entries.len() - allowed.len();
+    (allowed, ignored)
 }
 
 /// The context of an onward send: as `delegate` picks it from `--context-id`
@@ -174,6 +199,7 @@ struct Task {
     /// Set when the task ends: requests after that are refused.
     ended: Arc<AtomicBool>,
     in_flight: AtomicUsize,
+    connections: AtomicUsize,
     /// The inbound task's span: onward sends are part of it.
     span: tracing::Span,
 }
@@ -246,13 +272,7 @@ impl Task {
         if peer.did != did {
             return Err(format!("'{}' resolved to {}, not {did}", request.to, peer.did));
         }
-        // Over SLIM only: there only the pinned DID can take the task.
-        if let Some(locator) = peer.preferred_locator().filter(|l| l.binding.is_unicast()) {
-            return Err(format!(
-                "{did} is reached at {}, and this listener sends for its harness over SLIM only",
-                locator.display_uri()
-            ));
-        }
+        let peer = over_slim(peer)?;
         let context = context_for(request, &did, &self.inbound_conversation);
         tracing::info!(inbound.task_id = %inbound, peer.did = %did, "sending a task for the harness");
         println!(
@@ -299,6 +319,26 @@ impl Task {
             }
         }
     }
+}
+
+/// `peer` reached over SLIM, where only the pinned DID can take the task:
+/// a unicast address it also has is dropped, and a peer with only a
+/// unicast address is refused. No address at all means the DID's SLIM name
+/// on the listener's node.
+fn over_slim(mut peer: CandidateMember) -> Result<CandidateMember, String> {
+    if let Some(unicast) = peer.unicast_locator() {
+        if peer.slim_locator().is_none() {
+            return Err(format!(
+                "{} is reached only at {}, and this listener sends for its harness over SLIM \
+                 only",
+                peer.did,
+                unicast.display_uri()
+            ));
+        }
+        peer.a2a_url = None;
+        peer.a2a_binding = None;
+    }
+    Ok(peer)
 }
 
 fn refused(error: &str) -> Answer {
@@ -369,6 +409,7 @@ impl Broker {
             inbound_conversation: inbound_conversation.to_string(),
             ended: Arc::clone(&ended),
             in_flight: AtomicUsize::new(0),
+            connections: AtomicUsize::new(0),
             span: tracing::Span::current(),
         });
         std::thread::Builder::new()
@@ -415,10 +456,23 @@ fn serve(listener: std::os::unix::net::UnixListener, task: Arc<Task>) {
     while !task.ended.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, _)) => {
+                if task.connections.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    task.connections.fetch_sub(1, Ordering::SeqCst);
+                    continue;
+                }
                 let task = Arc::clone(&task);
-                let _ = std::thread::Builder::new()
+                let spawned = std::thread::Builder::new()
                     .name("harness-delegate-send".to_string())
-                    .spawn(move || answer_connection(stream, &task));
+                    .spawn({
+                        let task = Arc::clone(&task);
+                        move || {
+                            let _counted = InFlight(&task.connections);
+                            answer_connection(stream, &task);
+                        }
+                    });
+                if spawned.is_err() {
+                    task.connections.fetch_sub(1, Ordering::SeqCst);
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(ACCEPT_POLL),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
@@ -582,12 +636,14 @@ mod tests {
                 agent_id: "initiator".to_string(),
                 endpoint: "127.0.0.1:1".to_string(),
                 allowed,
+                ignored: 0,
             },
             token: "t0ken".to_string(),
             inbound_task: "task-1".to_string(),
             inbound_conversation: "did:key:zCaller ctx-1".to_string(),
             ended: Arc::new(AtomicBool::new(false)),
             in_flight: AtomicUsize::new(0),
+            connections: AtomicUsize::new(0),
             span: tracing::Span::none(),
         }
     }
@@ -612,11 +668,19 @@ mod tests {
     #[test]
     fn the_peers_are_dids_and_default_to_the_member_list() {
         let peers = format!("{A}, spec ,");
-        assert_eq!(allowed_peers(Some(&peers), Some(B)), vec![A]);
+        assert_eq!(allowed_peers(Some(&peers), Some(B)), (vec![A.to_string()], 1));
         let members = format!("{A},{B}");
-        assert_eq!(allowed_peers(None, Some(&members)), vec![A, B]);
-        assert_eq!(allowed_peers(Some("  "), Some(B)), vec![B]);
-        assert!(allowed_peers(None, None).is_empty());
+        assert_eq!(allowed_peers(None, Some(&members)), (vec![A.to_string(), B.to_string()], 0));
+        assert_eq!(allowed_peers(Some("  "), Some(B)), (vec![B.to_string()], 0));
+        assert_eq!(allowed_peers(None, None), (Vec::new(), 0));
+        let settings = |ignored| Settings {
+            agent_id: "a".to_string(),
+            endpoint: "e".to_string(),
+            allowed: vec![A.to_string()],
+            ignored,
+        };
+        assert!(!settings(0).describe().contains("skipped"));
+        assert!(settings(1).describe().contains("1 entry that aren't DIDs skipped"));
     }
 
     #[test]
@@ -644,6 +708,28 @@ mod tests {
                 (key == "CLAUDE_CODE_SESSION_ID").then(|| "s1".to_string())
             })
         );
+    }
+
+    #[test]
+    fn a_peer_is_reached_over_slim_or_not_at_all() {
+        let peer = |slim: Option<&str>, url: Option<&str>| CandidateMember {
+            name: "spec".to_string(),
+            did: A.to_string(),
+            slim_endpoint: slim.map(str::to_string),
+            a2a_url: url.map(str::to_string),
+            a2a_binding: url.map(|_| agentbridge_a2a::A2ABinding::Grpc),
+            slim_name: None,
+        };
+        // Both: the unicast address is dropped.
+        let both = over_slim(peer(Some("node:1"), Some("http://h:2"))).unwrap();
+        assert_eq!(both.preferred_locator(), both.slim_locator());
+        assert!(both.unicast_locator().is_none());
+        // SLIM only, or no address (the DID's SLIM name): as they are.
+        assert_eq!(over_slim(peer(Some("node:1"), None)).unwrap(), peer(Some("node:1"), None));
+        assert_eq!(over_slim(peer(None, None)).unwrap(), peer(None, None));
+        // Unicast only: refused.
+        let err = over_slim(peer(None, Some("http://h:2"))).unwrap_err();
+        assert!(err.contains("SLIM only"), "{err}");
     }
 
     #[test]
@@ -739,6 +825,7 @@ mod tests {
             agent_id: "initiator".to_string(),
             endpoint: "127.0.0.1:1".to_string(),
             allowed: vec![A.to_string()],
+            ignored: 0,
         };
         let broker = Broker::start(settings, "task-1", "did:key:zCaller ctx-1").unwrap();
         let env = broker.env();

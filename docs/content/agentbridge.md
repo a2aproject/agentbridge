@@ -288,9 +288,11 @@ can't sign a task of its own. Start the listener with
 - The listener sends only to the DIDs in `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
   (comma-separated), or in `SLIM_MEMBER_DIDS` when that is unset. `--to` may
   name a listener on this host, whose lease gives the DID, but the list holds
-  DIDs only: the harness can write the leases. It sends over SLIM only, with
-  the verifier pinned to the peer's DID, under closed admission too, so only
-  that DID can take the task. A task has at most 8 onward sends under way.
+  DIDs only: the harness can write the leases, and the listener's startup line
+  says when it skipped an entry that isn't one. It sends over SLIM only (a
+  peer with only a unicast address is refused), with the verifier pinned to
+  the peer's DID, under closed admission too, so only that DID can take the
+  task. A task has at most 8 onward sends under way.
 - The context is `--context-id` (empty for an independent task) or the
   harness's session variable, as above, else one per inbound caller, context
   and peer, so the rounds of one conversation with a peer stay in one context
