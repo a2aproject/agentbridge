@@ -392,27 +392,26 @@ impl Broker {
             .mode(0o700)
             .create(&dir)
             .map_err(|e| format!("couldn't create {}: {e}", dir.display()))?;
-        let cleanup = |e: String| {
-            let _ = std::fs::remove_dir_all(&dir);
-            e
+        // From here on, a failure drops the broker, which removes the directory.
+        let broker = Self {
+            dir,
+            path,
+            token: format!(
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            ),
+            ended: Arc::new(AtomicBool::new(false)),
         };
-        let listener = UnixListener::bind(&path)
-            .map_err(|e| cleanup(format!("couldn't open {}: {e}", path.display())))?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|e| cleanup(format!("couldn't open {}: {e}", path.display())))?;
-        let token = format!(
-            "{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        );
-        let ended = Arc::new(AtomicBool::new(false));
+        let open = |e: std::io::Error| format!("couldn't open {}: {e}", broker.path.display());
+        let listener = UnixListener::bind(&broker.path).map_err(open)?;
+        listener.set_nonblocking(true).map_err(open)?;
         let task = Arc::new(Task {
             settings,
-            token: token.clone(),
+            token: broker.token.clone(),
             inbound_task: inbound_task.to_string(),
             inbound_conversation: inbound_conversation.to_string(),
-            ended: Arc::clone(&ended),
+            ended: Arc::clone(&broker.ended),
             in_flight: AtomicUsize::new(0),
             #[cfg(unix)]
             connections: AtomicUsize::new(0),
@@ -421,13 +420,8 @@ impl Broker {
         std::thread::Builder::new()
             .name("harness-delegate".to_string())
             .spawn(move || serve(listener, task))
-            .map_err(|e| cleanup(format!("couldn't start serving {}: {e}", path.display())))?;
-        Ok(Self {
-            dir,
-            path,
-            token,
-            ended,
-        })
+            .map_err(|e| format!("couldn't start serving {}: {e}", broker.path.display()))?;
+        Ok(broker)
     }
 
     #[cfg(not(unix))]
@@ -456,9 +450,21 @@ impl Drop for Broker {
     }
 }
 
+/// A connection being answered, counted while it lives.
+#[cfg(unix)]
+struct Connection(Arc<Task>);
+
+#[cfg(unix)]
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.0.connections.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Answer each connection on a thread of its own, until the task ends.
 #[cfg(unix)]
 fn serve(listener: std::os::unix::net::UnixListener, task: Arc<Task>) {
+    use std::io::ErrorKind::{Interrupted, WouldBlock};
     while !task.ended.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -466,22 +472,16 @@ fn serve(listener: std::os::unix::net::UnixListener, task: Arc<Task>) {
                     task.connections.fetch_sub(1, Ordering::SeqCst);
                     continue;
                 }
-                let task = Arc::clone(&task);
-                let spawned = std::thread::Builder::new()
+                // Counted until its thread is done; a thread that doesn't
+                // start drops it at once.
+                let connection = Connection(Arc::clone(&task));
+                let _ = std::thread::Builder::new()
                     .name("harness-delegate-send".to_string())
-                    .spawn({
-                        let task = Arc::clone(&task);
-                        move || {
-                            let _counted = InFlight(&task.connections);
-                            answer_connection(stream, &task);
-                        }
-                    });
-                if spawned.is_err() {
-                    task.connections.fetch_sub(1, Ordering::SeqCst);
-                }
+                    .spawn(move || answer_connection(stream, &connection.0));
             }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(ACCEPT_POLL),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) if matches!(e.kind(), WouldBlock | Interrupted) => {
+                std::thread::sleep(ACCEPT_POLL)
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "harness delegate socket stopped accepting");
                 break;
@@ -506,10 +506,10 @@ fn answer_connection(stream: std::os::unix::net::UnixStream, task: &Task) {
         },
         Err(e) => refused(&format!("couldn't read the request: {e}")),
     };
-    let mut out = &stream;
-    if serde_json::to_writer(&mut out, &answer).is_ok() {
-        let _ = out.write_all(b"\n");
-    }
+    // An answer is strings and numbers: it always serializes.
+    let mut reply = serde_json::to_vec(&answer).unwrap_or_default();
+    reply.push(b'\n');
+    let _ = (&stream).write_all(&reply);
 }
 
 /// The listener's socket and token, when this process runs in a harness a
@@ -624,7 +624,70 @@ mod tests {
     use super::*;
 
     const A: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
-    const B: &str = "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH";
+    const B: &str = "did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp";
+
+    /// Holds `test_env_lock` with the given variables set (`None`: unset),
+    /// and puts them back on drop.
+    struct Env {
+        prev: Vec<(&'static str, Option<std::ffi::OsString>)>,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Env {
+        fn set(vars: &[(&'static str, Option<&std::ffi::OsStr>)]) -> Self {
+            let lock = super::super::test_env_lock();
+            let prev = vars
+                .iter()
+                .map(|&(key, value)| {
+                    let prev = std::env::var_os(key);
+                    put(key, value);
+                    (key, prev)
+                })
+                .collect();
+            Self { prev, _lock: lock }
+        }
+    }
+
+    impl Drop for Env {
+        fn drop(&mut self) {
+            for (key, value) in self.prev.drain(..).rev() {
+                put(key, value.as_deref());
+            }
+        }
+    }
+
+    fn put(key: &str, value: Option<&std::ffi::OsStr>) {
+        match value {
+            Some(value) => std::env::set_var(key, value),
+            None => std::env::remove_var(key),
+        }
+    }
+
+    fn os(value: &str) -> Option<&std::ffi::OsStr> {
+        Some(std::ffi::OsStr::new(value))
+    }
+
+    /// A directory of its own, removed on drop. Short on Unix: a socket
+    /// path has a length limit.
+    struct Root(PathBuf);
+
+    impl Root {
+        fn new() -> Self {
+            #[cfg(unix)]
+            let base = PathBuf::from("/tmp");
+            #[cfg(not(unix))]
+            let base = std::env::temp_dir();
+            let root = base.join(format!("ab-t-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+            std::fs::create_dir_all(&root).unwrap();
+            Self(root)
+        }
+    }
+
+    impl Drop for Root {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     fn request(token: &str, to: &str) -> Request {
         Request {
@@ -743,7 +806,7 @@ mod tests {
     #[test]
     fn tokens_compare_whole() {
         assert!(same_token("abc", "abc"));
-        assert!(!same_token("abc", "abd"));
+        assert!(!same_token("abc", "abx"));
         assert!(!same_token("abc", "abcd"));
         assert!(!same_token("", "a"));
     }
@@ -818,17 +881,182 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_settings_come_from_the_environment() {
+        let members = format!("{A},spec");
+        let env = Env::set(&[
+            (ENABLE_ENV, None),
+            (PEERS_ENV, None),
+            ("SLIM_MEMBER_DIDS", os(&members)),
+            ("SLIM_ENDPOINT", None),
+        ]);
+        assert_eq!(Settings::from_env("initiator", None), None);
+        drop(env);
+        let _env = Env::set(&[
+            (ENABLE_ENV, os("1")),
+            (PEERS_ENV, None),
+            ("SLIM_MEMBER_DIDS", os(&members)),
+            ("SLIM_ENDPOINT", None),
+        ]);
+        let settings = Settings::from_env("initiator", None).unwrap();
+        assert_eq!(
+            settings,
+            Settings {
+                agent_id: "initiator".to_string(),
+                endpoint: "127.0.0.1:47357".to_string(),
+                allowed: vec![A.to_string()],
+                ignored: 1,
+            }
+        );
+        let flag = Settings::from_env("initiator", Some("node:1")).unwrap();
+        assert_eq!(flag.endpoint, "node:1");
+        std::env::set_var("SLIM_ENDPOINT", "env:2");
+        assert_eq!(Settings::from_env("initiator", None).unwrap().endpoint, "env:2");
+    }
+
+    #[test]
+    fn a_name_is_a_listener_on_this_host_and_its_did_must_be_listed() {
+        let root = Root::new();
+        let _env = Env::set(&[("AGENTBRIDGE_TMP_DIR", Some(root.0.as_os_str()))]);
+        let _lease = LocalAdapterRegistry::from_env()
+            .publish(&agentbridge::local_registry::LocalAdapterRecord {
+                name: "spec".to_string(),
+                did: B.to_string(),
+                slim_endpoint: "127.0.0.1:1".to_string(),
+                a2a_url: String::new(),
+                a2a_binding: Default::default(),
+                pid: std::process::id(),
+                slim_name: String::new(),
+            })
+            .unwrap();
+        let task = task(vec![A.to_string()]);
+        let err = error_of(task.answer(request("t0ken", "spec")));
+        assert!(err.contains(B) && err.contains("isn't a peer"), "{err}");
+        let err = error_of(task.answer(request("t0ken", "ghost")));
+        assert!(err.contains("'ghost' isn't a listener on this host"), "{err}");
+    }
+
+    #[test]
+    fn a_listed_peer_gets_the_task_or_the_reason_it_wasnt_sent() {
+        let root = Root::new();
+        let missing = root.0.join("no-dirctl");
+        // No Directory to ask: the task goes to the DID's SLIM name, and
+        // without the agent's key it can't be signed.
+        let _env = Env::set(&[
+            ("AGENTBRIDGE_TMP_DIR", Some(root.0.as_os_str())),
+            ("AGENTBRIDGE_DIRCTL_BINARY", Some(missing.as_os_str())),
+            ("POLIS_HUMAN_SEED", None),
+            ("POLIS_AGENT_KEY", None),
+        ]);
+        let err = error_of(task(vec![A.to_string()]).answer(request("t0ken", A)));
+        assert!(err.contains("POLIS_HUMAN_SEED or POLIS_AGENT_KEY"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_harness_env_is_read_from_the_process() {
+        let _env = Env::set(&[
+            (LISTENER_DELEGATE_SOCKET_ENV, os("/t/s")),
+            (LISTENER_DELEGATE_TOKEN_ENV, os("tk")),
+            ("POLIS_HUMAN_SEED", None),
+            ("POLIS_AGENT_KEY", None),
+        ]);
+        assert_eq!(from_harness_env(), Some((PathBuf::from("/t/s"), "tk".to_string())));
+    }
+
+    /// A listener at `path` that answers one connection with `reply` and
+    /// hands back the request it read.
+    #[cfg(unix)]
+    fn fake_listener(path: &Path, reply: Vec<u8>) -> std::thread::JoinHandle<String> {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            (&stream).write_all(&reply).unwrap();
+            line
+        })
+    }
+
+    #[cfg(unix)]
+    fn line_of(answer: &Answer) -> Vec<u8> {
+        let mut line = serde_json::to_vec(answer).unwrap();
+        line.push(b'\n');
+        line
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_client_sends_the_request_and_prints_or_reports_the_answer() {
+        let root = Root::new();
+        let mut env: Vec<(&'static str, Option<&std::ffi::OsStr>)> =
+            DELEGATE_SESSION_ENV.iter().map(|&key| (key, None)).collect();
+        // The first session variable with a value, trimmed.
+        env[0].1 = os(" ");
+        env[1].1 = os(" s1 ");
+        let _env = Env::set(&env);
+        let sent = Answer::Sent {
+            peer: "spec".to_string(),
+            did: A.to_string(),
+            delivery: Delivery {
+                task_id: "task-2".to_string(),
+                elapsed_ms: 1.0,
+                response: Some("done".to_string()),
+            },
+        };
+        let path = root.0.join("sent");
+        let listener = fake_listener(&path, line_of(&sent));
+        run_client(&path, "tk".to_string(), "do it", "spec", None, None, Some("ctx"), false)
+            .unwrap();
+        let request: Request = serde_json::from_str(&listener.join().unwrap()).unwrap();
+        assert_eq!(
+            request,
+            Request {
+                token: "tk".to_string(),
+                to: "spec".to_string(),
+                prompt: "do it".to_string(),
+                context_id: Some("ctx".to_string()),
+                session: Some((DELEGATE_SESSION_ENV[1].to_string(), "s1".to_string())),
+            }
+        );
+        let path = root.0.join("refused");
+        let listener = fake_listener(&path, line_of(&refused("not now")));
+        let err = run_client(&path, "tk".to_string(), "do it", A, None, None, None, false)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("didn't send the task: not now"), "{err}");
+        listener.join().unwrap();
+        // Flags the listener decides are refused before anything is asked.
+        let err = run_client(&path, "tk".to_string(), "p", A, None, None, None, true)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("--binding"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_client_reports_an_answer_it_cant_read() {
+        let root = Root::new();
+        for (name, reply, expected) in [
+            ("utf8", b"\xff\n".to_vec(), "couldn't read the listener's answer"),
+            ("json", b"not json\n".to_vec(), "the listener's answer isn't one"),
+        ] {
+            let path = root.0.join(name);
+            let listener = fake_listener(&path, reply);
+            let err = ask(&path, &request("tk", A)).unwrap_err();
+            assert!(err.contains(expected), "{err}");
+            listener.join().unwrap();
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_socket_answers_while_the_task_runs_and_goes_away_after() {
+        use std::io::{BufRead as _, BufReader, Write as _};
         use std::os::unix::fs::PermissionsExt as _;
-        let _lock = super::super::test_env_lock();
-        // A short directory: the socket path has a length limit.
-        let root = PathBuf::from("/tmp")
-            .join(format!("ab-t-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
-        std::fs::create_dir_all(&root).unwrap();
-        let prev = std::env::var_os("AGENTBRIDGE_TMP_DIR");
-        std::env::set_var("AGENTBRIDGE_TMP_DIR", &root);
+        let root = Root::new();
+        let _env = Env::set(&[("AGENTBRIDGE_TMP_DIR", Some(root.0.as_os_str()))]);
         let settings = Settings {
             agent_id: "initiator".to_string(),
             endpoint: "127.0.0.1:1".to_string(),
@@ -839,12 +1067,21 @@ mod tests {
         let env = broker.env();
         let socket = PathBuf::from(&env[0].1);
         let token = env[1].1.clone();
-        assert!(socket.starts_with(&root), "{socket:?}");
+        assert!(socket.starts_with(&root.0), "{socket:?}");
         let mode = std::fs::metadata(socket.parent().unwrap()).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
         assert!(error_of(ask(&socket, &request("wrong", A)).unwrap()).contains("token"));
         let err = error_of(ask(&socket, &request(&token, B)).unwrap());
         assert!(err.contains("isn't a peer"), "{err}");
+        let raw = |bytes: &[u8]| {
+            let mut stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+            stream.write_all(bytes).unwrap();
+            let mut reply = String::new();
+            BufReader::new(&stream).read_line(&mut reply).unwrap();
+            error_of(serde_json::from_str(&reply).unwrap())
+        };
+        assert!(raw(b"{}\n").contains("not a delegate request"));
+        assert!(raw(b"\xff\n").contains("couldn't read the request"));
         let started = std::time::Instant::now();
         drop(broker);
         assert!(started.elapsed() < std::time::Duration::from_millis(100));
@@ -852,10 +1089,55 @@ mod tests {
         assert!(!socket.parent().unwrap().exists());
         let err = ask(&socket, &request(&token, A)).unwrap_err();
         assert!(err.contains("may have ended"), "{err}");
-        match prev {
-            Some(v) => std::env::set_var("AGENTBRIDGE_TMP_DIR", v),
-            None => std::env::remove_var("AGENTBRIDGE_TMP_DIR"),
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_that_cant_be_opened_is_reported() {
+        let root = Root::new();
+        let settings = || task(Vec::new()).settings;
+        let long = root.0.join("d".repeat(MAX_SOCKET_PATH));
+        let mut env = Env::set(&[("AGENTBRIDGE_TMP_DIR", Some(long.as_os_str()))]);
+        let err = Broker::start(settings(), "t", "c").err().unwrap();
+        assert!(err.contains("too long for a Unix socket"), "{err}");
+        drop(env);
+        let missing = root.0.join("missing");
+        env = Env::set(&[("AGENTBRIDGE_TMP_DIR", Some(missing.as_os_str()))]);
+        let err = Broker::start(settings(), "t", "c").err().unwrap();
+        assert!(err.contains("couldn't create"), "{err}");
+        drop(env);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn connections_past_the_cap_are_closed_unanswered() {
+        use std::io::Read as _;
+        let root = Root::new();
+        let path = root.0.join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let task = Arc::new(task(vec![A.to_string()]));
+        task.connections.store(MAX_CONNECTIONS, Ordering::SeqCst);
+        let serving = std::thread::spawn({
+            let task = Arc::clone(&task);
+            move || serve(listener, task)
+        });
+        let mut stream = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        assert_eq!(reply, "");
+        assert_eq!(task.connections.load(Ordering::SeqCst), MAX_CONNECTIONS);
+        // Under the cap it answers, and the connection is counted until then.
+        task.connections.store(0, Ordering::SeqCst);
+        let err = error_of(ask(&path, &request("t0ken", B)).unwrap());
+        assert!(err.contains("isn't a peer"), "{err}");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while task.connections.load(Ordering::SeqCst) != 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(task.connections.load(Ordering::SeqCst), 0);
+        task.ended.store(true, Ordering::SeqCst);
+        serving.join().unwrap();
     }
 }
