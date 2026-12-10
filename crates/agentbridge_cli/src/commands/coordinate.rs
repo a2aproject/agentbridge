@@ -1258,6 +1258,7 @@ fn build_agents_with(
                 a2a_url: None,
                 a2a_binding: None,
                 peer_did: target.peer_did,
+                pin_peer_did: false,
             };
             let slim_adapter = Arc::new(SlimToolAdapter {
                 agent_id: agent_id.clone(),

@@ -74,22 +74,7 @@ pub fn run(
              checks that the DID answers there yet (agntcy/shadi#504)",
             peer.name, peer.did
         ),
-        Found::Local => {}
-        Found::Named => {
-            let own_did = polis_identity::agent_identity_from_env(local_agent_id)
-                .ok()
-                .map(|agent| agent.did());
-            if let Some(members) = pinned_member_dids(
-                std::env::var("AGENTBRIDGE_SLIM_ADMISSION").ok().as_deref(),
-                std::env::var("SLIM_MEMBER_DIDS").ok().as_deref(),
-                &peer.did,
-                own_did.as_deref(),
-            )
-            .map_err(anyhow::Error::msg)?
-            {
-                std::env::set_var("SLIM_MEMBER_DIDS", members);
-            }
-        }
+        Found::Local | Found::Named => {}
     }
     let locator = peer.preferred_locator();
 
@@ -115,6 +100,8 @@ pub fn run(
         a2a_url: unicast.as_ref().map(|l| l.url.clone()),
         a2a_binding: unicast.as_ref().map(|l| l.binding),
         peer_did: Some(peer.did.clone()),
+        // Nothing vouches for where the named DID listens: only it may answer.
+        pin_peer_did: found == Found::Named,
     };
     let context_id = delegate_context_id(context_id, &peer.did, |key| std::env::var(key).ok());
     let mut adapter = super::egress::caller_adapter(config).with_context_id(context_id);
@@ -218,43 +205,10 @@ enum Found {
     Runtime,
     /// Nothing knows the DID the caller named: the address is the DID's own
     /// SLIM name on the configured node, or the `--a2a-url` given. The send
-    /// trusts only that DID ([`pinned_member_dids`]).
+    /// trusts only that DID (`pin_peer_did`), under closed admission too.
     Named,
 }
 
-/// The `SLIM_MEMBER_DIDS` to send to `did` with when the caller named the DID
-/// and nothing vouches for its address ([`Found::Named`]): just that DID.
-///
-/// Under closed admission the send's verifier is the whole allow-list, so
-/// another member subscribed to the DID's SLIM name would pass it. This narrows
-/// the list to the DID and never widens it: a DID that isn't on it is an
-/// error (the send could only reach someone else), unless it is the caller's
-/// own (`own_did`), which is always trusted. `None` leaves the environment as
-/// it is: open admission already pins the dialled DID, and a closed one with
-/// no list or a bad switch fails in the send with its usual error.
-fn pinned_member_dids(
-    admission: Option<&str>,
-    members: Option<&str>,
-    did: &str,
-    own_did: Option<&str>,
-) -> Result<Option<String>, String> {
-    use agentbridge_transport_slim::auth::{parse_slim_admission, SlimAdmission};
-    match parse_slim_admission(admission, members) {
-        Ok(SlimAdmission::Closed) => {}
-        Ok(SlimAdmission::Open) | Err(_) => return Ok(None),
-    }
-    let Some(members) = members.filter(|m| !m.trim().is_empty()) else {
-        return Ok(None);
-    };
-    if own_did == Some(did) || members.split(',').any(|m| m.trim() == did) {
-        Ok(Some(did.to_string()))
-    } else {
-        Err(format!(
-            "{did} isn't in SLIM_MEMBER_DIDS: under closed admission a send only reaches \
-             DIDs on that list"
-        ))
-    }
-}
 
 /// Find `to`: a listener on this host (its lease); for a DID, else its
 /// published record in DIR, else what dir-runtime reports; for a name, else dir-runtime,
@@ -889,32 +843,6 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("could not be read"), "{err}");
-    }
-
-    #[test]
-    fn a_named_did_is_the_only_member_a_closed_send_trusts() {
-        let (peer, other, own) = ("did:key:zPeer", "did:key:zOther", "did:key:zOwn");
-        let members = format!("{other}, {peer}");
-        // Closed (the switch unset or blank): narrowed to the DID, never widened.
-        for admission in [None, Some(""), Some("  ")] {
-            assert_eq!(
-                pinned_member_dids(admission, Some(&members), peer, Some(own)),
-                Ok(Some(peer.to_string()))
-            );
-            let err = pinned_member_dids(admission, Some(other), peer, Some(own)).unwrap_err();
-            assert!(err.contains("isn't in SLIM_MEMBER_DIDS"), "{err}");
-            // The caller's own DID is always trusted, listed or not.
-            assert_eq!(
-                pinned_member_dids(admission, Some(other), own, Some(own)),
-                Ok(Some(own.to_string()))
-            );
-        }
-        // Closed without a list: the send reports that, as before.
-        assert_eq!(pinned_member_dids(None, None, peer, Some(own)), Ok(None));
-        assert_eq!(pinned_member_dids(None, Some(" "), peer, Some(own)), Ok(None));
-        // Open already pins the dialled DID; a bad switch fails in the send.
-        assert_eq!(pinned_member_dids(Some("open"), None, peer, Some(own)), Ok(None));
-        assert_eq!(pinned_member_dids(Some("bogus"), Some(&members), peer, None), Ok(None));
     }
 
     #[test]

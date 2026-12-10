@@ -106,6 +106,12 @@ pub struct LiveA2ATaskAdapterConfig {
     /// Recipient DID. Set as `a2a-dst-did` on unicast sends so a shared URL
     /// cannot execute a task meant for a different agent.
     pub peer_did: Option<String>,
+    /// Trust only [`Self::peer_did`] under closed admission too, instead of the
+    /// whole `SLIM_MEMBER_DIDS` allow-list; the DID must be on that list (or
+    /// be this agent's own). For a caller that knows exactly whom it dialled,
+    /// such as a DID nothing vouches an address for. Open admission always
+    /// pins the peer.
+    pub pin_peer_did: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -409,7 +415,11 @@ impl LiveA2ATaskAdapter {
                 let local_name_ref = Arc::new(parse_slim_name(&outbound_name(&local_prefix))?);
                 let remote_name_ref = Arc::new(parse_slim_name(&destination)?);
 
-                let auth = slim_app_auth(&self.config.agent_id, self.config.peer_did.as_deref())?;
+                let auth = slim_app_auth(
+                    &self.config.agent_id,
+                    self.config.peer_did.as_deref(),
+                    self.config.pin_peer_did,
+                )?;
                 let proven_did = match &auth {
                     agentbridge_transport_slim::auth::SlimAuth::Did { did, .. } => did.clone(),
                     agentbridge_transport_slim::auth::SlimAuth::SharedSecret(_) => {
@@ -703,11 +713,16 @@ pub fn require_peer_did_when_open(peer_did: Option<&str>, flow: &str) -> Result<
 ///   Callers that know up front they have no peer DID run that check before
 ///   connecting; this is the backstop.
 ///
+/// - Closed with `pin` and a `peer_did`: pinned like open, but only to a DID
+///   on the allow-list (or the agent's own); any other is an error. This
+///   narrows the list and never widens it.
+///
 /// A bad `AGENTBRIDGE_SLIM_ADMISSION`, or `open` together with `SLIM_MEMBER_DIDS`, is an
 /// error. An empty `peer_did` is an error in both modes (a caller bug, not "no pin").
 fn slim_app_auth(
     agent_id: &str,
     peer_did: Option<&str>,
+    pin: bool,
 ) -> Result<agentbridge_transport_slim::auth::SlimAuth, String> {
     if peer_did == Some("") {
         return Err("peer DID is empty; refusing to dial without a pinned peer".to_string());
@@ -719,9 +734,38 @@ fn slim_app_auth(
             agentbridge_transport_slim::auth::require_did_auth_for_peer(agent_id, peer_did).map_err(|e| e.to_string())
         }
         (agentbridge_transport_slim::auth::SlimAdmission::Open, _) => Err(open_needs_peer_did("SLIM send")),
+        (agentbridge_transport_slim::auth::SlimAdmission::Closed, Some(peer_did)) if pin => {
+            pinned_member_auth(agent_id, peer_did, std::env::var("SLIM_MEMBER_DIDS").ok().as_deref())
+        }
         (agentbridge_transport_slim::auth::SlimAdmission::Closed, _) => {
             agentbridge_transport_slim::auth::require_did_auth_from_env(agent_id).map_err(|e| e.to_string())
         }
+    }
+}
+
+/// Closed-admission auth pinned to `peer_did`, which must be in `members`
+/// (`SLIM_MEMBER_DIDS`) or be `agent_id`'s own DID.
+fn pinned_member_auth(
+    agent_id: &str,
+    peer_did: &str,
+    members: Option<&str>,
+) -> Result<agentbridge_transport_slim::auth::SlimAuth, String> {
+    let members = members
+        .filter(|m| !m.trim().is_empty())
+        .ok_or_else(|| "POLIS_AUTH=did requires SLIM_MEMBER_DIDS".to_string())?;
+    let auth = agentbridge_transport_slim::auth::require_did_auth_for_peer(agent_id, peer_did)
+        .map_err(|e| e.to_string())?;
+    let own = matches!(
+        &auth,
+        agentbridge_transport_slim::auth::SlimAuth::Did { did, .. } if did == peer_did
+    );
+    if own || members.split(',').any(|m| m.trim() == peer_did) {
+        Ok(auth)
+    } else {
+        Err(format!(
+            "{peer_did} isn't in SLIM_MEMBER_DIDS: under closed admission a send only reaches \
+             DIDs on that list"
+        ))
     }
 }
 
@@ -971,6 +1015,7 @@ mod transport_tests {
             a2a_url: None,
             a2a_binding: None,
             peer_did: Some("did:key:zPeer".to_string()),
+            pin_peer_did: false,
         });
         let lines = trace_of(|| {
             assert!(adapter.dispatch(sample_task()).is_err());
@@ -1142,6 +1187,7 @@ mod transport_tests {
             a2a_url: None,
             a2a_binding: None,
             peer_did: None,
+            pin_peer_did: false,
         });
         assert!(adapter.dispatches().expect("lock").is_empty());
     }
@@ -1158,6 +1204,7 @@ mod transport_tests {
                 a2a_url: None,
                 a2a_binding: None,
                 peer_did: peer_did.map(str::to_string),
+                pin_peer_did: false,
             })
         };
         let tagged = adapter(Some("did:key:zPeer")).task_message("signed", None);
@@ -1181,6 +1228,7 @@ mod transport_tests {
             a2a_url: None,
             a2a_binding: None,
             peer_did: None,
+            pin_peer_did: false,
         });
         let retry = adapter.task_message("signed", Some("parked"));
         assert_eq!(retry.task_id.as_deref(), Some("parked"));
@@ -1199,6 +1247,7 @@ mod transport_tests {
                 a2a_url: None,
                 a2a_binding: None,
                 peer_did: None,
+                pin_peer_did: false,
             })
         };
         let continued = adapter().with_context_id(Some("ctx-1".to_string()));
@@ -1342,19 +1391,19 @@ mod transport_tests {
         // Switch unset or blank is closed: SLIM_MEMBER_DIDS wins whatever peer_did says.
         for admission in [None, Some(""), Some("  ")] {
             let _env = AdmissionEnv::set(admission, Some(&members));
-            let known = slim_app_auth("avatar", Some(&peer)).unwrap();
+            let known = slim_app_auth("avatar", Some(&peer), false).unwrap();
             assert_eq!(jwks_kids(&known), allow_list, "not pinned to the peer");
             // An unverified peer_did naming an unlisted DID must not be trusted.
-            let unlisted_peer = slim_app_auth("avatar", Some(&unlisted)).unwrap();
+            let unlisted_peer = slim_app_auth("avatar", Some(&unlisted), false).unwrap();
             assert_eq!(jwks_kids(&unlisted_peer), allow_list);
             assert!(!jwks_kids(&unlisted_peer).contains(&unlisted));
             // A malformed peer_did does not matter either: the allow-list decides.
-            let malformed = slim_app_auth("avatar", Some("not-a-did")).unwrap();
+            let malformed = slim_app_auth("avatar", Some("not-a-did"), false).unwrap();
             assert_eq!(jwks_kids(&malformed), allow_list);
-            let none = slim_app_auth("avatar", None).unwrap();
+            let none = slim_app_auth("avatar", None, false).unwrap();
             assert_eq!(jwks_kids(&none), allow_list);
             // Some(""): an error in closed mode too, never "no pin".
-            let err = slim_app_auth("avatar", Some("")).err().expect("empty peer");
+            let err = slim_app_auth("avatar", Some(""), false).err().expect("empty peer");
             assert!(err.contains("peer DID is empty"), "{err}");
         }
 
@@ -1363,7 +1412,7 @@ mod transport_tests {
         for members in [None, Some("")] {
             let _env = AdmissionEnv::set(None, members);
             for peer_did in [Some(peer.as_str()), None] {
-                let err = slim_app_auth("avatar", peer_did)
+                let err = slim_app_auth("avatar", peer_did, false)
                     .err()
                     .expect("no allow-list");
                 if members.is_none() {
@@ -1381,6 +1430,39 @@ mod transport_tests {
     }
 
     #[test]
+    fn slim_app_auth_closed_with_a_pin_trusts_only_a_listed_peer() {
+        use polis_identity::AgentIdentity;
+        let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+
+        let did = |name: &str| AgentIdentity::derive(b"human", name).unwrap().did();
+        let (own, peer, listed, unlisted) =
+            (did("avatar"), did("peer"), did("listed"), did("unlisted"));
+        env_did_mode();
+        let members = format!("{listed}, {peer}");
+        for admission in [None, Some("")] {
+            let _env = AdmissionEnv::set(admission, Some(&members));
+            // Narrowed to the peer (and this agent, for the MLS Welcome).
+            let pinned = slim_app_auth("avatar", Some(&peer), true).unwrap();
+            assert_eq!(jwks_kids(&pinned), vec![peer.clone(), own.clone()]);
+            // Never widened to a DID the allow-list doesn't have.
+            let err = slim_app_auth("avatar", Some(&unlisted), true).err().expect("unlisted");
+            assert!(err.contains("isn't in SLIM_MEMBER_DIDS"), "{err}");
+            // This agent's own DID is always trusted.
+            let own_only = slim_app_auth("avatar", Some(&own), true).unwrap();
+            assert_eq!(jwks_kids(&own_only), vec![own.clone()]);
+            // No peer DID: nothing to pin, so the allow-list.
+            let none = slim_app_auth("avatar", None, true).unwrap();
+            assert_eq!(jwks_kids(&none), vec![listed.clone(), peer.clone(), own.clone()]);
+        }
+        // Closed without SLIM_MEMBER_DIDS: still required.
+        let _env = AdmissionEnv::set(None, None);
+        let err = slim_app_auth("avatar", Some(&peer), true).err().expect("no allow-list");
+        assert!(err.contains("requires SLIM_MEMBER_DIDS"), "{err}");
+        drop(_env);
+        clear_did_mode();
+    }
+
+    #[test]
     fn slim_app_auth_open_pins_the_dialled_peer() {
         use polis_identity::AgentIdentity;
         let _guard = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -1392,19 +1474,19 @@ mod transport_tests {
         for admission in ["open", " Open "] {
             for members in [None, Some(""), Some("  "), Some(" \t\n")] {
                 let _env = AdmissionEnv::set(Some(admission), members);
-                let pinned = slim_app_auth("avatar", Some(&peer)).unwrap();
+                let pinned = slim_app_auth("avatar", Some(&peer), false).unwrap();
                 assert_eq!(
                     jwks_kids(&pinned),
                     vec![peer.clone(), own.clone()],
                     "{admission:?} / SLIM_MEMBER_DIDS={members:?}"
                 );
-                assert!(slim_app_auth("avatar", Some("not-a-did")).is_err());
+                assert!(slim_app_auth("avatar", Some("not-a-did"), false).is_err());
                 // No peer: the clear open-admission error, not "requires SLIM_MEMBER_DIDS".
-                let err = slim_app_auth("avatar", None).err().expect("no peer");
+                let err = slim_app_auth("avatar", None, false).err().expect("no peer");
                 assert!(err.contains("SLIM send: open admission"), "{err}");
                 assert!(err.contains("peer's DID is required"), "{err}");
                 assert!(!err.contains("requires SLIM_MEMBER_DIDS"), "{err}");
-                let err = slim_app_auth("avatar", Some("")).err().expect("empty peer");
+                let err = slim_app_auth("avatar", Some(""), false).err().expect("empty peer");
                 assert!(err.contains("peer DID is empty"), "{err}");
             }
         }
@@ -1423,7 +1505,7 @@ mod transport_tests {
         // Open + a non-blank SLIM_MEMBER_DIDS: D3, never a fallback to either.
         let _env = AdmissionEnv::set(Some("open"), Some(&listed));
         for peer_did in [Some(peer.as_str()), None] {
-            let err = slim_app_auth("avatar", peer_did).err().expect("conflict");
+            let err = slim_app_auth("avatar", peer_did, false).err().expect("conflict");
             assert!(err.contains("contradict"), "{err}");
             assert!(!err.contains(&listed), "no DIDs in the error: {err}");
         }
@@ -1432,7 +1514,7 @@ mod transport_tests {
         for bad in ["open-mode", "closed", "true", "1", "open;"] {
             let _env = AdmissionEnv::set(Some(bad), Some(&listed));
             for peer_did in [Some(peer.as_str()), None] {
-                let err = slim_app_auth("avatar", peer_did).err().expect(bad);
+                let err = slim_app_auth("avatar", peer_did, false).err().expect(bad);
                 assert!(err.contains("AGENTBRIDGE_SLIM_ADMISSION must be"), "{err}");
             }
         }
@@ -1479,6 +1561,7 @@ mod transport_tests {
             a2a_url: None,
             a2a_binding: None,
             peer_did: None,
+            pin_peer_did: false,
         })
     }
 
