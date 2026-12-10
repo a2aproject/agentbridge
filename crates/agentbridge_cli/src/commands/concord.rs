@@ -11,10 +11,18 @@
 //! Collaborate on SLIM. See `agentbridge::concord`.
 
 #[cfg(feature = "concord")]
-pub use enabled::{coordinate, register, CoordinateOptions, MemberOptions};
+pub use enabled::{
+    coordinate, register, register_in_background, CoordinateOptions, MemberOptions,
+};
+
+// What `--protocol both` runs ACCORD and CONCORD with.
+#[cfg(all(feature = "concord", feature = "accord"))]
+pub use enabled::{finish, open};
 
 #[cfg(not(feature = "concord"))]
-pub use disabled::{coordinate, register, CoordinateOptions, MemberOptions};
+pub use disabled::{
+    coordinate, register, register_in_background, CoordinateOptions, MemberOptions,
+};
 
 #[cfg(not(feature = "concord"))]
 mod disabled {
@@ -51,6 +59,10 @@ mod disabled {
     }
 
     pub fn register(_: MemberOptions<'_>) -> anyhow::Result<()> {
+        anyhow::bail!(MESSAGE)
+    }
+
+    pub fn register_in_background(_: MemberOptions<'_>) -> anyhow::Result<()> {
         anyhow::bail!(MESSAGE)
     }
 
@@ -178,9 +190,14 @@ mod enabled {
         }
     }
 
-    /// `register --protocol concord`: join the group and take part in the run
-    /// that arrives, with the harness as the model. Returns when it ends.
-    pub fn register(opts: MemberOptions<'_>) -> anyhow::Result<()> {
+    /// A member that has joined its group and waits for a run.
+    struct Member {
+        node: Node<CollaborateChannel, HarnessResponder>,
+    }
+
+    /// Join the group as `opts` says: the checks, the harness and the
+    /// connection, so that a mistake is reported before anything runs.
+    fn join(opts: &MemberOptions<'_>) -> anyhow::Result<Member> {
         let endpoint = opts
             .slim_endpoint
             .ok_or_else(|| anyhow!("--protocol concord needs --slim-endpoint"))?;
@@ -210,16 +227,51 @@ mod enabled {
             HarnessResponder::new(Arc::clone(&adapter)),
             NodeConfig::default(),
         );
-        node.observe(move |event| log_event(event, opts.verbose));
+        let verbose = opts.verbose;
+        node.observe(move |event| log_event(event, verbose));
         stop_on_signal(node.stop_flag(), adapter);
-        match node.run() {
-            Ok(report) => finish(&report, None),
-            Err(NodeError::Stopped) => {
-                eprintln!("Stopped before the run ended.");
-                Ok(())
+        Ok(Member { node })
+    }
+
+    impl Member {
+        /// Take part in the run that arrives. `true` when it ended, `false`
+        /// when the member was stopped before.
+        fn run(mut self) -> anyhow::Result<bool> {
+            match self.node.run() {
+                Ok(report) => finish(&report, None).map(|()| true),
+                Err(NodeError::Stopped) => {
+                    eprintln!("Stopped before the run ended.");
+                    Ok(false)
+                }
+                Err(error) => Err(error.into()),
             }
-            Err(error) => Err(error.into()),
         }
+    }
+
+    /// `register --protocol concord`: join the group and take part in the run
+    /// that arrives, with the harness as the model. Returns when it ends.
+    pub fn register(opts: MemberOptions<'_>) -> anyhow::Result<()> {
+        join(&opts)?.run().map(|_| ())
+    }
+
+    /// Join the group as `register` does, and take part in the run on a thread
+    /// of its own, for a process that is something else as well (`--protocol
+    /// both`). The process ends when the run does.
+    pub fn register_in_background(opts: MemberOptions<'_>) -> anyhow::Result<()> {
+        let member = join(&opts)?;
+        std::thread::Builder::new()
+            .name("concord-member".into())
+            .spawn(move || match member.run() {
+                Ok(true) => std::process::exit(0),
+                // Ctrl-C: the rest of the process is stopping too.
+                Ok(false) => {}
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    std::process::exit(1);
+                }
+            })
+            .map(|_| ())
+            .context("starting the CONCORD member")
     }
 
     /// One line on stderr for an event of the run: its name and what it
@@ -339,9 +391,19 @@ mod enabled {
     }
 
     /// `coordinate --protocol concord`: open a run among `agents`, wait for it
-    /// to end, and report how. The initiator has no model: the anchors are
-    /// given, and the schema is open text unless `--schema` says otherwise.
+    /// to end, and report how.
     pub fn coordinate(opts: CoordinateOptions<'_>) -> anyhow::Result<()> {
+        match open(&opts)? {
+            Some(report) => finish(&report, opts.report),
+            None => Ok(()),
+        }
+    }
+
+    /// Open a run among `agents` and wait for it to end: its report, or `None`
+    /// when the initiator was stopped first. The initiator has no model: the
+    /// anchors are given, and the schema is open text unless `--schema` says
+    /// otherwise.
+    pub fn open(opts: &CoordinateOptions<'_>) -> anyhow::Result<Option<Report>> {
         let participants = agent_ids(opts.agents)?;
         if participants.len() < 2 {
             bail!("--protocol concord needs --agents: at least two agent ids");
@@ -400,10 +462,10 @@ mod enabled {
         );
         node.start(&init)?;
         match node.run() {
-            Ok(report) => finish(&report, opts.report),
+            Ok(report) => Ok(Some(report)),
             Err(NodeError::Stopped) => {
                 eprintln!("Stopped before the run ended.");
-                Ok(())
+                Ok(None)
             }
             Err(error) => Err(error.into()),
         }
@@ -411,7 +473,7 @@ mod enabled {
 
     /// Print the report, write it when asked, and turn an aborted run into an
     /// error.
-    fn finish(report: &Report, path: Option<&str>) -> anyhow::Result<()> {
+    pub fn finish(report: &Report, path: Option<&str>) -> anyhow::Result<()> {
         let json = serde_json::to_string_pretty(report)?;
         println!("{json}");
         if let Some(path) = path {

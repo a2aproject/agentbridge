@@ -4,6 +4,7 @@
 
 pub mod accord;
 pub mod announce;
+pub mod both;
 pub mod card;
 pub mod concord;
 #[cfg(feature = "concord")]

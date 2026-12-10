@@ -11,4 +11,6 @@ pub enum Protocol {
     Concord,
     /// Align specialists on one shared model and lock its Intent Contract.
     Accord,
+    /// Both: ACCORD first, then CONCORD with the contract as its context.
+    Both,
 }

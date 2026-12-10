@@ -70,13 +70,13 @@ impl CollaborateConfig {
     }
 }
 
-/// The SLIM name a member of a CONCORD group answers to: the listener name
-/// `register` already uses for the agent.
+/// The SLIM name a member of a CONCORD group answers to. It is not the name of
+/// the agent's A2A listener (`<id>-a2a`), so an agent can be both at once.
 pub fn member_name(agent_id: &str) -> String {
     if agent_id.contains('/') {
         agent_id.to_string()
     } else {
-        format!("agntcy/agentbridge/{agent_id}-a2a")
+        format!("agntcy/agentbridge/{agent_id}-concord")
     }
 }
 
@@ -305,8 +305,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn member_names_follow_the_listener_convention() {
-        assert_eq!(member_name("claude-code"), "agntcy/agentbridge/claude-code-a2a");
+    fn a_member_is_named_apart_from_the_listener_of_the_same_agent() {
+        assert_eq!(member_name("claude-code"), "agntcy/agentbridge/claude-code-concord");
         assert_eq!(member_name("org/ns/app"), "org/ns/app");
     }
 

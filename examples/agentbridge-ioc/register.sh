@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# ./register.sh concord|accord <agent id>
+# ./register.sh concord|accord|both <agent id>
 #
 # Starts one agent of the protocol, under the sandbox: a member of the CONCORD
-# group, or an ACCORD specialist that serves the requests of an initiator.
-# <agent id> is microservices, monolith or pragmatist. Extra arguments go to
-# `agentbridge register` (for example --verbose).
+# group, an ACCORD specialist that serves the requests of an initiator, or both
+# in one process (ACCORD first, then CONCORD; it ends when the CONCORD run
+# does). <agent id> is microservices, monolith or pragmatist. Extra arguments
+# go to `agentbridge register` (for example --verbose).
 set -euo pipefail
-USAGE="usage: register.sh concord|accord microservices|monolith|pragmatist"
+USAGE="usage: register.sh concord|accord|both microservices|monolith|pragmatist"
 PROTOCOL="${1:?$USAGE}"
 ID="${2:?$USAGE}"
 cd "$(dirname "$0")"
@@ -15,7 +16,7 @@ source ./env.sh
 [[ -d "agents/$ID" ]] || { echo "$USAGE" >&2; exit 1; }
 EXTRA=("${@:3}")
 case "$PROTOCOL" in
-  concord)
+  concord|both)
     # The other members of the group, and the initiator.
     PEERS=""
     for member in microservices monolith pragmatist coordinator; do

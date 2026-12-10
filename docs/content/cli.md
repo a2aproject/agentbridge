@@ -154,13 +154,14 @@ agentbridge coordinate --goal "implement a JSON parser in Rust" \
 
 See [ASSEMBLY and CONVERGE](assembly-converge.md).
 
-## IoC protocols: `--protocol concord` and `--protocol accord`
+## IoC protocols: `--protocol concord`, `accord` and `both`
 
 `register` and `coordinate` take `--protocol` to run one of the
 [IoC](https://github.com/ioc-project/cognition-protocols) group protocols
 instead of the default behaviour. Each is behind a cargo feature that the
 default build leaves out (`cargo build --features concord,accord`), and `--protocol`
-takes one value. The protocol's guidance comes from its library; agentbridge
+takes one value: `concord`, `accord`, or `both`, which runs ACCORD and then
+CONCORD (see below). The protocol's guidance comes from its library; agentbridge
 only carries the messages.
 
 | | CONCORD | ACCORD |
@@ -211,7 +212,29 @@ How ACCORD runs:
   type on the wire for now. A specialist has no reply timeout, as in the
   coordination patterns.
 
-A runnable CONCORD example is in `examples/agentbridge-ioc`.
+`--protocol both` runs ACCORD and then CONCORD on the same task, and needs a
+build with both features:
+
+```bash
+agentbridge register --protocol both --name microservices --tool claude-code \
+  --command "$PWD" --slim-endpoint "$SLIM_ENDPOINT" --peer-agent-ids coordinator,monolith
+agentbridge coordinate --protocol both --agents slim:microservices,slim:monolith \
+  --key-terms service --reject "no decision is made" --ideal "one decision everyone can live with" \
+  --report both.json --goal "decide how to build notification delivery"
+```
+
+- `register --protocol both` is an ACCORD specialist and a CONCORD member in one
+  process. It takes the flags of both (`--slim-endpoint`, `--peer-agent-ids`),
+  and ends when the CONCORD run does. The CONCORD member joins under
+  `agntcy/agentbridge/<name>-concord`, apart from the specialist's listener.
+- `coordinate --protocol both` runs ACCORD with the `slim:<name>` specs in
+  `--agents` and the `--key-terms`. When it has locked a contract, it opens a
+  CONCORD run among the same agents with the anchors, and adds the contract to
+  the problem as JSON after the line `Agreed in ACCORD:`. If ACCORD does not lock,
+  CONCORD is not run. `--report` holds the report of each as `accord` and
+  `concord`.
+
+A runnable example of each is in `examples/agentbridge-ioc`.
 
 ## `agentbridge request-invite`
 

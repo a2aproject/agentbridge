@@ -41,8 +41,8 @@ CONCORD.
 | `setup.sh` | One-time setup: the mTLS certificates |
 | `env.sh` | The environment of every terminal: it builds on the repository's `scripts/agentbridge_env.sh` (endpoint, certificates, DID authentication, `shadictl`) and sets this example's member DIDs |
 | `start-node.sh` | The SLIM node |
-| `register.sh <protocol> <id>` | One agent of `concord` or `accord`, under the sandbox |
-| `coordinate.sh <protocol>` | The initiator of `concord` or `accord`: runs it and prints the result. It runs no model and needs no sandbox |
+| `register.sh <protocol> <id>` | One agent of `concord`, `accord` or `both`, under the sandbox |
+| `coordinate.sh <protocol>` | The initiator of `concord`, `accord` or `both`: runs it and prints the result. It runs no model and needs no sandbox |
 | `agents/<id>/CLAUDE.md` | The role of each specialist |
 | `profiles/` | One agentbridge profile per specialist, for Claude Code |
 | `bin/claude-logged` | Runs `claude` and records what it was given and what it answered |
@@ -286,3 +286,42 @@ of its text, and `--verbose` (after the agent id) shows it in full.
 Every Claude call of a specialist is recorded in `.run/claude-<agent>.log`, as
 for CONCORD. A request starts with the guidance for its phase, then the
 request as the initiator wrote it, and the reply is JSON.
+
+## ACCORD, then CONCORD on the same task
+
+`--protocol both` runs the two one after the other, on the same agents and
+without restarting them. ACCORD first aligns the three specialists on what the
+words of the task mean and what must hold; CONCORD then looks for one decision,
+with the Intent Contract ACCORD locked as part of the problem.
+
+Each agent runs once, as both: an ACCORD specialist, and a member of the CONCORD
+group, which waits for its run. Use the same node and the same three terminals
+as above, with the token exported:
+
+```sh
+./register.sh both microservices
+./register.sh both monolith
+./register.sh both pragmatist
+```
+
+Then the initiator, which needs no token:
+
+```sh
+./coordinate.sh both
+```
+
+It runs ACCORD, prints the contract, and as soon as it is locked opens the
+CONCORD run. The contract is added to the task as it is, as JSON, under the
+line `Agreed in ACCORD:`, so every agent reads the agreed definitions of
+"service", "deployment" and "outage", and the checks, when it proposes and
+rates. If ACCORD does not lock, nothing more is run.
+
+Two things to know:
+
+- The agents **end when the CONCORD run ends**, so each start of the three
+  agents allows one run of `both`. To run it again, start them again.
+- To run only ACCORD with them, use `./coordinate.sh accord`; the agents then
+  stay up until you stop them. Use `./coordinate.sh concord` only when you do not
+  need ACCORD first: the CONCORD half is waiting, and it needs no contract.
+
+`.run/both-report.json` holds the two reports, as `accord` and `concord`.

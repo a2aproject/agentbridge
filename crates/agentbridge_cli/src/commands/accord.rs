@@ -43,6 +43,10 @@ pub struct CoordinateOptions<'a> {
 #[cfg(feature = "accord")]
 pub use enabled::coordinate;
 
+// What `--protocol both` runs ACCORD with.
+#[cfg(all(feature = "accord", feature = "concord"))]
+pub use enabled::{report, run, Outcome};
+
 #[cfg(not(feature = "accord"))]
 pub fn coordinate(_: CoordinateOptions<'_>) -> anyhow::Result<()> {
     ensure_enabled()
@@ -64,21 +68,42 @@ mod enabled {
     use super::super::egress::caller_adapter;
     use super::CoordinateOptions;
 
+    /// What a run of ACCORD came to.
+    pub struct Outcome {
+        pub session: String,
+        pub specialists: Vec<String>,
+        pub key_terms: Vec<String>,
+        pub locked: Locked,
+    }
+
     /// `coordinate --protocol accord`: run ACCORD with the specialists to the
     /// lock, and report the contract.
     pub fn coordinate(opts: CoordinateOptions<'_>) -> anyhow::Result<()> {
+        let outcome = run(&opts)?;
+        if let Some(path) = opts.report {
+            let doc = report(&outcome, opts.goal);
+            std::fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")
+                .map_err(|e| anyhow::anyhow!("failed to write report to {path}: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// Run ACCORD with the specialists to the lock, and print the contract.
+    pub fn run(opts: &CoordinateOptions<'_>) -> anyhow::Result<Outcome> {
         let CoordinateOptions {
             goal,
             agents,
             key_terms,
             slim_endpoint,
             session,
-            report,
             runtime,
+            ..
         } = opts;
         let terms = clean_terms(key_terms)?;
 
-        let session = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let session = session
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         println!("session={session}");
         check_binding_for_slim_agents(agents, || {
             agentbridge::human_binding::Choice::from_env(COORDINATOR_AGENT_ID)
@@ -97,12 +122,12 @@ mod enabled {
             &mut |event| println!("{}", describe(&event)),
         )?;
         println!("\n{}", summary(&locked));
-        if let Some(path) = report {
-            let doc = self::report(&session, goal, &names, &terms, &locked);
-            std::fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")
-                .map_err(|e| anyhow::anyhow!("failed to write report to {path}: {e}"))?;
-        }
-        Ok(())
+        Ok(Outcome {
+            session,
+            specialists: names,
+            key_terms: terms,
+            locked,
+        })
     }
 
     /// The key terms as the library takes them: trimmed, none of them empty.
@@ -251,22 +276,16 @@ mod enabled {
     }
 
     /// What `--report` writes.
-    pub(super) fn report(
-        session: &str,
-        goal: &str,
-        specialists: &[String],
-        key_terms: &[String],
-        locked: &Locked,
-    ) -> Value {
+    pub fn report(outcome: &Outcome, goal: &str) -> Value {
         json!({
             "protocol": "accord",
-            "session": session,
+            "session": outcome.session,
             "goal": goal,
-            "specialists": specialists,
-            "key_terms": key_terms,
-            "rounds": locked.rounds,
-            "contract": locked.contract,
-            "flagged_items": locked.flagged,
+            "specialists": outcome.specialists,
+            "key_terms": outcome.key_terms,
+            "rounds": outcome.locked.rounds,
+            "contract": outcome.locked.contract,
+            "flagged_items": outcome.locked.flagged,
         })
     }
 
@@ -319,11 +338,13 @@ mod enabled {
         #[test]
         fn the_report_holds_the_run_and_the_whole_contract() {
             let doc = report(
-                "s1",
+                &Outcome {
+                    session: "s1".to_string(),
+                    specialists: vec!["ops".to_string(), "dev".to_string()],
+                    key_terms: vec!["latency".to_string()],
+                    locked: locked(),
+                },
                 "cut latency",
-                &["ops".to_string(), "dev".to_string()],
-                &["latency".to_string()],
-                &locked(),
             );
             assert_eq!(doc["protocol"], "accord");
             assert_eq!(doc["session"], "s1");
