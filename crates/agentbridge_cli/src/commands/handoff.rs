@@ -1,3 +1,7 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
 use agentbridge::{
     adapters::generic_stdio::GenericStdioAdapter, local_registry::LocalAdapterRegistry,
     open_profile_adapter, CliAdapter, ContextPacket,

@@ -1,4 +1,4 @@
-# Changelog - AGNTCY AgentBridge
+# Changelog - AgentBridge
 
 All notable changes to this project will be documented in this file.
 
