@@ -746,12 +746,13 @@ pub fn render_argv(
     session_id: Option<&str>,
     include_workdir_flags: bool,
 ) -> Vec<String> {
-    let extra: Vec<String> = profile
-        .extra_args_env
-        .as_deref()
-        .and_then(|key| std::env::var(key).ok())
-        .map(|v| v.split_whitespace().map(str::to_string).collect())
-        .unwrap_or_default();
+    let extra = split_extra_args(
+        profile
+            .extra_args_env
+            .as_deref()
+            .and_then(|key| std::env::var(key).ok())
+            .as_deref(),
+    );
 
     render_argv_with_extra(
         profile,
@@ -762,6 +763,13 @@ pub fn render_argv(
         include_workdir_flags,
         &extra,
     )
+}
+
+/// The arguments an `extra_args_env` value adds: split on whitespace, no
+/// quoting; unset, empty or blank adds none.
+fn split_extra_args(raw: Option<&str>) -> Vec<String> {
+    raw.map(|v| v.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 fn render_argv_with_extra(
@@ -1295,7 +1303,9 @@ mod tests {
 
     #[test]
     fn claude_argv_matches_native_order() {
-        let p = load_bundled("claude-code");    
+        let mut p = load_bundled("claude-code");
+        // A *_ARGS value in the host environment must not decide the test.
+        p.extra_args_env = None;
         let argv = render_argv(
             &p,
             "/var/workspace",
@@ -1328,7 +1338,9 @@ mod tests {
     /// is the first short prompt of every run. The `--` keeps them apart.
     #[test]
     fn claude_argv_separates_prompt_from_add_dir() {
-        let p = load_bundled("claude-code");
+let mut p = load_bundled("claude-code");
+        // A *_ARGS value in the host environment must not decide the test.
+        p.extra_args_env = None;
         let argv = render_argv(&p, "/var/workspace", "short goal", None, None, true);
         assert_eq!(
             argv,
@@ -1346,7 +1358,9 @@ mod tests {
 
     #[test]
     fn claude_inject_omits_add_dir() {
-        let p = load_bundled("claude-code");
+let mut p = load_bundled("claude-code");
+        // A *_ARGS value in the host environment must not decide the test.
+        p.extra_args_env = None;
         let argv = render_argv(&p, "/var/workspace", "ack", Some("sys"), None, false);
         assert!(!argv.iter().any(|a| a == "--add-dir"));
         assert_eq!(argv.last().map(String::as_str), Some("ack"));
@@ -1366,7 +1380,9 @@ mod tests {
 
     #[test]
     fn copilot_argv_places_prompt_before_workdir() {
-        let p = load_bundled("copilot");
+let mut p = load_bundled("copilot");
+        // A *_ARGS value in the host environment must not decide the test.
+        p.extra_args_env = None;
         let argv = render_argv(&p, "/ws", "do it", None, None, true);
         assert_eq!(
             argv,
@@ -1447,7 +1463,9 @@ mod tests {
 
     #[test]
     fn cursor_argv_sets_workspace_and_trust() {
-        let p = load_bundled("cursor-agent");
+let mut p = load_bundled("cursor-agent");
+        // A *_ARGS value in the host environment must not decide the test.
+        p.extra_args_env = None;
         let argv = render_argv(&p, "/ws", "hi", None, None, true);
         assert_eq!(
             argv,
@@ -2604,36 +2622,75 @@ fi
     #[test]
     fn every_bundled_profile_takes_extra_args_where_the_harness_reads_them_as_flags() {
         let extra = ["--extra".to_string(), "value".to_string()];
-        for (id, var) in [
+        let vars = [
             ("claude-code", "CLAUDE_CODE_ARGS"),
-            ("claude-code-isolated", "CLAUDE_CODE_ARGS"),
             ("codex", "CODEX_ARGS"),
-            ("codex-isolated", "CODEX_ARGS"),
             ("copilot", "COPILOT_ARGS"),
-            ("copilot-isolated", "COPILOT_ARGS"),
             ("cursor-agent", "CURSOR_AGENT_ARGS"),
-            ("cursor-agent-isolated", "CURSOR_AGENT_ARGS"),
             ("goose", "GOOSE_ARGS"),
-            ("goose-isolated", "GOOSE_ARGS"),
             ("opencode", "OPENCODE_ARGS"),
-            ("opencode-isolated", "OPENCODE_ARGS"),
-        ] {
+        ];
+        // Added in #186: a flag that takes an optional value (cursor-agent's
+        // `--worktree [name]`) must not take the prompt or another value.
+        let followed_by_a_flag = ["claude-code", "copilot", "cursor-agent"];
+        for id in bundled_profile_ids() {
+            let base = id.strip_suffix("-isolated").unwrap_or(id);
+            let var = vars
+                .iter()
+                .find(|(b, _)| *b == base)
+                .map(|(_, v)| *v)
+                .unwrap_or_else(|| panic!("{id}: which *_ARGS variable does it read?"));
             let p = load_bundled(id);
             assert_eq!(p.extra_args_env.as_deref(), Some(var), "{id}");
-            let argv = render_argv_with_extra(&p, "/ws", "the prompt", None, None, true, &extra);
-            let at = argv
-                .iter()
-                .position(|a| a == "--extra")
-                .unwrap_or_else(|| panic!("{id}: {argv:?}"));
-            assert_eq!(argv[at + 1], "value", "{id}: {argv:?}");
-            // A prompt passed as a positional argument (after `--` or last)
-            // ends the flags, so the extra ones must come before it.
-            let prompt = argv.iter().position(|a| a == "the prompt").expect("prompt");
-            let flag_value = prompt > 0 && argv[prompt - 1].starts_with('-') && argv[prompt - 1] != "--";
-            if !flag_value {
-                assert!(at < prompt, "{id}: {argv:?}");
+            for (system, session) in [(None, None), (Some("be terse"), Some("sid-1"))] {
+                let argv =
+                    render_argv_with_extra(&p, "/ws", "the prompt", system, session, true, &extra);
+                let at = argv
+                    .iter()
+                    .position(|a| a == "--extra")
+                    .unwrap_or_else(|| panic!("{id}: {argv:?}"));
+                assert_eq!(argv[at + 1], "value", "{id}: {argv:?}");
+                // `--` ends the flags.
+                if let Some(dd) = argv.iter().position(|a| a == "--") {
+                    assert!(at < dd, "{id}: {argv:?}");
+                }
+                // A prompt passed as a positional argument (after `--` or
+                // last) ends them too, so the extra ones must come before it.
+                if let Some(prompt) = argv.iter().position(|a| a == "the prompt") {
+                    let flag_value =
+                        prompt > 0 && argv[prompt - 1].starts_with('-') && argv[prompt - 1] != "--";
+                    if !flag_value {
+                        assert!(at < prompt, "{id}: {argv:?}");
+                    }
+                }
+                if followed_by_a_flag.contains(&base) {
+                    let next = argv.get(at + 2);
+                    assert!(
+                        next.is_none_or(|a| a.starts_with('-')),
+                        "{id}: {next:?} after the extra args in {argv:?}"
+                    );
+                }
             }
         }
+    }
+
+    #[test]
+    fn unset_empty_or_blank_extra_args_add_nothing() {
+        for raw in [None, Some(""), Some("   "), Some("\t\n")] {
+            assert!(split_extra_args(raw).is_empty(), "{raw:?}");
+        }
+        assert_eq!(
+            split_extra_args(Some("  --disallowedTools   Task ")),
+            vec!["--disallowedTools", "Task"]
+        );
+        let p = load_bundled("claude-code");
+        assert_eq!(
+            render_argv_with_extra(&p, "/ws", "hi", None, None, true, &[]),
+            render_argv_with_extra(&p, "/ws", "hi", None, None, true, &split_extra_args(Some(" ")))
+        );
+        assert!(!render_argv_with_extra(&p, "/ws", "hi", None, None, true, &[])
+            .iter()
+            .any(String::is_empty));
     }
 
     #[test]

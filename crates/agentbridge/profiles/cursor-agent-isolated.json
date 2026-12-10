@@ -34,6 +34,7 @@
   "execute": {
     "args": [
       "--print",
+      "{extra_args}",
       "--force",
       "--trust",
       "--sandbox",
@@ -43,7 +44,6 @@
       "{workdir_flags}",
       "{system}",
       "{session}",
-      "{extra_args}",
       "{prompt}"
     ]
   },

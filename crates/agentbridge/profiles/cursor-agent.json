@@ -24,12 +24,12 @@
   "execute": {
     "args": [
       "--print",
+      "{extra_args}",
       "--output-format",
       "text",
       "{workdir_flags}",
       "{system}",
       "{session}",
-      "{extra_args}",
       "{prompt}"
     ]
   },
