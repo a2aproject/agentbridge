@@ -118,6 +118,11 @@ jobs:
       - name: Build and test
         if: runner.os != 'Windows' && needs.changes.outputs.workspace == 'true'
         run: cargo test --workspace
+      # The IoC protocols are off by default: build and test them once, on
+      # one platform. `just lint` already covers them with --all-features.
+      - name: Test the concord and accord features
+        if: runner.os == 'Linux' && needs.changes.outputs.workspace == 'true'
+        run: cargo test -p agntcy-agentbridge -p agntcy-agentbridge-cli --features agntcy-agentbridge/concord,agntcy-agentbridge/accord,agntcy-agentbridge-cli/concord,agntcy-agentbridge-cli/accord
       - name: Build and test (Windows)
         if: runner.os == 'Windows' && needs.changes.outputs.workspace == 'true'
         shell: pwsh

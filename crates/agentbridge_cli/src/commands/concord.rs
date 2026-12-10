@@ -9,13 +9,6 @@
 //! holds its own copy of the run, and they exchange messages over A2A
 //! Collaborate on SLIM. See `agentbridge::concord`.
 
-/// A protocol `register` and `coordinate` can run besides their own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub enum Protocol {
-    /// Negotiate one outcome that every participant rates above a threshold.
-    Concord,
-}
-
 #[cfg(feature = "concord")]
 pub use enabled::{coordinate, register, CoordinateOptions, MemberOptions};
 

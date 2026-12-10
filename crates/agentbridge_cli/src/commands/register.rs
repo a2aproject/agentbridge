@@ -74,12 +74,16 @@ impl<'a> ListenerOptions<'a> {
 /// service over SLIMRPC, reachable at `agntcy/agentbridge/<name>-a2a`. When
 /// `a2a_listen` is provided it is exposed on an official A2A unicast binding
 /// (`grpc`, `jsonrpc`, or `http+json`) at that `host:port`.
+///
+/// With `accord`, the harness answers ACCORD requests as the library's guidance
+/// says (see `agentbridge::accord::specialist`).
 pub fn run(
     tool: &str,
     name: &AgentName,
     command: Option<&str>,
     args: &[String],
     listeners: ListenerOptions,
+    accord: bool,
 ) -> anyhow::Result<()> {
     let ListenerOptions {
         slim_endpoint,
@@ -116,7 +120,7 @@ pub fn run(
                 name.source.describe(),
                 work_dir.display()
             );
-            return serve_registered(&name.id, adapter, listeners);
+            return serve_registered(&name.id, as_specialist(adapter, accord), listeners);
         }
     }
 
@@ -134,7 +138,7 @@ pub fn run(
                 name.source.describe()
             );
             if slim_endpoint.is_some() || a2a_listen.is_some() {
-                start_listeners(agent_id, adapter, listeners)?;
+                start_listeners(agent_id, as_specialist(adapter, accord), listeners)?;
             } else {
                 println!("Adapter is running. Press Ctrl-C to stop.");
                 std::thread::park();
@@ -303,6 +307,17 @@ pub fn work_dir(command: Option<&str>) -> PathBuf {
     command
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| ".".into()))
+}
+
+/// `adapter`, answering ACCORD requests as the guidance says when `accord`.
+/// Only a build with the `accord` feature can be asked to.
+fn as_specialist(adapter: Arc<dyn CliAdapter>, accord: bool) -> Arc<dyn CliAdapter> {
+    #[cfg(feature = "accord")]
+    if accord {
+        return Arc::new(agentbridge::accord::specialist::Specialist::new(adapter));
+    }
+    let _ = accord;
+    adapter
 }
 
 fn serve_registered(
@@ -2851,6 +2866,7 @@ mod tests {
                 admission_policy: None,
                 verbose: false,
             },
+            false,
         )
         .expect_err("no gemini profile");
         let msg = err.to_string();
