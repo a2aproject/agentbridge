@@ -7,24 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.6.0](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-a2a-v0.5.2...agntcy-agentbridge-a2a-v0.6.0) - 2026-12-06
+## [0.6.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-a2a-v0.5.2...agntcy-agentbridge-a2a-v0.6.0) - 2026-12-06
 
 ### Added
 
-- [**breaking**] adopt polis 0.6 and read its POLIS_ variables ([#142](https://github.com/agntcy/agentbridge/pull/142))
-- *(slim)* [**breaking**] name the default SLIM namespace agentbridge, not shadi ([#137](https://github.com/agntcy/agentbridge/pull/137))
+- [**breaking**] adopt polis 0.6 and read its POLIS_ variables ([#142](https://github.com/a2aproject/agentbridge/pull/142))
+- *(slim)* [**breaking**] name the default SLIM namespace agentbridge, not shadi ([#137](https://github.com/a2aproject/agentbridge/pull/137))
 
-## [0.5.2](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-a2a-v0.5.1...agntcy-agentbridge-a2a-v0.5.2) - 2026-12-05
+## [0.5.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-a2a-v0.5.1...agntcy-agentbridge-a2a-v0.5.2) - 2026-12-05
 
 ### Other
 
-- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/agntcy/agentbridge/pull/123))
+- describe what the sandbox must allow, not which sandbox to run ([#123](https://github.com/a2aproject/agentbridge/pull/123))
 
-## [0.5.1](https://github.com/agntcy/agentbridge/compare/agntcy-agentbridge-a2a-v0.5.0...agntcy-agentbridge-a2a-v0.5.1) - 2026-12-04
+## [0.5.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-a2a-v0.5.0...agntcy-agentbridge-a2a-v0.5.1) - 2026-12-04
 
 ### Fixed
 
-- *(deps)* require agntcy-polis-secrets 0.5.2 ([#116](https://github.com/agntcy/agentbridge/pull/116))
+- *(deps)* require agntcy-polis-secrets 0.5.2 ([#116](https://github.com/a2aproject/agentbridge/pull/116))
 
 ## [0.5.0](https://github.com/agntcy/shadi/compare/agntcy-shadi-a2a-v0.4.0...agntcy-shadi-a2a-v0.5.0) - 2026-11-30
 

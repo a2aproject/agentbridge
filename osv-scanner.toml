@@ -24,9 +24,9 @@ reason = "basic-toml is unmaintained. It is compile-time only: askama's derive m
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-03-05
-reason = "chrono is unmaintained. Nothing here depends on it directly; a2a-lf, a2a-pb, a2a-server-lf, cel, regorus, opentelemetry-stdout and pbjson-types pull it. Tracked in agntcy/agentbridge#53."
+reason = "chrono is unmaintained. Nothing here depends on it directly; a2a-lf, a2a-pb, a2a-server-lf, cel, regorus, opentelemetry-stdout and pbjson-types pull it. Tracked in a2aproject/agentbridge#53."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0555"
 ignoreUntil = 2027-03-05
-reason = "chrono-tz is unmaintained. Only cel and regorus pull it. Tracked in agntcy/agentbridge#53."
+reason = "chrono-tz is unmaintained. Only cel and regorus pull it. Tracked in a2aproject/agentbridge#53."

@@ -412,7 +412,7 @@ announced agent with its DID and locator. A DID is looked up in its
 published DIR record first. Neither is verified: whatever dir-runtime reports
 is what the agent says about itself, and the DIR record's signature and DID
 aren't checked, so `delegate` marks both as unverified
-([agentbridge#71](https://github.com/agntcy/agentbridge/issues/71)).
+([agentbridge#71](https://github.com/a2aproject/agentbridge/issues/71)).
 
 Press **Ctrl-C** in Terminal R: after the next scan, `dirctl runtime list` no
 longer shows the agent. Ctrl-C reaches `shadictl`, which kills `agentbridge`
@@ -535,7 +535,7 @@ Both agents run the same record, so each is named after its harness:
     ideally with a spending limit.
     `SLIM_MEMBER_DIDS` limits who can send over SLIM, and
     `AGENTBRIDGE_MEMBER_HUMAN_DIDS` whose agents can send at all. Keeping the credential
-    out of the harness is [agentbridge#97](https://github.com/agntcy/agentbridge/issues/97); shadi's own secrets (such as
+    out of the harness is [agentbridge#97](https://github.com/a2aproject/agentbridge/issues/97); shadi's own secrets (such as
     `POLIS_HUMAN_SEED`) are kept out of its environment by [shadi#487](https://github.com/agntcy/shadi/issues/487).
 
 The sandbox also has to let the harness read its own installation:
@@ -604,7 +604,7 @@ discovery labels `org.agntcy/discover=true` and `org.agntcy/agent-type=a2a`.
 The card is served on plain HTTP (`--card-listen`, port 8081) for discovery;
 `--advertise-url` puts the published A2A port in the card. Delegating to a
 container needs a certificate your machine trusts; see the
-[example's README](https://github.com/agntcy/agentbridge/tree/main/examples/agentbridge-container).
+[example's README](https://github.com/a2aproject/agentbridge/tree/main/examples/agentbridge-container).
 
 ## 10. What doesn't work, and how it fails
 
@@ -638,7 +638,7 @@ has no `discovery` extension, so `--skill` filters don't find it.
 
 - **Everything listed is a claim.** Runtime discovery shows what each workload
   announces; nothing verifies it yet. Card signatures will name the agent and
-  its owner verifiably ([agentbridge#74](https://github.com/agntcy/agentbridge/issues/74)), and a challenge will show that a running
+  its owner verifiably ([agentbridge#74](https://github.com/a2aproject/agentbridge/issues/74)), and a challenge will show that a running
   instance holds its key ([agntcy/dir-runtime#94](https://github.com/agntcy/dir-runtime/issues/94)).
 - **Isolated harnesses don't see your login.** A real harness started with
   `--record` gets a fresh configuration, so it needs a credential it can read
@@ -653,5 +653,5 @@ has no `discovery` extension, so `--skill` filters don't find it.
 ## Next steps
 
 - `agentbridge list --live`: keep only running agents a trusted human vouches
-  for and that answer a challenge for their DID ([agentbridge#66](https://github.com/agntcy/agentbridge/issues/66), [agentbridge#68](https://github.com/agntcy/agentbridge/issues/68)).
-- Card signatures and a challenge before sending ([agentbridge#74](https://github.com/agntcy/agentbridge/issues/74), [agentbridge#68](https://github.com/agntcy/agentbridge/issues/68)).
+  for and that answer a challenge for their DID ([agentbridge#66](https://github.com/a2aproject/agentbridge/issues/66), [agentbridge#68](https://github.com/a2aproject/agentbridge/issues/68)).
+- Card signatures and a challenge before sending ([agentbridge#74](https://github.com/a2aproject/agentbridge/issues/74), [agentbridge#68](https://github.com/a2aproject/agentbridge/issues/68)).

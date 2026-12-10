@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright AGNTCY Contributors (https://github.com/agntcy)
+# Copyright A2A Contributors (https://github.com/a2aproject)
 # SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
@@ -20,11 +21,12 @@ TAG_PATTERN = re.compile(r"^agntcy-agentbridge-cli-v(?P<version>[0-9A-Za-z.+-]+)
 DEFAULT_OUTPUT = ROOT / "Formula" / "agentbridge.rb"
 CLASS_NAME = "Agentbridge"
 BINARY_NAME = "agentbridge"
-USER_AGENT = "agntcy-release-tooling"
+USER_AGENT = "a2aproject-release-tooling"
 
 FORMULA_HEADER = textwrap.dedent(
     """\
     # Copyright AGNTCY Contributors (https://github.com/agntcy)
+    # Copyright A2A Contributors (https://github.com/a2aproject)
     # SPDX-License-Identifier: Apache-2.0
 
     """

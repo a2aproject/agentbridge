@@ -129,7 +129,7 @@ stops the run before it starts.
     elsewhere, use a dedicated key rather than your main SSH key, and see
     [Security](security.md#identity-spoofing-and-provenance-ambiguity).
     Making send-time signing with the key opt-in is
-    [agentbridge#161](https://github.com/agntcy/agentbridge/issues/161).
+    [agentbridge#161](https://github.com/a2aproject/agentbridge/issues/161).
 
 ## `agentbridge coordinate`
 

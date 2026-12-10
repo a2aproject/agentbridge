@@ -32,7 +32,7 @@ agentbridge solves this with A2A for task delegation, SLIMRPC or gRPC for
 transport, DIR for discovery, and `agentbridge_mas` for autonomous multi-round
 coordination — the same general-purpose stack that would bridge any other kind
 of agent, applied here to coding tools first. Identity comes from
-[polis](https://github.com/agntcy/polis); confinement, when you want it, from
+[polis](https://github.com/a2aproject/polis); confinement, when you want it, from
 [shadi](https://github.com/agntcy/shadi) or any other sandbox.
 
 ## Quick start
@@ -175,7 +175,7 @@ sequenceDiagram
 
 Coding harnesses (Claude Code, Cursor, Copilot, Codex) should **call the
 `agentbridge` CLI**, not speak SLIMRPC themselves. Install the skill pack
-by copying [`skills/agentbridge/`](https://github.com/agntcy/agentbridge/tree/main/skills/agentbridge)
+by copying [`skills/agentbridge/`](https://github.com/a2aproject/agentbridge/tree/main/skills/agentbridge)
 to the host skills directory (folder name must be `agentbridge`):
 
 | Host | Destination |
@@ -191,8 +191,8 @@ The skill only documents existing flags: `list --local`, `delegate`,
 **register** side is a JSON profile under `crates/agentbridge/profiles/`,
 not a new Rust adapter.
 
-ASSEMBLY / CONVERGE hops load [`skills/assembly`](https://github.com/agntcy/agentbridge/blob/main/skills/assembly/SKILL.md)
-and [`skills/converge`](https://github.com/agntcy/agentbridge/blob/main/skills/converge/SKILL.md)
+ASSEMBLY / CONVERGE hops load [`skills/assembly`](https://github.com/a2aproject/agentbridge/blob/main/skills/assembly/SKILL.md)
+and [`skills/converge`](https://github.com/a2aproject/agentbridge/blob/main/skills/converge/SKILL.md)
 the same way. Do not paste those files into `--text`. See
 [ASSEMBLY and CONVERGE](assembly-converge.md#agent-skills).
 

@@ -1,3 +1,7 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
 //! `register --record`: run an agent skill from a DIR record.
 //!
 //! The record is resolved and pulled from one DIR node with `dirctl`; nothing

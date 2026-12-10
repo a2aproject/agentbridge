@@ -33,8 +33,8 @@ inviting, and `slim join`, are untouched by any of this.
 
 ```bash
 # 1. Install the released CLI (docs/content/install.md); `agentbridge` must be on PATH
-brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
-brew install agntcy/agentbridge/agentbridge
+brew tap a2aproject/agentbridge https://github.com/a2aproject/agentbridge
+brew install a2aproject/agentbridge/agentbridge
 
 # 2. Generate mTLS material for the SLIM transport (one CA + client/server certs)
 export DEMO=/tmp/agentbridge-dir-demo
