@@ -9,12 +9,12 @@
 //! message to every member, so nothing here wraps, acknowledges or addresses
 //! a message: sending is [`message`], receiving is [`texts`].
 //!
-//! The media type comes from `ioc_concord::binding`, so it cannot drift from
+//! The media type comes from `ioc_concord::a2a_binding`, so it cannot drift from
 //! the library. What stays here is what needs the A2A SDK: building and
 //! reading `Part`s and `Message`s, and the typed AgentCard skill.
 
 use a2a::{AgentSkill, Message, Part, PartContent, Role};
-use ioc_concord::binding;
+use ioc_concord::a2a_binding as binding;
 
 /// Media type of a Part that carries a CONCORD message.
 pub const MEDIA_TYPE: &str = binding::MEDIA_TYPE;
@@ -55,7 +55,7 @@ pub fn texts(message: &Message) -> Vec<String> {
 /// yet; `register` will, when it advertises the skill.
 pub fn participant_skill() -> AgentSkill {
     serde_json::from_value(binding::skill())
-        .expect("the skill of ioc_concord::binding is an AgentCard skill")
+        .expect("the skill of ioc_concord::a2a_binding is an AgentCard skill")
 }
 
 #[cfg(test)]
