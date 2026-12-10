@@ -16,14 +16,9 @@
 
 /// The CONCORD library the node is built on, so that a caller uses the
 /// version this crate is pinned to.
-#[cfg(feature = "concord")]
 pub use ioc_concord;
 
-#[cfg(feature = "concord")]
 pub mod binding;
-#[cfg(feature = "concord")]
 pub mod channel;
-#[cfg(feature = "concord")]
 pub mod node;
-#[cfg(feature = "concord")]
 pub mod reply;

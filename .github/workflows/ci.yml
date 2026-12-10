@@ -118,6 +118,11 @@ jobs:
       - name: Build and test
         if: runner.os != 'Windows' && needs.changes.outputs.workspace == 'true'
         run: cargo test --workspace
+      # CONCORD is off by default: build and test it once, on one platform.
+      # `just lint` already covers it with --all-features.
+      - name: Test the concord feature
+        if: runner.os == 'Linux' && needs.changes.outputs.workspace == 'true'
+        run: cargo test -p agntcy-agentbridge -p agntcy-agentbridge-cli --features agntcy-agentbridge/concord,agntcy-agentbridge-cli/concord
       - name: Build and test (Windows)
         if: runner.os == 'Windows' && needs.changes.outputs.workspace == 'true'
         shell: pwsh
