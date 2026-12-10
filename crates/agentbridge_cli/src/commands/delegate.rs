@@ -75,6 +75,21 @@ pub fn run(
             peer.name, peer.did
         ),
         Found::Local => {}
+        Found::Named => {
+            let own_did = polis_identity::agent_identity_from_env(local_agent_id)
+                .ok()
+                .map(|agent| agent.did());
+            if let Some(members) = pinned_member_dids(
+                std::env::var("AGENTBRIDGE_SLIM_ADMISSION").ok().as_deref(),
+                std::env::var("SLIM_MEMBER_DIDS").ok().as_deref(),
+                &peer.did,
+                own_did.as_deref(),
+            )
+            .map_err(anyhow::Error::msg)?
+            {
+                std::env::set_var("SLIM_MEMBER_DIDS", members);
+            }
+        }
     }
     let locator = peer.preferred_locator();
 
@@ -201,6 +216,44 @@ enum Found {
     /// A workload dir-runtime reports, as the agent announced itself:
     /// unverified.
     Runtime,
+    /// Nothing knows the DID the caller named: the address is the DID's own
+    /// SLIM name on the configured node, or the `--a2a-url` given. The send
+    /// trusts only that DID ([`pinned_member_dids`]).
+    Named,
+}
+
+/// The `SLIM_MEMBER_DIDS` to send to `did` with when the caller named the DID
+/// and nothing vouches for its address ([`Found::Named`]): just that DID.
+///
+/// Under closed admission the send's verifier is the whole allow-list, so
+/// another member subscribed to the DID's SLIM name would pass it. This narrows
+/// the list to the DID and never widens it: a DID that isn't on it is an
+/// error (the send could only reach someone else), unless it is the caller's
+/// own (`own_did`), which is always trusted. `None` leaves the environment as
+/// it is: open admission already pins the dialled DID, and a closed one with
+/// no list or a bad switch fails in the send with its usual error.
+fn pinned_member_dids(
+    admission: Option<&str>,
+    members: Option<&str>,
+    did: &str,
+    own_did: Option<&str>,
+) -> Result<Option<String>, String> {
+    use agentbridge_transport_slim::auth::{parse_slim_admission, SlimAdmission};
+    match parse_slim_admission(admission, members) {
+        Ok(SlimAdmission::Closed) => {}
+        Ok(SlimAdmission::Open) | Err(_) => return Ok(None),
+    }
+    let Some(members) = members.filter(|m| !m.trim().is_empty()) else {
+        return Ok(None);
+    };
+    if own_did == Some(did) || members.split(',').any(|m| m.trim() == did) {
+        Ok(Some(did.to_string()))
+    } else {
+        Err(format!(
+            "{did} isn't in SLIM_MEMBER_DIDS: under closed admission a send only reaches \
+             DIDs on that list"
+        ))
+    }
 }
 
 /// Find `to`: a listener on this host (its lease); for a DID, else its
@@ -302,8 +355,9 @@ fn resolve_peer_found(
         Err(err) if agentbridge::local_registry::is_ambiguous(&err) => Err(err),
         // A DID: its published record, which took DIR access to publish,
         // before what dir-runtime reports, which anything on the host can.
-        // dir-runtime only when DIR answered that it has no such record: a
-        // failed lookup (gateway down, auth, no dirctl) is reported instead.
+        // dir-runtime only when DIR answered that it has no such record, never
+        // after a failed lookup (gateway down, auth, no dirctl): for a
+        // did:key, apply_locator_override then sends to the DID's SLIM name.
         Err(_) if is_did => match fallback() {
             Ok(peer) => Ok((peer, Found::Directory)),
             Err(not_in_dir) if not_in_directory(&not_in_dir) => {
@@ -341,7 +395,9 @@ fn resolve_peer_found(
         },
         Ok(_) => fallback().map(|peer| (peer, Found::Local)),
     };
-    let found = resolved.as_ref().map_or(Found::Local, |(_, found)| *found);
+    // Nothing found, yet a peer: the DID the caller named, at its SLIM name or
+    // the --a2a-url given.
+    let found = resolved.as_ref().map_or(Found::Named, |(_, found)| *found);
     apply_locator_override(
         to,
         resolved.map(|(peer, _)| peer),
@@ -443,8 +499,9 @@ fn apply_locator_override(
                 // Nothing here knows the DID and the Directory has no record
                 // or couldn't be asked, but the listener's SLIM name comes from
                 // the DID (agntcy/shadi#563): try the configured node. The send
-                // pins its verifier to the DID, so if the Directory would have
-                // named another address, it fails rather than reach someone else.
+                // trusts only the DID (Found::Named), so if the Directory would
+                // have named another address, it fails rather than reach
+                // someone else.
                 if not_in_directory(&err) {
                     eprintln!(
                         "[agentbridge] {did} isn't known here or in the Agent Directory; \
@@ -452,8 +509,9 @@ fn apply_locator_override(
                     );
                 } else {
                     eprintln!(
-                        "[agentbridge] couldn't ask the Agent Directory about {did} ({err}); \
-                         sending to its SLIM name on the configured endpoint"
+                        "[agentbridge] couldn't ask the Agent Directory about {did} ({}); \
+                         sending to its SLIM name on the configured endpoint",
+                        err.trim()
                     );
                 }
                 Ok(CandidateMember {
@@ -775,21 +833,21 @@ mod tests {
     #[test]
     fn a_failed_directory_lookup_goes_to_the_slim_name_not_dir_runtime() {
         for failure in [
-            "dirctl not found in PATH",
+            "dirctl not found in PATH\n",
             "Error: failed to search CIDs: failed to create search CIDs stream: rpc error: \
              code = Unavailable desc = name resolver error: produced zero addresses",
         ] {
-            let peer = resolve_peer_with(
+            let (peer, found) = resolve_peer_found(
                 "did:key:zTwice",
                 Err("no live adapter".to_string()),
-                || Ok(Some(instance(2))),
+                || panic!("dir-runtime must not be asked after a failed Directory lookup"),
                 || Err(failure.to_string()),
                 None,
                 None,
                 "localhost:8888",
             )
             .unwrap();
-            // Not the instance dir-runtime reports: the name the DID gives.
+            assert_eq!(found, Found::Named, "{failure}");
             assert_eq!(peer.did, "did:key:zTwice");
             assert_eq!(peer.preferred_locator(), None, "{failure}");
             assert_eq!(
@@ -800,11 +858,26 @@ mod tests {
     }
 
     #[test]
+    fn a_did_without_a_slim_name_stays_an_error_after_a_failed_lookup() {
+        let err = resolve_peer_with(
+            "did:web:example.com",
+            Err("no live adapter".to_string()),
+            || panic!("dir-runtime must not be asked after a failed Directory lookup"),
+            || Err("dirctl not found in PATH".to_string()),
+            None,
+            None,
+            "localhost:8888",
+        )
+        .unwrap_err();
+        assert!(err.contains("dirctl not found"), "{err}");
+    }
+
+    #[test]
     fn unreadable_directory_records_stay_an_error() {
         let err = resolve_peer_with(
             "did:key:zTwice",
             Err("no live adapter".to_string()),
-            || Ok(None),
+            || panic!("dir-runtime must not be asked about an unreadable Directory record"),
             || {
                 Err("1 Agent Directory record(s) by DID did:key:zTwice could not be read as an \
                      A2A agent (see above)"
@@ -816,6 +889,32 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("could not be read"), "{err}");
+    }
+
+    #[test]
+    fn a_named_did_is_the_only_member_a_closed_send_trusts() {
+        let (peer, other, own) = ("did:key:zPeer", "did:key:zOther", "did:key:zOwn");
+        let members = format!("{other}, {peer}");
+        // Closed (the switch unset or blank): narrowed to the DID, never widened.
+        for admission in [None, Some(""), Some("  ")] {
+            assert_eq!(
+                pinned_member_dids(admission, Some(&members), peer, Some(own)),
+                Ok(Some(peer.to_string()))
+            );
+            let err = pinned_member_dids(admission, Some(other), peer, Some(own)).unwrap_err();
+            assert!(err.contains("isn't in SLIM_MEMBER_DIDS"), "{err}");
+            // The caller's own DID is always trusted, listed or not.
+            assert_eq!(
+                pinned_member_dids(admission, Some(other), own, Some(own)),
+                Ok(Some(own.to_string()))
+            );
+        }
+        // Closed without a list: the send reports that, as before.
+        assert_eq!(pinned_member_dids(None, None, peer, Some(own)), Ok(None));
+        assert_eq!(pinned_member_dids(None, Some(" "), peer, Some(own)), Ok(None));
+        // Open already pins the dialled DID; a bad switch fails in the send.
+        assert_eq!(pinned_member_dids(Some("open"), None, peer, Some(own)), Ok(None));
+        assert_eq!(pinned_member_dids(Some("bogus"), Some(&members), peer, None), Ok(None));
     }
 
     #[test]

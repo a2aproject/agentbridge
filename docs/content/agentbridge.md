@@ -352,7 +352,9 @@ get different names, and whoever holds the DID can address the listener:
 lease knows the DID and the Agent Directory has no record of it or can't be
 asked (no `dirctl`, the gateway unreachable, a sandbox that only allows the
 SLIM node). Records the Directory has for the DID but can't read are still an
-error. A caller sends to the name a peer advertises in its card,
+error. That send trusts only the DID: under closed admission it must be in
+`SLIM_MEMBER_DIDS`, and no other member answering on the name passes. A caller
+sends to the name a peer advertises in its card,
 dir-runtime entry or local lease, so `--agents slim:copilot` uses the name in
 `copilot`'s lease. For an agent on another host, use its DID:
 `--agents slim:did:key:…@<node>`.
