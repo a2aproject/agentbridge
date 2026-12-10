@@ -22,6 +22,27 @@ lint:
   cargo clippy --all-targets --all-features
 
 [group('core')]
+[doc('Check every tracked Rust file starts with the copyright header.')]
+check-headers:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  header='// Copyright AGNTCY Contributors (https://github.com/agntcy)
+  // Copyright A2A Contributors (https://github.com/a2aproject)
+  // SPDX-License-Identifier: Apache-2.0'
+  missing=0
+  while IFS= read -r -d '' f; do
+    if [ "$(head -n 3 "$f")" != "$header" ]; then
+      echo "Missing header: $f"
+      missing=$((missing + 1))
+    fi
+  done < <(git ls-files -z '*.rs')
+  if [ "$missing" -gt 0 ]; then
+    echo "ERROR: $missing file(s) missing copyright header"
+    exit 1
+  fi
+  echo "All source files have copyright headers"
+
+[group('core')]
 [doc('Remove Cargo build artifacts.')]
 clean:
   cargo clean
@@ -81,7 +102,7 @@ docs-lint-markdown:
 [group('docs')]
 [doc('Check published Markdown links with lychee.')]
 docs-lint-links:
-  lychee --include-fragments --remap "https://github\.com/agntcy/agentbridge/(?:blob|tree)/main/(.*) file://$PWD/\$1" 'docs/content/**/*.md' 'README.md' 'CONTRIBUTING.md' 'SECURITY.md' 'CODE_OF_CONDUCT.md' 'CONTRIBUTORS.md' 'MAINTAINERS.md' 'crates/*/README.md' 'examples/**/README.md'
+  lychee --include-fragments --remap "https://github\.com/a2aproject/agentbridge/(?:blob|tree)/main/(.*) file://$PWD/\$1" 'docs/content/**/*.md' 'README.md' 'CONTRIBUTING.md' 'SECURITY.md' 'CODE_OF_CONDUCT.md' 'CONTRIBUTORS.md' 'MAINTAINERS.md' 'crates/*/README.md' 'examples/**/README.md'
 
 [group('docs')]
 [doc('Check Docs lint workflow path filters against GitHub glob rules.')]

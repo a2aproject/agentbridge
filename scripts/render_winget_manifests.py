@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright AGNTCY Contributors (https://github.com/agntcy)
+# Copyright A2A Contributors (https://github.com/a2aproject)
 # SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ BINARY_NAME = "agentbridge"
 WINDOWS_ARCHITECTURE = "x64"
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 DEPENDENCIES = ["Microsoft.VCRedist.2015+.x64"]
-DOCS_URL = "https://agntcy.github.io/agentbridge"
+DOCS_URL = "https://a2aproject.github.io/agentbridge"
 USER_AGENT = "agntcy-release-tooling"
 TAG_PATTERN = re.compile(r"^agntcy-agentbridge-cli-v(?P<version>[0-9A-Za-z.+-]+)$")
 REPOSITORY_PATTERN = re.compile(
@@ -232,7 +233,7 @@ def render_default_locale_manifest(
         PackageVersion: {version}
         PackageLocale: {PACKAGE_LOCALE}
         Publisher: {PUBLISHER}
-        PublisherUrl: https://github.com/agntcy
+        PublisherUrl: https://github.com/a2aproject
         PublisherSupportUrl: {repository_url}/issues
         Author: AGNTCY Contributors
         PackageName: {PACKAGE_NAME}

@@ -33,7 +33,7 @@ with no human relaying messages between them.
 
 [Get started](getting_started.md){ .md-button .md-button--primary }
 [Read the overview](overview.md){ .md-button }
-[View on GitHub](https://github.com/agntcy/agentbridge){ .md-button }
+[View on GitHub](https://github.com/a2aproject/agentbridge){ .md-button }
 
 </div>
 
@@ -127,7 +127,7 @@ graph BT
 [shadi](https://github.com/agntcy/shadi) confines what runs on a host.
 `register` refuses to expose a tool unless *some* sandbox is confining it, and
 Docker, systemd, gVisor or Firejail satisfy that just as well. Identity comes
-from [polis](https://github.com/agntcy/polis). Neither of those depends on
+from [polis](https://github.com/a2aproject/polis). Neither of those depends on
 AgentBridge, and AgentBridge depends on neither shadi's sandbox nor any one
 transport.
 
@@ -165,6 +165,6 @@ transport.
 - **Contributing**
 
     Join the [community](community.md) and read
-    [CONTRIBUTING.md](https://github.com/agntcy/agentbridge/blob/main/CONTRIBUTING.md).
+    [CONTRIBUTING.md](https://github.com/a2aproject/agentbridge/blob/main/CONTRIBUTING.md).
 
 </div>

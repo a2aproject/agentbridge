@@ -2,7 +2,7 @@
 
 AgentBridge is five crates and one binary. They stack from transport up to the
 CLI, and the identity and secret crates they sit on are
-[polis](https://github.com/agntcy/polis)'s.
+[polis](https://github.com/a2aproject/polis)'s.
 
 ```mermaid
 graph BT
@@ -54,7 +54,7 @@ The binary over all of the above. See the [CLI Reference](cli.md).
 ## What it sits on
 
 Identity, secrets, credentials and telemetry come from
-[polis](https://github.com/agntcy/polis), through its published
+[polis](https://github.com/a2aproject/polis), through its published
 `agntcy-polis-identity`, `-secrets`, `-credential` and `-telemetry` crates.
 
 Confinement is deliberately *not* a dependency. `register` requires that the

@@ -1,9 +1,9 @@
 # Documentation
 
-[![Docs](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/docs-pages.yml)
-[![Docs Site](https://img.shields.io/badge/docs-agntcy.github.io%2Fagentbridge-blue)](https://agntcy.github.io/agentbridge)
-[![codecov](https://codecov.io/gh/agntcy/agentbridge/branch/main/graph/badge.svg)](https://codecov.io/gh/agntcy/agentbridge)
-[![CI](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agntcy/agentbridge/actions/workflows/ci.yml)
+[![Docs](https://github.com/a2aproject/agentbridge/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/a2aproject/agentbridge/actions/workflows/docs-pages.yml)
+[![Docs Site](https://img.shields.io/badge/docs-a2aproject.github.io%2Fagentbridge-blue)](https://a2aproject.github.io/agentbridge)
+[![codecov](https://codecov.io/gh/a2aproject/agentbridge/branch/main/graph/badge.svg)](https://codecov.io/gh/a2aproject/agentbridge)
+[![CI](https://github.com/a2aproject/agentbridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/a2aproject/agentbridge/actions/workflows/ci.yml)
 
 This folder holds the content for the AgentBridge documentation site built with
 MkDocs; the site config lives in [`docs/mkdocs/`](../mkdocs/mkdocs.yml).

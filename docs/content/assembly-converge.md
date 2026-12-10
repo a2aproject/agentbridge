@@ -247,14 +247,14 @@ paper instance.
 ## Agent Skills
 
 Peers are instrumented with Agent Skills, using the same install map as
-[`skills/agentbridge`](https://github.com/agntcy/agentbridge/tree/main/skills/agentbridge).
+[`skills/agentbridge`](https://github.com/a2aproject/agentbridge/tree/main/skills/agentbridge).
 Copy the folder. The folder name must match. Do not paste `SKILL.md`
 into `--text`.
 
 | Skill | Folder | When it applies |
 |-------|--------|-----------------|
-| ASSEMBLY | [`skills/assembly/`](https://github.com/agntcy/agentbridge/blob/main/skills/assembly/SKILL.md) | Hop prints `phase=ASSEMBLY` |
-| CONVERGE | [`skills/converge/`](https://github.com/agntcy/agentbridge/blob/main/skills/converge/SKILL.md) | Hop prints `phase=CONVERGE` and the class uses a printed local view |
+| ASSEMBLY | [`skills/assembly/`](https://github.com/a2aproject/agentbridge/blob/main/skills/assembly/SKILL.md) | Hop prints `phase=ASSEMBLY` |
+| CONVERGE | [`skills/converge/`](https://github.com/a2aproject/agentbridge/blob/main/skills/converge/SKILL.md) | Hop prints `phase=CONVERGE` and the class uses a printed local view |
 
 The skills carry the instructions, including the table of quantity
 names; a test keeps that table equal to the names each engine accepts.
