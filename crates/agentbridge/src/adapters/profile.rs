@@ -1338,7 +1338,7 @@ mod tests {
     /// is the first short prompt of every run. The `--` keeps them apart.
     #[test]
     fn claude_argv_separates_prompt_from_add_dir() {
-let mut p = load_bundled("claude-code");
+        let mut p = load_bundled("claude-code");
         // A *_ARGS value in the host environment must not decide the test.
         p.extra_args_env = None;
         let argv = render_argv(&p, "/var/workspace", "short goal", None, None, true);
@@ -1358,7 +1358,7 @@ let mut p = load_bundled("claude-code");
 
     #[test]
     fn claude_inject_omits_add_dir() {
-let mut p = load_bundled("claude-code");
+        let mut p = load_bundled("claude-code");
         // A *_ARGS value in the host environment must not decide the test.
         p.extra_args_env = None;
         let argv = render_argv(&p, "/var/workspace", "ack", Some("sys"), None, false);
@@ -1380,7 +1380,7 @@ let mut p = load_bundled("claude-code");
 
     #[test]
     fn copilot_argv_places_prompt_before_workdir() {
-let mut p = load_bundled("copilot");
+        let mut p = load_bundled("copilot");
         // A *_ARGS value in the host environment must not decide the test.
         p.extra_args_env = None;
         let argv = render_argv(&p, "/ws", "do it", None, None, true);
@@ -1463,7 +1463,7 @@ let mut p = load_bundled("copilot");
 
     #[test]
     fn cursor_argv_sets_workspace_and_trust() {
-let mut p = load_bundled("cursor-agent");
+        let mut p = load_bundled("cursor-agent");
         // A *_ARGS value in the host environment must not decide the test.
         p.extra_args_env = None;
         let argv = render_argv(&p, "/ws", "hi", None, None, true);
