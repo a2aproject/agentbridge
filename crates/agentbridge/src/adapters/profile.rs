@@ -2602,6 +2602,41 @@ fi
     }
 
     #[test]
+    fn every_bundled_profile_takes_extra_args_where_the_harness_reads_them_as_flags() {
+        let extra = ["--extra".to_string(), "value".to_string()];
+        for (id, var) in [
+            ("claude-code", "CLAUDE_CODE_ARGS"),
+            ("claude-code-isolated", "CLAUDE_CODE_ARGS"),
+            ("codex", "CODEX_ARGS"),
+            ("codex-isolated", "CODEX_ARGS"),
+            ("copilot", "COPILOT_ARGS"),
+            ("copilot-isolated", "COPILOT_ARGS"),
+            ("cursor-agent", "CURSOR_AGENT_ARGS"),
+            ("cursor-agent-isolated", "CURSOR_AGENT_ARGS"),
+            ("goose", "GOOSE_ARGS"),
+            ("goose-isolated", "GOOSE_ARGS"),
+            ("opencode", "OPENCODE_ARGS"),
+            ("opencode-isolated", "OPENCODE_ARGS"),
+        ] {
+            let p = load_bundled(id);
+            assert_eq!(p.extra_args_env.as_deref(), Some(var), "{id}");
+            let argv = render_argv_with_extra(&p, "/ws", "the prompt", None, None, true, &extra);
+            let at = argv
+                .iter()
+                .position(|a| a == "--extra")
+                .unwrap_or_else(|| panic!("{id}: {argv:?}"));
+            assert_eq!(argv[at + 1], "value", "{id}: {argv:?}");
+            // A prompt passed as a positional argument (after `--` or last)
+            // ends the flags, so the extra ones must come before it.
+            let prompt = argv.iter().position(|a| a == "the prompt").expect("prompt");
+            let flag_value = prompt > 0 && argv[prompt - 1].starts_with('-') && argv[prompt - 1] != "--";
+            if !flag_value {
+                assert!(at < prompt, "{id}: {argv:?}");
+            }
+        }
+    }
+
+    #[test]
     fn load_profile_reads_override_dir() {
         let _guard = profile_env_lock().lock().unwrap();
         let dir = tempfile::tempdir().unwrap();

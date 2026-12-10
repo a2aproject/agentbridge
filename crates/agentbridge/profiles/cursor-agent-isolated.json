@@ -29,6 +29,7 @@
     },
     "max_root_len": 67
   },
+  "extra_args_env": "CURSOR_AGENT_ARGS",
   "provision": { "skills": { "dir": "{config_root}/.cursor/skills" } },
   "execute": {
     "args": [
@@ -42,6 +43,7 @@
       "{workdir_flags}",
       "{system}",
       "{session}",
+      "{extra_args}",
       "{prompt}"
     ]
   },
