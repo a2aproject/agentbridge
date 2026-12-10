@@ -3277,7 +3277,7 @@ dependencies = [
 [[package]]
 name = "ioc-concord"
 version = "0.3.0"
-source = "git+https://github.com/ioc-project/cognition-protocols?rev=b323435861067d4d9b1ec60f7c4577950b447ae9#b323435861067d4d9b1ec60f7c4577950b447ae9"
+source = "git+https://github.com/ioc-project/cognition-protocols?rev=f097d8813fbda433938ab07c07c9a3b8115da237#f097d8813fbda433938ab07c07c9a3b8115da237"
 dependencies = [
  "indexmap",
  "ioc-protocol",
@@ -3291,7 +3291,7 @@ dependencies = [
 [[package]]
 name = "ioc-protocol"
 version = "0.1.0"
-source = "git+https://github.com/ioc-project/cognition-protocols?rev=b323435861067d4d9b1ec60f7c4577950b447ae9#b323435861067d4d9b1ec60f7c4577950b447ae9"
+source = "git+https://github.com/ioc-project/cognition-protocols?rev=f097d8813fbda433938ab07c07c9a3b8115da237#f097d8813fbda433938ab07c07c9a3b8115da237"
 dependencies = [
  "regex",
  "roxmltree",
