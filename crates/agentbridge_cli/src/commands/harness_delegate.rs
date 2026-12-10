@@ -125,10 +125,14 @@ impl Settings {
             if n == 1 { "" } else { "s" }
         );
         if self.ignored > 0 {
+            let what = if self.ignored == 1 {
+                "entry that isn't a DID"
+            } else {
+                "entries that aren't DIDs"
+            };
             line.push_str(&format!(
-                "; {} entr{} that aren't DIDs skipped: list DIDs, not names",
-                self.ignored,
-                if self.ignored == 1 { "y" } else { "ies" }
+                "; skipped {} {what}: list DIDs, not names",
+                self.ignored
             ));
         }
         line
@@ -199,6 +203,7 @@ struct Task {
     /// Set when the task ends: requests after that are refused.
     ended: Arc<AtomicBool>,
     in_flight: AtomicUsize,
+    #[cfg(unix)]
     connections: AtomicUsize,
     /// The inbound task's span: onward sends are part of it.
     span: tracing::Span,
@@ -409,6 +414,7 @@ impl Broker {
             inbound_conversation: inbound_conversation.to_string(),
             ended: Arc::clone(&ended),
             in_flight: AtomicUsize::new(0),
+            #[cfg(unix)]
             connections: AtomicUsize::new(0),
             span: tracing::Span::current(),
         });
@@ -643,6 +649,7 @@ mod tests {
             inbound_conversation: "did:key:zCaller ctx-1".to_string(),
             ended: Arc::new(AtomicBool::new(false)),
             in_flight: AtomicUsize::new(0),
+            #[cfg(unix)]
             connections: AtomicUsize::new(0),
             span: tracing::Span::none(),
         }
@@ -680,7 +687,8 @@ mod tests {
             ignored,
         };
         assert!(!settings(0).describe().contains("skipped"));
-        assert!(settings(1).describe().contains("1 entry that aren't DIDs skipped"));
+        assert!(settings(1).describe().contains("skipped 1 entry that isn't a DID"));
+        assert!(settings(2).describe().contains("skipped 2 entries that aren't DIDs"));
     }
 
     #[test]
