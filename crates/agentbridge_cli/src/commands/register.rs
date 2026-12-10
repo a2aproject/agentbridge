@@ -1045,7 +1045,9 @@ impl AgentExecutor for AgentBridgeExecutor {
                     slim_endpoint.as_deref(),
                 )
                 .and_then(|settings| {
-                    super::harness_delegate::Broker::start(settings, &task_id, &context_id)
+                    // The caller's conversation, not its context alone: two
+                    // callers can pick the same context id.
+                    super::harness_delegate::Broker::start(settings, &task_id, &conversation)
                         .map_err(|e| {
                             eprintln!(
                                 "[agentbridge] the harness for task {task_id} can't send \
@@ -2458,6 +2460,9 @@ fn run_unicast_listener(
          Only expose this listener to trusted peers. Agent identity is the DID proof on the message, not TLS.",
         a2a_binding.as_protocol_binding()
     );
+    if let Some(onward) = super::harness_delegate::Settings::from_env(agent_id, None) {
+        eprintln!("{}", onward.describe());
+    }
 
     let _local_lease = if register_locally && !super::announce::enabled() {
         match LocalAdapterRegistry::from_env().publish(&LocalAdapterRecord {

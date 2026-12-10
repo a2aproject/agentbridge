@@ -124,7 +124,7 @@ pub fn run(
         // Nothing vouches for where the named DID listens: only it may answer.
         found == Found::Named,
         binder,
-        true,
+        Sender::Cli,
         |task_id, via| {
             println!(
                 "Delegating task {task_id} to '{}' (did={}) via {via}...",
@@ -172,11 +172,21 @@ pub(crate) struct Delivery {
     pub response: Option<String>,
 }
 
+/// Who sends a task through [`deliver`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sender {
+    /// The `delegate` command: it joins the harness trace it runs in and
+    /// records the SLIM node in its own environment.
+    Cli,
+    /// A listener sending for its harness: its trace and environment are
+    /// its own.
+    Listener,
+}
+
 /// Send `prompt` to `peer` as `local_agent_id`, in `context_id`, attaching
 /// what `binder` gives. `pin` trusts only the peer's DID, under closed
 /// admission too (`pin_peer_did`). `announce` gets the task id and the
-/// address just before the send. `set_endpoint_env` is for the one-shot
-/// command only: a listener's environment is its own.
+/// address just before the send.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn deliver(
     peer: &CandidateMember,
@@ -186,7 +196,7 @@ pub(crate) fn deliver(
     context_id: Option<String>,
     pin: bool,
     binder: agentbridge_mas::experiments::Binder,
-    set_endpoint_env: bool,
+    sender: Sender,
     announce: impl FnOnce(&str, &str),
 ) -> anyhow::Result<Delivery> {
     let locator = peer.preferred_locator();
@@ -199,7 +209,7 @@ pub(crate) fn deliver(
         Some(loc) => (endpoint.to_string(), Some(loc.clone())),
         None => (endpoint.to_string(), None),
     };
-    if set_endpoint_env && unicast.is_none() {
+    if sender == Sender::Cli && unicast.is_none() {
         std::env::set_var("SLIM_ENDPOINT", &slim_node);
     }
 
@@ -214,7 +224,11 @@ pub(crate) fn deliver(
         peer_did: Some(peer.did.clone()),
         pin_peer_did: pin,
     };
-    let adapter = super::egress::caller_adapter(config)
+    let adapter = match sender {
+        Sender::Cli => super::egress::caller_adapter(config),
+        Sender::Listener => super::egress::live_adapter(config),
+    };
+    let adapter = adapter
         .with_context_id(context_id)
         .with_binder(binder);
 
@@ -887,6 +901,18 @@ mod tests {
                 "agntcy/agentbridge/zTwice-a2a"
             );
         }
+    }
+
+    #[test]
+    fn a_send_without_a_key_says_how_a_harness_gets_one_sent() {
+        let err = no_key_hint(anyhow::anyhow!(
+            "auth configuration error: POLIS_AUTH=did requires POLIS_HUMAN_SEED or POLIS_AGENT_KEY"
+        ))
+        .to_string();
+        assert!(err.starts_with("auth configuration error"), "{err}");
+        assert!(err.contains("AGENTBRIDGE_HARNESS_DELEGATE=1"), "{err}");
+        let other = no_key_hint(anyhow::anyhow!("connection refused")).to_string();
+        assert_eq!(other, "connection refused");
     }
 
     #[test]

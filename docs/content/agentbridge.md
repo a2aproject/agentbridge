@@ -274,24 +274,27 @@ since any admitted caller can ask a harness to print its environment), so it
 can't sign a task of its own. Start the listener with
 `AGENTBRIDGE_HARNESS_DELEGATE=1` and it sends for the harness instead:
 
-- For each task it runs a harness for, the listener opens a Unix socket in
-  `AGENTBRIDGE_TMP_DIR` (else the system temp directory) and passes its path and
-  a token to the harness as `AGENTBRIDGE_DELEGATE_SOCKET` and
-  `AGENTBRIDGE_DELEGATE_TOKEN`. Both go away when the task ends.
+- For each task it runs a harness for, the listener opens a Unix socket in a
+  directory of its own (mode `0700`) under `AGENTBRIDGE_TMP_DIR`, else the
+  system temp directory, and passes its path and a token to the harness as
+  `AGENTBRIDGE_DELEGATE_SOCKET` and `AGENTBRIDGE_DELEGATE_TOKEN`. When the task
+  ends, the socket goes away and a request that is still arriving is refused.
 - `agentbridge delegate --to <peer> "<prompt>"` run by the harness, with no key
   of its own, sends the request over that socket. The listener sends the task
   signed as its agent and the harness gets the peer's reply, so skills that call
   `agentbridge delegate` work unchanged. `--a2a-url`, `--a2a-binding`,
-  `--certificate` and `--human-key` are refused there: the listener picks the
+  `--binding` and `--human-key` are refused there: the listener picks the
   address and the human binding.
-- The listener sends only to peers in `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
-  (comma-separated), or in `SLIM_MEMBER_DIDS` when that is unset. An entry is a
-  DID, or the name of a listener on this host; a name never vouches for a DID
-  the Agent Directory or dir-runtime reports. Only the peer's DID may answer,
-  under closed admission too.
-- The context is `--context-id` or the harness's session variable, as above,
-  else one per inbound context and peer, so the rounds of one conversation with
-  a peer stay in one context there.
+- The listener sends only to the DIDs in `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
+  (comma-separated), or in `SLIM_MEMBER_DIDS` when that is unset. `--to` may
+  name a listener on this host, whose lease gives the DID, but the list holds
+  DIDs only: the harness can write the leases. It sends over SLIM only, with
+  the verifier pinned to the peer's DID, under closed admission too, so only
+  that DID can take the task. A task has at most 8 onward sends under way.
+- The context is `--context-id` (empty for an independent task) or the
+  harness's session variable, as above, else one per inbound caller, context
+  and peer, so the rounds of one conversation with a peer stay in one context
+  there.
 - The listener logs each onward send with the inbound task that caused it.
 
 The onward task doesn't name the caller whose task caused it. Under shadictl
