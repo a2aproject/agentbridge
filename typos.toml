@@ -7,6 +7,8 @@ extend-ignore-re = [
   "\\bnl -ba\\b",
   # setpriv(1): drop the inheritable capability set.
   "--inh-caps",
+  # A did:key identifier: base58 text, which can spell a word by chance.
+  "did:key:z[1-9A-HJ-NP-Za-km-z]+",
 ]
 
 [default.extend-identifiers]
