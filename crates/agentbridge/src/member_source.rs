@@ -778,7 +778,7 @@ pub fn resolve_adapter_peer(
         // Records that couldn't be pulled or read: not an answer that the
         // Directory has none, so callers don't fall back to another source.
         return Err(format!(
-            "{unread} Agent Directory record(s) by DID {did} could not be read as an A2A agent \
+            "{unread} Agent Directory record(s) by DID {did} {UNREADABLE_IN_DIRECTORY} \
              (see above)"
         ));
     }
@@ -789,12 +789,20 @@ pub fn resolve_adapter_peer(
 }
 
 const NOT_IN_DIRECTORY: &str = "was not found locally or in the Agent Directory";
+const UNREADABLE_IN_DIRECTORY: &str = "could not be read as an A2A agent";
 
 /// Whether [`resolve_adapter_peer`]'s error says the Directory answered and has
 /// no record for the DID, as opposed to the lookup failing (no `dirctl`, the
 /// gateway down, auth).
 pub fn not_in_directory(err: &str) -> bool {
     err.contains(NOT_IN_DIRECTORY)
+}
+
+/// Whether [`resolve_adapter_peer`]'s error says the Directory has records for
+/// the DID that couldn't be pulled or read: an answer that it has some, unlike
+/// a lookup that failed (no `dirctl`, the gateway down, auth).
+pub fn unreadable_in_directory(err: &str) -> bool {
+    err.contains(UNREADABLE_IN_DIRECTORY)
 }
 
 /// Resolve a portable name (DID, tool name, or SLIM channel) to locators.
@@ -2006,6 +2014,7 @@ esac
         std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
         assert!(err.contains("could not be read"), "{err}");
         assert!(!not_in_directory(&err), "{err}");
+        assert!(unreadable_in_directory(&err), "{err}");
     }
 
     #[test]

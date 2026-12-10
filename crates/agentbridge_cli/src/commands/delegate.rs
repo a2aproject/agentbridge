@@ -5,7 +5,7 @@
 use agentbridge::adapters::profile::DELEGATE_SESSION_ENV;
 use agentbridge::local_registry::LocalAdapterRegistry;
 use agentbridge::member_source::{
-    find_running_peer_at, has_locator, not_in_directory, parse_peer_did, runtime_not_running, resolve_adapter_peer, CandidateMember, DirLookupOptions,
+    find_running_peer_at, has_locator, not_in_directory, parse_peer_did, runtime_not_running, resolve_adapter_peer, unreadable_in_directory, CandidateMember, DirLookupOptions,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
@@ -436,14 +436,26 @@ fn apply_locator_override(
                      (the DID stays valid when the URL changes)"
                 ))
             } else if let Some(did) = parse_peer_did(to).filter(|did| {
-                agentbridge::member_source::did_slim_name(did).is_some() && not_in_directory(&err)
+                agentbridge::member_source::did_slim_name(did).is_some()
+                    && !unreadable_in_directory(&err)
+                    && !agentbridge::local_registry::is_ambiguous(&err)
             }) {
-                // Nothing knows the DID, but its listener's SLIM name comes
-                // from the DID (agntcy/shadi#563): try the configured node.
-                eprintln!(
-                    "[agentbridge] {did} isn't known here or in the Agent Directory; \
-                     sending to its SLIM name on the configured endpoint"
-                );
+                // Nothing here knows the DID and the Directory has no record
+                // or couldn't be asked, but the listener's SLIM name comes from
+                // the DID (agntcy/shadi#563): try the configured node. The send
+                // pins its verifier to the DID, so if the Directory would have
+                // named another address, it fails rather than reach someone else.
+                if not_in_directory(&err) {
+                    eprintln!(
+                        "[agentbridge] {did} isn't known here or in the Agent Directory; \
+                         sending to its SLIM name on the configured endpoint"
+                    );
+                } else {
+                    eprintln!(
+                        "[agentbridge] couldn't ask the Agent Directory about {did} ({err}); \
+                         sending to its SLIM name on the configured endpoint"
+                    );
+                }
                 Ok(CandidateMember {
                     name: did.clone(),
                     did,
@@ -761,18 +773,49 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_directory_lookup_is_reported_not_passed_to_dir_runtime() {
+    fn a_failed_directory_lookup_goes_to_the_slim_name_not_dir_runtime() {
+        for failure in [
+            "dirctl not found in PATH",
+            "Error: failed to search CIDs: failed to create search CIDs stream: rpc error: \
+             code = Unavailable desc = name resolver error: produced zero addresses",
+        ] {
+            let peer = resolve_peer_with(
+                "did:key:zTwice",
+                Err("no live adapter".to_string()),
+                || Ok(Some(instance(2))),
+                || Err(failure.to_string()),
+                None,
+                None,
+                "localhost:8888",
+            )
+            .unwrap();
+            // Not the instance dir-runtime reports: the name the DID gives.
+            assert_eq!(peer.did, "did:key:zTwice");
+            assert_eq!(peer.preferred_locator(), None, "{failure}");
+            assert_eq!(
+                agentbridge::member_source::slim_destination(&peer),
+                "agntcy/agentbridge/zTwice-a2a"
+            );
+        }
+    }
+
+    #[test]
+    fn unreadable_directory_records_stay_an_error() {
         let err = resolve_peer_with(
             "did:key:zTwice",
             Err("no live adapter".to_string()),
-            || Ok(Some(instance(2))),
-            || Err("dirctl not found in PATH".to_string()),
+            || Ok(None),
+            || {
+                Err("1 Agent Directory record(s) by DID did:key:zTwice could not be read as an \
+                     A2A agent (see above)"
+                    .to_string())
+            },
             None,
             None,
             "localhost:8888",
         )
         .unwrap_err();
-        assert!(err.contains("dirctl not found"), "{err}");
+        assert!(err.contains("could not be read"), "{err}");
     }
 
     #[test]
