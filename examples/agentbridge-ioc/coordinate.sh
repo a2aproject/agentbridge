@@ -1,34 +1,22 @@
 #!/usr/bin/env bash
 # Opens the run and prints the report. Extra arguments go to
-# `agentbridge coordinate`.
+# `agentbridge coordinate` (for example --threshold 0.7, or --schema to
+# choose among options: --schema "own service,module of the monolith").
 #
-# The initiator is a Claude too: it reads the task and writes the anchors, the
-# threshold and the shape of a candidate. An option given here
-# (--reject, --ideal, --schema, --threshold) is used as it is and not written
-# by the model.
+# The initiator has no model and no agent behind it: the anchors come from
+# this script, and a candidate is open text unless --schema says otherwise.
 set -euo pipefail
 cd "$(dirname "$0")"
 source ./env.sh
 
-if [[ -z "${ANTHROPIC_API_KEY:-}" && -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -z "${ANTHROPIC_AUTH_TOKEN:-}" ]]; then
-  echo "Set ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_AUTH_TOKEN first." >&2
-  exit 1
-fi
 mkdir -p .run
 GOAL="We are adding a new notification-delivery capability to the product (a notification service): users can opt in to email / push / SMS notifications for events raised across several existing subsystems. Your team must develop it, and the team needs one decision on how to build it that everyone can live with."
+REJECT="The capability ships in a form nobody can run well: users receive notifications they never opted into, or miss the ones they did, and the team that has to operate it is overloaded."
+IDEAL="The capability is live: every user receives exactly the notifications they opted into, each subsystem raises its events without friction, and the team that operates it can sustain it."
 
-export AGENTBRIDGE_PROFILES_DIR="$IOC_EXAMPLE/profiles"
-export CLAUDE_CONFIG_DIR="$IOC_EXAMPLE/.run/claude-config/coordinator"
-mkdir -p "$CLAUDE_CONFIG_DIR"
 export POLIS_AGENT_ID=coordinator
-cd agents/coordinator
-exec "$SHADICTL" \
-  --allow . --allow "$IOC_EXAMPLE/.run" \
-  --read "$IOC_EXAMPLE/.tmp" --read "$AGENTBRIDGE_PROFILES_DIR" --read "$IOC_EXAMPLE/bin" \
-  --allow /tmp --allow /private/tmp \
-  --net-block --net-allow api.anthropic.com:443 --net-allow "$SLIM_ENDPOINT" -- \
-  "$AGENTBRIDGE" coordinate --protocol concord --slim-endpoint "$SLIM_ENDPOINT" \
-  --tool coordinator --command "$PWD" \
-  --participants microservices,monolith,pragmatist \
+exec "$AGENTBRIDGE" coordinate --protocol concord --slim-endpoint "$SLIM_ENDPOINT" \
+  --agents microservices,monolith,pragmatist \
+  --reject "$REJECT" --ideal "$IDEAL" \
   --report "$IOC_EXAMPLE/.run/report.json" \
   --goal "$GOAL" "$@"
