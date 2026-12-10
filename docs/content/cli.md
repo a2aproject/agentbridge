@@ -168,14 +168,15 @@ only carries the messages.
 | What it does | Peers negotiate one outcome every participant rates above a threshold | An initiator aligns specialists on one model and locks an Intent Contract |
 | Transport | A2A Collaborate group (broadcast) | Point-to-point A2A, one task per turn |
 | Member | `register --protocol concord`, the tool is the model | `register --protocol accord`, still serves ordinary prompts |
-| Initiator | `coordinate --protocol concord` | `coordinate --protocol accord`, no model of its own |
+| Initiator | `coordinate --protocol concord`, no model of its own | `coordinate --protocol accord`, no model of its own |
 
 ```bash
 # CONCORD
 agentbridge register --protocol concord --name microservices --tool claude-code \
   --command "$PWD" --slim-endpoint "$SLIM_ENDPOINT" --peer-agent-ids coordinator,monolith
-agentbridge coordinate --protocol concord --participants microservices,monolith \
-  --tool claude-code --goal "decide how to build notification delivery"
+agentbridge coordinate --protocol concord --agents slim:microservices,slim:monolith \
+  --reject "no decision is made" --ideal "one decision everyone can live with" \
+  --goal "decide how to build notification delivery"
 
 # ACCORD
 agentbridge register --protocol accord --name microservices --tool claude-code \
@@ -188,14 +189,14 @@ agentbridge coordinate --protocol accord --agents slim:microservices,slim:monoli
 | --- | --- |
 | `register --name <ID>` | The agent's name; with `concord` it is its id in the group |
 | `register --peer-agent-ids <IDS>` | The other members, the initiator included (`concord` only) |
-| `coordinate --participants <IDS>` | Agent ids that negotiate, at least two (`concord`) |
-| `coordinate --agents <SPECS>` | The specialists, as `slim:<name>` specs like the basic `coordinate` (`accord`) |
+| `coordinate --agents <SPECS>` | The members: `slim:<name>` specs like the basic `coordinate`. `concord` also takes plain ids (`a,b`) and needs at least two |
+| `coordinate --reject`, `--ideal` | The worst and the best outcome, as states (`concord`, required) |
 | `coordinate --key-terms <TERMS>` | The terms the specialists must define because they may read them differently (`accord`, required) |
 | `coordinate --report <PATH>` | JSON report of the run (`accord`: contract, glossary, acceptance checks, flagged items) |
 
-CONCORD needs `--tool` (a harness that writes the anchors, threshold and
-candidate schema) or `--reject`, `--ideal` and `--schema`. `--threshold`,
-`--budget`, `--timeout` and `--retries` are CONCORD's.
+`--schema` says what a candidate is in CONCORD: `default` or `open` for open
+text (the default), a list of options (`a,b,c`), or a JSON Schema inline or in
+a file. `--threshold`, `--budget`, `--timeout` and `--retries` are CONCORD's.
 
 How ACCORD runs:
 

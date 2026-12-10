@@ -36,9 +36,7 @@ mod disabled {
     #[allow(dead_code)]
     pub struct CoordinateOptions<'a> {
         pub goal: &'a str,
-        pub tool: Option<&'a str>,
-        pub command: Option<&'a str>,
-        pub participants: &'a [String],
+        pub agents: &'a [String],
         pub reject: Option<&'a str>,
         pub ideal: Option<&'a str>,
         pub schema: Option<&'a str>,
@@ -90,10 +88,10 @@ mod enabled {
 
     use agentbridge_transport_slim::client_access::ClientAccess;
     use agentbridge::adapters::generic_stdio::GenericStdioAdapter;
-    use agentbridge::concord::initiator::Given;
     use agentbridge::concord::ioc_concord::agent::{Agent, Event};
     use agentbridge::concord::ioc_concord::protocol::Outcome;
     use agentbridge::concord::ioc_concord::report::Report;
+    use agentbridge::concord::ioc_concord::schema::{parse_schema, validate_schema};
     use agentbridge::concord::ioc_concord::tasks::Task;
     use agentbridge::concord::ioc_concord::wire::InitParams;
     use agentbridge::concord::node::{
@@ -127,14 +125,11 @@ mod enabled {
     pub struct CoordinateOptions<'a> {
         /// The problem, as every participant reads it.
         pub goal: &'a str,
-        /// A harness that writes the parts of the frame the options below
-        /// leave out. Without one, they are all required.
-        pub tool: Option<&'a str>,
-        pub command: Option<&'a str>,
-        pub participants: &'a [String],
+        pub agents: &'a [String],
         pub reject: Option<&'a str>,
         pub ideal: Option<&'a str>,
-        /// A JSON Schema, inline or the path of a file that holds it.
+        /// `default` or `open`, a list of options, or a JSON Schema inline or in
+        /// a file. Without one, a candidate is open text.
         pub schema: Option<&'a str>,
         pub threshold: Option<&'a str>,
         pub budget: Option<i64>,
@@ -293,98 +288,91 @@ mod enabled {
         }
     }
 
-    /// The candidate schema: inline JSON, or the path of a file that holds it.
-    fn read_schema(value: &str) -> anyhow::Result<serde_json::Value> {
-        let text = if Path::new(value).is_file() {
-            std::fs::read_to_string(value).with_context(|| format!("reading {value}"))?
-        } else {
-            value.to_string()
-        };
-        serde_json::from_str(&text)
-            .map_err(|e| anyhow!("--schema is neither a JSON Schema nor the path of one: {e}"))
+    /// A candidate that is open text.
+    fn open_schema() -> serde_json::Value {
+        serde_json::json!({"type": "string", "description": "one option, in plain words"})
     }
 
-    /// `coordinate --protocol concord`: open a run among `participants`, wait
-    /// for it to end, and report how. With a `--tool`, a harness writes the
-    /// anchors, the threshold and the shape of a candidate that are not given.
-    pub fn coordinate(opts: CoordinateOptions<'_>) -> anyhow::Result<()> {
-        if opts.participants.len() < 2 {
-            bail!("--protocol concord needs --participants: at least two agent ids");
-        }
-        let given = Given {
-            reject: opts.reject.map(str::to_string),
-            ideal: opts.ideal.map(str::to_string),
-            schema: opts.schema.map(read_schema).transpose()?,
-            threshold: opts.threshold.map(str::to_string),
+    /// The candidate schema `--schema` names: open text when it says `default`
+    /// or `open` or is absent, a closed list when it is a list of options, else
+    /// JSON Schema, inline or in a file.
+    fn read_schema(value: Option<&str>) -> anyhow::Result<serde_json::Value> {
+        let value = match value.map(str::trim) {
+            None | Some("default" | "open") => return Ok(open_schema()),
+            Some(value) => value,
         };
-        if opts.tool.is_none() {
-            // nothing writes the frame: the command line has to
-            for (flag, present) in [
-                ("--reject", given.reject.is_some()),
-                ("--ideal", given.ideal.is_some()),
-                ("--schema", given.schema.is_some()),
-            ] {
-                if !present {
-                    bail!("--protocol concord needs {flag}, or --tool to have a harness write it");
-                }
-            }
-        }
+        let text = if value.starts_with('{') {
+            value.to_string()
+        } else if Path::new(value).is_file() {
+            std::fs::read_to_string(value).with_context(|| format!("reading {value}"))?
+        } else if value.contains(',') {
+            let options: Vec<&str> = value.split(',').map(str::trim).collect();
+            let schema = serde_json::json!({ "enum": options });
+            validate_schema(&schema, "--schema")
+                .map_err(|e| anyhow!("--schema as a list of options: {e}"))?;
+            return Ok(schema);
+        } else {
+            bail!(
+                "--schema is not `default`, a list of at least two options (a,b,c), a JSON \
+                 Schema or the path of one"
+            );
+        };
+        parse_schema(&text, "--schema").map_err(|e| anyhow!("{e}"))
+    }
 
-        // The harness reads what the goal says and the members' replies, and
-        // acts on it: the same sandbox requirement as for a member.
-        let adapter = match opts.tool {
-            Some(tool) => {
-                require_sandbox_enforced(tool, opts.slim_endpoint).map_err(|e| anyhow!("{e}"))?;
-                let (_, adapter) = open_adapter(tool, opts.command, &[])?;
-                Some(adapter)
-            }
-            None => None,
-        };
-        let responder: Box<dyn Responder> = match &adapter {
-            Some(adapter) => Box::new(HarnessResponder::new(Arc::clone(adapter))),
-            None => Box::new(NoModel),
-        };
+    /// The agent ids `--agents` names: `a` or `slim:a`, any other spec is not
+    /// a member of a group.
+    fn agent_ids(agents: &[String]) -> anyhow::Result<Vec<String>> {
+        agents
+            .iter()
+            .map(|spec| {
+                let id = spec.strip_prefix("slim:").unwrap_or(spec).trim();
+                if id.is_empty() || id.contains([':', '@', '/']) {
+                    bail!(
+                        "--protocol concord takes agent ids, `a` or `slim:a`, and not '{spec}'"
+                    );
+                }
+                Ok(id.to_string())
+            })
+            .collect()
+    }
+
+    /// `coordinate --protocol concord`: open a run among `agents`, wait for it
+    /// to end, and report how. The initiator has no model: the anchors are
+    /// given, and the schema is open text unless `--schema` says otherwise.
+    pub fn coordinate(opts: CoordinateOptions<'_>) -> anyhow::Result<()> {
+        let participants = agent_ids(opts.agents)?;
+        if participants.len() < 2 {
+            bail!("--protocol concord needs --agents: at least two agent ids");
+        }
+        let reject = opts
+            .reject
+            .ok_or_else(|| anyhow!("--protocol concord needs --reject"))?;
+        let ideal = opts
+            .ideal
+            .ok_or_else(|| anyhow!("--protocol concord needs --ideal"))?;
+        let schema = read_schema(opts.schema)?;
 
         // The members name this id among their peers to reach the coordinator.
         let id = match opts.session {
             Some(session) => format!("{COORDINATOR}-{session}"),
             None => COORDINATOR.to_string(),
         };
-        let config = collaborate_config(&id, COORDINATOR, opts.slim_endpoint, opts.participants)?;
+        let config = collaborate_config(&id, COORDINATOR, opts.slim_endpoint, &participants)?;
         let channel = CollaborateChannel::connect(config).map_err(|e| anyhow!("{e}"))?;
-        let mut node = Node::new(Agent::new(&id)?, channel, responder, NodeConfig::default());
+        let mut node = Node::new(Agent::new(&id)?, channel, NoModel, NodeConfig::default());
         node.observe(|event| log_event(event, false));
-        if let Some(adapter) = adapter {
-            stop_on_signal(node.stop_flag(), adapter);
-        }
 
-        let frame = if given.is_complete() {
-            given
-        } else {
-            println!("Asking the initiator's harness to write the frame of the run...");
-            match node.write_init(opts.goal, opts.participants, &given) {
-                Ok(frame) => frame,
-                Err(NodeError::Stopped) => {
-                    eprintln!("Stopped before the run was opened.");
-                    return Ok(());
-                }
-                Err(error) => return Err(error.into()),
-            }
-        };
-        let (Some(reject), Some(ideal), Some(schema)) = (frame.reject, frame.ideal, frame.schema)
-        else {
-            bail!("the frame of the run is incomplete");
-        };
         println!("Frame of the run:");
         println!("  x_reject:  {reject}");
         println!("  x_ideal:   {ideal}");
         println!("  schema:    {schema}");
-        if let Some(threshold) = &frame.threshold {
+        if let Some(threshold) = opts.threshold {
             println!("  threshold: {threshold}");
         }
 
         let mut params = InitParams::default();
-        if let Some(threshold) = &frame.threshold {
+        if let Some(threshold) = opts.threshold {
             params = params.satisfaction_threshold(threshold);
         }
         if let Some(budget) = opts.budget {
@@ -397,17 +385,17 @@ mod enabled {
             params = params.retries(retries);
         }
         let init = ConcordInit {
-            participants: opts.participants.to_vec(),
+            participants: participants.clone(),
             context: opts.goal.to_string(),
-            x_reject: reject,
-            x_ideal: ideal,
+            x_reject: reject.to_string(),
+            x_ideal: ideal.to_string(),
             schema,
             params,
         };
 
         println!(
             "Opening a CONCORD run as {id} among {}. The members must already be running.",
-            opts.participants.join(", ")
+            participants.join(", ")
         );
         node.start(&init)?;
         match node.run() {
@@ -438,15 +426,13 @@ mod enabled {
     mod tests {
         use super::*;
 
-        fn options<'a>(participants: &'a [String]) -> CoordinateOptions<'a> {
+        fn options<'a>(agents: &'a [String]) -> CoordinateOptions<'a> {
             CoordinateOptions {
                 goal: "pick one",
-                tool: None,
-                command: None,
-                participants,
+                agents,
                 reject: Some("nothing is decided"),
                 ideal: Some("everyone is satisfied"),
-                schema: Some(r#"{"type":"string"}"#),
+                schema: None,
                 threshold: None,
                 budget: None,
                 timeout: None,
@@ -462,44 +448,77 @@ mod enabled {
         }
 
         #[test]
-        fn a_schema_is_read_inline_or_from_a_file() {
-            let inline = read_schema(r#"{"type":"string","description":"one city"}"#).unwrap();
+        fn the_open_schema_is_one_the_library_accepts() {
+            validate_schema(&open_schema(), "--schema").unwrap();
+        }
+
+        #[test]
+        fn a_schema_is_open_text_unless_it_says_otherwise() {
+            for value in [None, Some("default"), Some("open"), Some(" open ")] {
+                assert_eq!(read_schema(value).unwrap(), open_schema(), "{value:?}");
+            }
+        }
+
+        #[test]
+        fn a_schema_is_a_list_of_options_inline_json_or_a_file() {
+            let list = read_schema(Some("use a queue, use a table")).unwrap();
+            assert_eq!(
+                list,
+                serde_json::json!({"enum": ["use a queue", "use a table"]})
+            );
+
+            let inline =
+                read_schema(Some(r#"{"type":"string","description":"one city"}"#)).unwrap();
             assert_eq!(inline["description"], "one city");
 
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("schema.json");
-            std::fs::write(&path, r#"{"type":"integer"}"#).unwrap();
-            let from_file = read_schema(path.to_str().unwrap()).unwrap();
-            assert_eq!(from_file["type"], "integer");
+            std::fs::write(
+                &path,
+                r#"{"type":"string","maxLength":20,"description":"a city"}"#,
+            )
+            .unwrap();
+            let from_file = read_schema(path.to_str()).unwrap();
+            assert_eq!(from_file["maxLength"], 20);
         }
 
         #[test]
-        fn a_schema_that_is_neither_is_refused_with_the_reason() {
-            let error = read_schema("not json and not a file")
-                .unwrap_err()
-                .to_string();
-            assert!(error.contains("--schema"), "{error}");
+        fn a_schema_that_is_none_of_these_is_refused_with_the_reason() {
+            for value in ["one", "not json and not a file", "a,a", "a,", "{}"] {
+                let error = read_schema(Some(value)).unwrap_err().to_string();
+                assert!(error.contains("--schema"), "{value}: {error}");
+            }
+        }
+
+        #[test]
+        fn agents_are_ids_with_or_without_slim() {
+            assert_eq!(
+                agent_ids(&names(&["a", "slim:b"])).unwrap(),
+                ["a", "b"]
+            );
+            for spec in ["claude-code:/x", "slim:b@host:1", "slim:", ""] {
+                let error = agent_ids(&names(&[spec])).unwrap_err().to_string();
+                assert!(error.contains("agent ids"), "{spec}: {error}");
+            }
         }
 
         #[test]
         fn a_run_needs_two_participants() {
             let one = names(&["a"]);
             let error = coordinate(options(&one)).unwrap_err().to_string();
-            assert!(error.contains("--participants"), "{error}");
+            assert!(error.contains("--agents"), "{error}");
         }
 
         #[test]
-        fn the_anchors_and_the_schema_are_required() {
+        fn the_anchors_are_required() {
             let two = names(&["a", "b"]);
             for (flag, mut opts) in [
                 ("--reject", options(&two)),
                 ("--ideal", options(&two)),
-                ("--schema", options(&two)),
             ] {
                 match flag {
                     "--reject" => opts.reject = None,
-                    "--ideal" => opts.ideal = None,
-                    _ => opts.schema = None,
+                    _ => opts.ideal = None,
                 }
                 let error = coordinate(opts).unwrap_err().to_string();
                 assert!(error.contains(flag), "{flag}: {error}");

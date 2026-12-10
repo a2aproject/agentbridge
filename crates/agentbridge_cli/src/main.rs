@@ -430,26 +430,16 @@ enum Cmd {
         /// Run a group protocol instead of the coordination patterns.
         /// `concord`: open a run that looks for one outcome every participant
         /// rates above a threshold. The goal is the problem; needs
-        /// --participants, and either --tool (a harness writes the anchors, the
-        /// threshold and the candidate schema) or --reject, --ideal and --schema.
-        /// `accord`: align the specialists on one shared model and lock its
-        /// Intent Contract. The goal is the task; needs --agents (slim:<name>
-        /// specs) and --key-terms, and uses no model of its own.
+        /// --agents (agent ids, or `slim:<id>`), --reject and --ideal, and uses no
+        /// model of its own. `accord`: align the specialists on one shared model
+        /// and lock its Intent Contract. The goal is the task; needs --agents
+        /// (slim:<name> specs) and --key-terms, and uses no model of its own.
         #[arg(
             long,
             value_enum,
             conflicts_with_all = ["quorum", "max_rounds", "output", "require_human", "pattern", "assembly"]
         )]
         protocol: Option<commands::protocol::Protocol>,
-
-        /// Agent ids that negotiate (with --protocol concord), at least two.
-        #[arg(
-            long,
-            value_delimiter = ',',
-            value_name = "ID1,ID2,...",
-            requires = "protocol"
-        )]
-        participants: Vec<String>,
 
         /// The terms the specialists define in ACCORD's GROUND phase, because
         /// they could read them in different senses (with --protocol accord).
@@ -461,26 +451,17 @@ enum Cmd {
         )]
         key_terms: Vec<String>,
 
-        /// Tool type of the harness that writes the parts of the run that
-        /// --reject, --ideal, --schema and --threshold leave out, and that
-        /// they then override (with --protocol concord). It runs like a member's:
-        /// under a SHADI sandbox, reading the goal.
-        #[arg(long, requires = "protocol")]
-        tool: Option<String>,
-
-        /// Working directory of the --tool harness (default: the current one).
-        #[arg(long, requires = "tool")]
-        command: Option<String>,
-
         /// The worst outcome, as a state and not as a proposal (with --protocol concord).
-        #[arg(long, requires = "protocol")]
+        #[arg(long, requires = "protocol", required_if_eq("protocol", "concord"))]
         reject: Option<String>,
 
         /// The best outcome, as a state and not as a proposal (with --protocol concord).
-        #[arg(long, requires = "protocol")]
+        #[arg(long, requires = "protocol", required_if_eq("protocol", "concord"))]
         ideal: Option<String>,
 
-        /// JSON Schema of one candidate, inline or the path of a file (with --protocol concord).
+        /// What one candidate is (with --protocol concord): `default` or `open`
+        /// for open text (the default), a list of options (`a,b,c`) to choose
+        /// among, or a JSON Schema, inline or the path of a file.
         #[arg(long, requires = "protocol")]
         schema: Option<String>,
 
@@ -535,9 +516,6 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
         ),
         Cmd::Coordinate {
             protocol: None,
-            tool,
-            command,
-            participants,
             reject,
             ideal,
             schema,
@@ -546,10 +524,7 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
             timeout,
             retries,
             ..
-        } if !participants.is_empty()
-            || tool.is_some()
-            || command.is_some()
-            || reject.is_some()
+        } if reject.is_some()
             || ideal.is_some()
             || schema.is_some()
             || threshold.is_some()
@@ -558,8 +533,8 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
             || retries.is_some() =>
         {
             Some(
-                "--participants, --tool, --command, --reject, --ideal, --schema, --threshold, \
-                 --budget, --timeout and --retries need --protocol concord",
+                "--reject, --ideal, --schema, --threshold, --budget, --timeout and --retries \
+                 need --protocol concord",
             )
         }
         _ => None,
@@ -582,17 +557,11 @@ fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
         ),
         Cmd::Coordinate {
             protocol: Some(Concord),
-            agents,
             key_terms,
             ..
-        } if !agents.is_empty() || !key_terms.is_empty() => Some(
-            "--agents and --key-terms are for --protocol accord: concord names its members with --participants",
-        ),
+        } if !key_terms.is_empty() => Some("--key-terms is for --protocol accord"),
         Cmd::Coordinate {
             protocol: Some(Accord),
-            tool,
-            command,
-            participants,
             reject,
             ideal,
             schema,
@@ -601,10 +570,7 @@ fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
             timeout,
             retries,
             ..
-        } if !participants.is_empty()
-            || tool.is_some()
-            || command.is_some()
-            || reject.is_some()
+        } if reject.is_some()
             || ideal.is_some()
             || schema.is_some()
             || threshold.is_some()
@@ -613,9 +579,8 @@ fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
             || retries.is_some() =>
         {
             Some(
-                "--participants, --tool, --command, --reject, --ideal, --schema, --threshold, \
-                 --budget, --timeout and --retries are for --protocol concord: accord names its \
-                 specialists with --agents and uses no model",
+                "--reject, --ideal, --schema, --threshold, --budget, --timeout and --retries \
+                 are for --protocol concord: accord takes --key-terms and uses no model",
             )
         }
         Cmd::Coordinate {
@@ -1056,9 +1021,7 @@ fn main() {
             slim_endpoint,
             session,
             report,
-            tool,
-            command,
-            participants,
+            agents,
             reject,
             ideal,
             schema,
@@ -1069,9 +1032,7 @@ fn main() {
             ..
         } => commands::concord::coordinate(commands::concord::CoordinateOptions {
             goal: &goal,
-            tool: tool.as_deref(),
-            command: command.as_deref(),
-            participants: &participants,
+            agents: &agents,
             reject: reject.as_deref(),
             ideal: ideal.as_deref(),
             schema: schema.as_deref(),
@@ -1428,9 +1389,6 @@ mod tests {
     #[test]
     fn coordinate_accord_refuses_what_belongs_to_concord() {
         for flag in [
-            ["--participants", "a,b"],
-            ["--tool", "claude-code"],
-            ["--command", "."],
             ["--reject", "none"],
             ["--ideal", "all"],
             ["--schema", "{}"],
@@ -1446,15 +1404,11 @@ mod tests {
                     .chain(["--agents", "slim:ops", "--key-terms", "latency"])
                     .chain(flag),
             );
-            // a flag that needs another one (`--command` needs `--tool`) may be
-            // refused by clap first; either way it is refused
-            if let Ok(cli) = cli {
-                let message = protocol_flag_problem(&cli.command);
-                assert!(
-                    message.is_some_and(|m| m.contains("for --protocol concord")),
-                    "{flag:?}: {message:?}"
-                );
-            }
+            let message = protocol_flag_problem(&cli.expect("parses").command);
+            assert!(
+                message.is_some_and(|m| m.contains("for --protocol concord")),
+                "{flag:?}: {message:?}"
+            );
         }
     }
 
@@ -1473,7 +1427,7 @@ mod tests {
 
     #[test]
     fn coordinate_concord_refuses_what_belongs_to_accord() {
-        for flag in [["--agents", "slim:ops"], ["--key-terms", "latency"]] {
+        for flag in [["--key-terms", "latency"]] {
             let message = problem(
                 &[
                     "agentbridge",
@@ -1482,10 +1436,12 @@ mod tests {
                     "g",
                     "--protocol",
                     "concord",
-                    "--participants",
+                    "--agents",
                     "a,b",
-                    "--tool",
-                    "claude-code",
+                    "--reject",
+                    "x",
+                    "--ideal",
+                    "y",
                 ]
                 .into_iter()
                 .chain(flag)
@@ -1540,7 +1496,7 @@ mod tests {
     }
 
     #[test]
-    fn coordinate_concord_takes_a_harness_instead_of_the_anchors_and_the_schema() {
+    fn coordinate_concord_needs_the_anchors_and_takes_the_schema_as_it_comes() {
         let base = [
             "agentbridge",
             "coordinate",
@@ -1548,43 +1504,33 @@ mod tests {
             "decide",
             "--protocol",
             "concord",
-            "--participants",
+            "--agents",
             "a,b",
         ];
-        let cli = Cli::try_parse_from(base.iter().copied().chain(["--tool", "claude-code"]))
-            .expect("a tool needs no anchors");
+        assert!(Cli::try_parse_from(base).is_err(), "no anchors");
+        assert!(Cli::try_parse_from(base.iter().copied().chain(["--reject", "x"])).is_err());
+        let cli = Cli::try_parse_from(
+            base.iter()
+                .copied()
+                .chain(["--reject", "x", "--ideal", "y"]),
+        )
+        .expect("the anchors are enough");
         match cli.command {
-            Cmd::Coordinate {
-                tool,
-                reject,
-                ideal,
-                schema,
-                ..
-            } => {
-                assert_eq!(tool.as_deref(), Some("claude-code"));
-                assert!(reject.is_none() && ideal.is_none() && schema.is_none());
-            }
+            Cmd::Coordinate { schema, .. } => assert!(schema.is_none()),
             _ => panic!("expected coordinate subcommand"),
         }
-        // a working directory only means something with a tool
-        assert!(Cli::try_parse_from(base.iter().copied().chain(["--command", "."])).is_err());
-    }
-
-    #[test]
-    fn coordinate_tool_without_a_protocol_is_refused() {
-        let cli = Cli::try_parse_from([
-            "agentbridge",
-            "coordinate",
-            "--goal",
-            "decide",
-            "--quorum",
-            "3",
-            "--tool",
-            "claude-code",
-        ]);
-        // `--quorum` conflicts with `--protocol`, which makes clap skip `requires`
-        let cli = cli.expect("clap lets it through");
-        assert!(misplaced_protocol_flags(&cli.command).is_some());
+        // no harness writes the frame
+        for flag in ["--tool", "--command"] {
+            assert!(
+                Cli::try_parse_from(
+                    base.iter()
+                        .copied()
+                        .chain(["--reject", "x", "--ideal", "y", flag, "claude-code"])
+                )
+                .is_err(),
+                "{flag}"
+            );
+        }
     }
 
     #[test]
@@ -1649,8 +1595,8 @@ mod tests {
             "concord",
             "--goal",
             "choose the evacuation city",
-            "--participants",
-            "a,b,c",
+            "--agents",
+            "a,slim:b,c",
             "--reject",
             "the evacuation fails",
             "--ideal",
@@ -1666,14 +1612,14 @@ mod tests {
         match cli.command {
             Cmd::Coordinate {
                 protocol,
-                participants,
+                agents,
                 threshold,
                 budget,
                 timeout,
                 ..
             } => {
                 assert_eq!(protocol, Some(commands::protocol::Protocol::Concord));
-                assert_eq!(participants, ["a", "b", "c"]);
+                assert_eq!(agents, ["a", "slim:b", "c"]);
                 assert_eq!(threshold.as_deref(), Some("0.7"));
                 assert_eq!(budget, Some(4));
                 assert_eq!(timeout, None);
@@ -1734,7 +1680,7 @@ mod tests {
     }
 
     #[test]
-    fn concord_flags_without_a_protocol_are_refused_even_next_to_the_patterns_flags() {
+    fn concord_flags_without_a_protocol_are_refused_even_next_to_quorum() {
         // `--quorum` conflicts with `--protocol`, which makes clap skip `requires`
         for flag in [
             ["--reject", "x"],
@@ -1744,7 +1690,6 @@ mod tests {
             ["--budget", "3"],
             ["--timeout", "9"],
             ["--retries", "1"],
-            ["--participants", "a,b"],
         ] {
             let cli = Cli::try_parse_from(
                 ["agentbridge", "coordinate", "--goal", "g", "--quorum", "3"]

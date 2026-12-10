@@ -20,12 +20,13 @@ The three use the words "service", "deployment" and "outage" in different
 senses, and the negotiation has to bring that out. The roles are in
 `agents/<id>/CLAUDE.md`.
 
-The initiator opens the run and takes no part in it. It is a Claude too: it
-reads the task and writes the frame of the run: the two anchors (the worst and
-the best outcome, as states), the satisfaction threshold, and the shape of one
-candidate. The agents then propose, rate each other's proposals, and repair the
-weakest one, until a proposal that every agent rates above the threshold is
-found, or the budget of repairs is spent.
+The initiator opens the run and takes no part in it. It has no model and no
+agent behind it: the frame of the run is on its command line, the two anchors
+(the worst and the best outcome, as states) and the task, with the default
+satisfaction threshold and open text as the shape of a candidate. The agents
+then propose, rate each other's proposals, and repair the weakest one, until a
+proposal that every agent rates above the threshold is found, or the budget of
+repairs is spent.
 
 ## What is in this directory
 
@@ -35,9 +36,9 @@ found, or the budget of repairs is spent.
 | `env.sh` | The environment of every terminal: it builds on the repository's `scripts/agentbridge_env.sh` (endpoint, certificates, DID authentication, `shadictl`) and sets this example's member DIDs |
 | `start-node.sh` | The SLIM node |
 | `register.sh <id> <peers>` | One agent, under the sandbox |
-| `coordinate.sh` | The initiator: opens the run and prints the report |
-| `agents/<id>/CLAUDE.md` | The role of each agent, and a short role for the initiator |
-| `profiles/` | One agentbridge profile per agent, for Claude Code |
+| `coordinate.sh` | The initiator: opens the run and prints the report. It runs no model and needs no sandbox |
+| `agents/<id>/CLAUDE.md` | The role of each specialist |
+| `profiles/` | One agentbridge profile per specialist, for Claude Code |
 | `bin/claude-logged` | Runs `claude` and records what it was given and what it answered |
 
 Generated files go to `.tmp/` (certificates) and `.run/` (logs, reports, Claude
@@ -73,7 +74,7 @@ sessions). Both are ignored by git.
 - Claude Code (`claude`) installed. The sandbox cannot read the login in your
   keychain, so each agent needs a token in its environment: run
   `claude setup-token`, or use an API key. Export **one** of these in each
-  terminal where you start an agent (the three specialists and the initiator):
+  terminal where you start a specialist (the initiator needs none):
 
   ```sh
   export CLAUDE_CODE_OAUTH_TOKEN=...     # or ANTHROPIC_API_KEY=...
@@ -126,7 +127,7 @@ Joined the CONCORD group as microservices; waiting for a run. Press Ctrl-C to st
 
 Wait for all three.
 
-**5. The initiator**, with the token exported:
+**5. The initiator**, which needs no token:
 
 ```sh
 ./coordinate.sh
@@ -134,16 +135,13 @@ Wait for all three.
 
 ## What you should see
 
-The initiator first has Claude write the frame, and prints it. The text is
-different on every run. For example:
+The initiator prints the frame it was given, and opens the run:
 
 ```
-Asking the initiator's harness to write the frame of the run...
 Frame of the run:
-  x_reject:  Before: users have no way to choose how they are told about events ... After, in the worst case: users receive notifications they did not opt into ...
-  x_ideal:   Before: ... After: every user receives exactly the notifications they opted into ...
-  schema:    {"type":"string","description":"One candidate decision on how to build the notification service, ..."}
-  threshold: 0.6
+  x_reject:  The capability ships in a form nobody can run well: ...
+  x_ideal:   The capability is live: every user receives exactly the notifications they opted into, ...
+  schema:    {"description":"one option, in plain words","type":"string"}
 Opening a CONCORD run as coordinator among microservices, monolith, pragmatist. The members must already be running.
 ```
 

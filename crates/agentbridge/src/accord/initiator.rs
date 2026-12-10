@@ -9,15 +9,14 @@
 //! sends and how it reaches the specialists is the [`Specialists`] it is given;
 //! what is merged, and when a phase is over, is the library's.
 //!
-//! Where a model would have written something, the code derives it: the
-//! objective clauses VERIFY checks are the objectives of the problem frame
-//! (`ioc_accord::guidance::verify_inputs_from_frame`). The key terms are the
-//! caller's. The run ends with the locked Intent Contract: no assignment and
+//! Where a model would have written something, the code takes it from what
+//! there is: the objective clauses VERIFY checks are the objectives of the
+//! problem frame, which the library's session takes from it. The key terms are
+//! the caller's. The run ends with the locked Intent Contract: no assignment and
 //! no EXECUTION request are sent.
 
 use std::fmt;
 
-use ioc_accord::guidance::verify_inputs_from_frame;
 use ioc_accord::session::{InitArgs, Session};
 use serde_json::Value;
 
@@ -98,23 +97,6 @@ fn library(error: impl fmt::Display) -> Error {
     Error::Library(error.to_string())
 }
 
-/// The two lists VERIFY needs, once the frame is final: they go to every
-/// `handle` call from the phase that completes GROUND on, and a list that
-/// is empty counts as not given.
-fn verify_lists(session: &Session) -> Result<(Option<Value>, Option<Value>), Error> {
-    match session.phase_key().map_err(library)?.as_str() {
-        "ground" | "clarify" => {
-            let inputs = verify_inputs_from_frame(session.problem_frame().map_err(library)?)
-                .map_err(library)?;
-            Ok((
-                Some(inputs.required_knowledge_json()),
-                Some(inputs.objective_clauses_json()),
-            ))
-        }
-        _ => Ok((None, None)),
-    }
-}
-
 fn names(value: &Value) -> Vec<String> {
     value
         .as_array()
@@ -142,8 +124,7 @@ fn handle_reply(
     let mut text = reply.map_err(unanswered)?;
     let mut asked_again = false;
     loop {
-        let (knowledge, clauses) = verify_lists(session)?;
-        match session.handle(agent, &text, knowledge, clauses) {
+        match session.handle(agent, &text, None, None) {
             Ok(result) => return Ok(result),
             Err(error) if error.is_refusal() && !asked_again => {
                 asked_again = true;
