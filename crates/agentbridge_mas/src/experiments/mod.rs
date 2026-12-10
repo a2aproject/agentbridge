@@ -750,11 +750,13 @@ fn pinned_member_auth(
     peer_did: &str,
     members: Option<&str>,
 ) -> Result<agentbridge_transport_slim::auth::SlimAuth, String> {
+    // DID mode first, then the allow-list: the order require_did_auth_from_env
+    // reports them in.
+    let auth = agentbridge_transport_slim::auth::require_did_auth_for_peer(agent_id, peer_did)
+        .map_err(|e| e.to_string())?;
     let members = members
         .filter(|m| !m.trim().is_empty())
         .ok_or_else(|| "POLIS_AUTH=did requires SLIM_MEMBER_DIDS".to_string())?;
-    let auth = agentbridge_transport_slim::auth::require_did_auth_for_peer(agent_id, peer_did)
-        .map_err(|e| e.to_string())?;
     let own = matches!(
         &auth,
         agentbridge_transport_slim::auth::SlimAuth::Did { did, .. } if did == peer_did
