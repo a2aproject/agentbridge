@@ -29,11 +29,6 @@ use tokio::runtime::Builder as TokioRuntimeBuilder;
 
 use super::egress;
 
-/// How long to wait, after connecting, for the other members to finish
-/// subscribing. The group's invite has no retry, so one that lands before a
-/// peer is ready is missed.
-const DEFAULT_SETTLE: Duration = Duration::from_secs(2);
-
 /// How long `connect` waits for the channel to come up.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -53,8 +48,6 @@ pub struct CollaborateConfig {
     pub peers: Vec<String>,
     /// The time limit of the Collaborate call, or none.
     pub timeout: Option<Duration>,
-    /// Wait this long before broadcasting, so the peers are listening.
-    pub settle: Duration,
 }
 
 impl CollaborateConfig {
@@ -65,7 +58,6 @@ impl CollaborateConfig {
             agent_id: agent_id.to_string(),
             peers: peers.to_vec(),
             timeout: None,
-            settle: DEFAULT_SETTLE,
         }
     }
 }
@@ -90,7 +82,8 @@ pub struct CollaborateChannel {
 
 impl CollaborateChannel {
     /// Join the group. Returns once the listener is up; the group session to
-    /// the peers opens after `config.settle`.
+    /// the peers opens with the first broadcast, and a call made before a peer
+    /// has joined is held until it has.
     pub fn connect(config: CollaborateConfig) -> Result<Self, String> {
         let (inbound_tx, inbound) = mpsc::channel();
         let (outbound, outbound_rx) = async_mpsc::unbounded();
@@ -168,7 +161,6 @@ fn run(
             agent_id,
             peers,
             timeout,
-            settle,
         } = config;
         let runtime = TokioRuntimeBuilder::new_current_thread()
             .enable_all()
@@ -201,7 +193,6 @@ fn run(
                 tokio::spawn(async move { server.serve().await })
             };
             let _ = ready_in.send(Ok(()));
-            tokio::time::sleep(settle).await;
             // One call per broadcast, so the end of the call tells `flush` the
             // message reached the peers. A single call would also deliver
             // every message, but its replies end early and would not say when
@@ -290,7 +281,6 @@ pub(crate) mod tests {
             &peers,
         );
         config.timeout = timeout;
-        config.settle = Duration::from_secs(1);
         CollaborateChannel::connect(config).unwrap()
     }
 
@@ -374,14 +364,12 @@ pub(crate) mod tests {
         let mut a = member(&url, "a", &ids, Some(Duration::from_secs(10)));
         let mut b = member(&url, "b", &ids, Some(Duration::from_secs(10)));
         std::thread::sleep(Duration::from_secs(2));
-        let start = Instant::now();
         for n in 1..=5 {
             a.broadcast(&format!("m{n}")).unwrap();
         }
         let got: Vec<_> = (0..5)
             .filter_map(|_| recv_within(&mut b, Duration::from_secs(20)))
             .collect();
-        println!("PROBE 5 messages in {:?}: {got:?}", start.elapsed());
         assert_eq!(got, ["m1", "m2", "m3", "m4", "m5"]);
     }
 
