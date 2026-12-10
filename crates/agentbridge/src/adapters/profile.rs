@@ -365,6 +365,15 @@ pub const DELEGATE_SESSION_ENV: &[&str] = &[
     "CODEX_SESSION_ID",
 ];
 
+/// The socket a harness's `agentbridge delegate` asks its listener to send
+/// through, when the listener has `AGENTBRIDGE_HARNESS_DELEGATE` on.
+pub const LISTENER_DELEGATE_SOCKET_ENV: &str = "AGENTBRIDGE_DELEGATE_SOCKET";
+/// The token that shows a request on [`LISTENER_DELEGATE_SOCKET_ENV`] comes
+/// from the task it was given to.
+pub const LISTENER_DELEGATE_TOKEN_ENV: &str = "AGENTBRIDGE_DELEGATE_TOKEN";
+/// What a listener passes to the harness for one task, besides the trace.
+const TASK_ENV_VARS: &[&str] = &[LISTENER_DELEGATE_SOCKET_ENV, LISTENER_DELEGATE_TOKEN_ENV];
+
 struct State {
     sessions: Vec<(String, String)>,
     active_conversations: BTreeMap<String, Weak<Mutex<()>>>,
@@ -1057,19 +1066,27 @@ impl ProfileAdapter {
     }
 }
 
-/// Run the harness as a child of the trace `trace_env` names. Inherited
-/// `TRACEPARENT`/`TRACESTATE` are removed first: a listener started from a
-/// harness's shell inherits that shell's span, and a task the listener runs
-/// must not join it. `None` leaves the environment as it is.
+/// Run the harness as a child of the trace `trace_env` names, with the
+/// listener's socket for onward sends if it gives one ([`TASK_ENV_VARS`]).
+/// Inherited values are removed first: a listener started from a harness's
+/// shell inherits that shell's span and socket, and a task the listener runs
+/// must use neither. `None` leaves the environment as it is.
 fn apply_trace_env(cmd: &mut Command, trace_env: Option<&[(String, String)]>) {
     let Some(trace_env) = trace_env else {
         return;
     };
+    let passed = |name: &str| {
+        agentbridge_a2a::TRACE_ENV_VARS.iter().any(|(_, var)| *var == name)
+            || TASK_ENV_VARS.contains(&name)
+    };
     for (_, name) in agentbridge_a2a::TRACE_ENV_VARS {
         cmd.env_remove(name);
     }
+    for name in TASK_ENV_VARS {
+        cmd.env_remove(name);
+    }
     for (name, value) in trace_env {
-        if agentbridge_a2a::TRACE_ENV_VARS.iter().any(|(_, var)| var == name) {
+        if passed(name) {
             cmd.env(name, value);
         }
     }
@@ -1875,6 +1892,35 @@ mod tests {
         );
         assert!(envs.contains(&("TRACESTATE".to_string(), None)), "{envs:?}");
         assert!(!envs.iter().any(|(k, _)| k == "PATH"), "{envs:?}");
+    }
+
+    #[test]
+    fn the_listener_socket_reaches_the_harness_and_an_inherited_one_does_not() {
+        let envs = |trace_env: &[(String, String)]| {
+            let mut cmd = Command::new("true");
+            apply_trace_env(&mut cmd, Some(trace_env));
+            cmd.get_envs()
+                .map(|(k, v)| {
+                    (
+                        k.to_string_lossy().into_owned(),
+                        v.map(|v| v.to_string_lossy().into_owned()),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let given = envs(&[
+            (LISTENER_DELEGATE_SOCKET_ENV.to_string(), "/tmp/ab-d.sock".to_string()),
+            (LISTENER_DELEGATE_TOKEN_ENV.to_string(), "t0ken".to_string()),
+        ]);
+        assert!(given.contains(&(
+            LISTENER_DELEGATE_SOCKET_ENV.to_string(),
+            Some("/tmp/ab-d.sock".to_string())
+        )));
+        assert!(given.contains(&(LISTENER_DELEGATE_TOKEN_ENV.to_string(), Some("t0ken".to_string()))));
+        // None given: whatever the listener inherited is removed.
+        let none = envs(&[]);
+        assert!(none.contains(&(LISTENER_DELEGATE_SOCKET_ENV.to_string(), None)), "{none:?}");
+        assert!(none.contains(&(LISTENER_DELEGATE_TOKEN_ENV.to_string(), None)), "{none:?}");
     }
 
     fn write_session_retry_bin() -> (tempfile::TempDir, PathBuf) {

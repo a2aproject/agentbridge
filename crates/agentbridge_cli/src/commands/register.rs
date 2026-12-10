@@ -1037,8 +1037,27 @@ impl AgentExecutor for AgentBridgeExecutor {
                 let conversation = conversation_key(sender_did.as_deref(), &context_id);
                 // Taken here, inside the receive span: the blocking thread
                 // does not carry it, and the harness runs as its child.
-                let trace_env = agentbridge_a2a::trace_context_env();
-                match tokio::task::spawn_blocking(move || {
+                let mut trace_env = agentbridge_a2a::trace_context_env();
+                // Open while the harness runs: its `agentbridge delegate`
+                // asks this listener to send (#187).
+                let broker = super::harness_delegate::Settings::from_env(
+                    &agent_id,
+                    slim_endpoint.as_deref(),
+                )
+                .and_then(|settings| {
+                    super::harness_delegate::Broker::start(settings, &task_id, &context_id)
+                        .map_err(|e| {
+                            eprintln!(
+                                "[agentbridge] the harness for task {task_id} can't send \
+                                 through this listener: {e}"
+                            )
+                        })
+                        .ok()
+                });
+                if let Some(broker) = &broker {
+                    trace_env.extend(broker.env());
+                }
+                let text = match tokio::task::spawn_blocking(move || {
                     adapter.execute_prompt_in_traced(&conversation, &prompt_for_cli, &trace_env)
                 })
                 .await
@@ -1048,7 +1067,9 @@ impl AgentExecutor for AgentBridgeExecutor {
                     Err(join_err) => {
                         format!("agentbridge error: adapter task panicked: {join_err}")
                     }
-                }
+                };
+                drop(broker);
+                text
             };
             let elapsed_ms = started.elapsed().as_millis();
 
@@ -1637,6 +1658,9 @@ fn run_slim_listener(
     // The effective admission mode, counts only (never the DIDs).
     let member_count = member_did_count();
     eprintln!("{}", admission_banner(admission, member_count));
+    if let Some(onward) = super::harness_delegate::Settings::from_env(&agent_id, None) {
+        eprintln!("{}", onward.describe());
+    }
     tracing::info!(
         admission = admission.as_str(),
         member_dids = member_count,
