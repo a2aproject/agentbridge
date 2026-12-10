@@ -277,8 +277,10 @@ can't sign a task of its own. Start the listener with
 - For each task it runs a harness for, the listener opens a Unix socket in a
   directory of its own (mode `0700`) under `AGENTBRIDGE_TMP_DIR`, else the
   system temp directory, and passes its path and a token to the harness as
-  `AGENTBRIDGE_DELEGATE_SOCKET` and `AGENTBRIDGE_DELEGATE_TOKEN`. When the task
-  ends, the socket goes away and a request that is still arriving is refused.
+  `AGENTBRIDGE_DELEGATE_SOCKET` (an absolute path) and
+  `AGENTBRIDGE_DELEGATE_TOKEN`. A request must arrive whole within 30 seconds.
+  When the task ends, the socket goes away and a request that is still
+  arriving is refused.
 - `agentbridge delegate --to <peer> "<prompt>"` run by the harness, with no key
   of its own, sends the request over that socket. The listener sends the task
   signed as its agent and the harness gets the peer's reply, so skills that call
@@ -289,17 +291,21 @@ can't sign a task of its own. Start the listener with
   (comma-separated), or in `SLIM_MEMBER_DIDS` when that is unset. `--to` may
   name a listener on this host, whose lease gives the DID, but the list holds
   DIDs only: the harness can write the leases, and the listener's startup line
-  says when it skipped an entry that isn't one. It sends over SLIM only (a
-  peer with only a unicast address is refused), with the verifier pinned to
-  the peer's DID, under closed admission too, so only that DID can take the
-  task. A task has at most 8 onward sends under way.
+  says when it skipped an entry that isn't one. It sends over SLIM only,
+  through its own SLIM node, whatever node a lease or dir-runtime names: the
+  node sees the listener's SLIM credentials, and the harness can write leases.
+  A peer with only a unicast address is refused. The verifier is pinned to the
+  peer's DID, under closed admission too, so only that DID can take the task.
+  A task has at most 8 onward sends under way.
 - The context is `--context-id` (empty for an independent task) or the
   harness's session variable, as above, else one per inbound caller, context
   and peer, so the rounds of one conversation with a peer stay in one context
   there.
 - The listener logs each onward send with the inbound task that caused it.
 
-The onward task doesn't name the caller whose task caused it. Under shadictl
+A tool whose harness runs for every task, such as `generic-stdio`, can't be
+given a task's socket: its listener says so at startup and sends nothing for
+it. The onward task doesn't name the caller whose task caused it. Under shadictl
 the socket needs the sandbox to allow local Unix sockets, which it does whenever
 it has a `--net-allow` list, as a listener needs for its SLIM node. macOS limits
 a socket path to about 100 bytes, so keep `AGENTBRIDGE_TMP_DIR` short.

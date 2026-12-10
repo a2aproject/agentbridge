@@ -1010,6 +1010,10 @@ impl CliAdapter for ProfileAdapter {
         self.execute(conversation, prompt, Some(trace_env))
     }
 
+    fn passes_task_env(&self) -> bool {
+        true
+    }
+
     fn kill_in_flight(&self) {
         self.subprocess.kill();
     }
@@ -1763,6 +1767,8 @@ mod tests {
     fn profile_adapter_constructs() {
         let adapter = ProfileAdapter::new(load_bundled("claude-code"), "/tmp");
         assert_eq!(adapter.agent_id().0, "claude-code");
+        // Each prompt starts its harness, which gets the task's variables.
+        assert!(adapter.passes_task_env());
     }
 
     #[test]

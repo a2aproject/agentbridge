@@ -1044,6 +1044,7 @@ impl AgentExecutor for AgentBridgeExecutor {
                     &agent_id,
                     slim_endpoint.as_deref(),
                 )
+                .filter(|_| adapter.passes_task_env())
                 .and_then(|settings| {
                     // The caller's conversation, not its context alone: two
                     // callers can pick the same context id.
@@ -1660,8 +1661,8 @@ fn run_slim_listener(
     // The effective admission mode, counts only (never the DIDs).
     let member_count = member_did_count();
     eprintln!("{}", admission_banner(admission, member_count));
-    if let Some(onward) = super::harness_delegate::Settings::from_env(agent_id, None) {
-        eprintln!("{}", onward.describe());
+    if let Some(onward) = super::harness_delegate::startup_line(agent_id, adapter.passes_task_env()) {
+        eprintln!("{onward}");
     }
     tracing::info!(
         admission = admission.as_str(),
@@ -2460,8 +2461,8 @@ fn run_unicast_listener(
          Only expose this listener to trusted peers. Agent identity is the DID proof on the message, not TLS.",
         a2a_binding.as_protocol_binding()
     );
-    if let Some(onward) = super::harness_delegate::Settings::from_env(agent_id, None) {
-        eprintln!("{}", onward.describe());
+    if let Some(onward) = super::harness_delegate::startup_line(agent_id, adapter.passes_task_env()) {
+        eprintln!("{onward}");
     }
 
     let _local_lease = if register_locally && !super::announce::enabled() {

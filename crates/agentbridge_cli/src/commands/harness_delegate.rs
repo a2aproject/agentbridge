@@ -36,10 +36,14 @@ pub(crate) const ENABLE_ENV: &str = "AGENTBRIDGE_HARNESS_DELEGATE";
 pub(crate) const PEERS_ENV: &str = "AGENTBRIDGE_HARNESS_DELEGATE_PEERS";
 /// Longest request a harness may send.
 #[cfg(unix)]
-const MAX_REQUEST_BYTES: u64 = 4 << 20;
-/// How long a harness has to send its request, and to read the answer.
+const MAX_REQUEST_BYTES: usize = 4 << 20;
+/// How long a harness has to send its whole request, and to read the answer.
 #[cfg(unix)]
 const IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// How often a request being read looks whether the task has ended.
+#[cfg(unix)]
+const READ_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+const TASK_ENDED: &str = "the task this harness was started for has ended";
 /// How often the accept loop looks whether the task has ended.
 #[cfg(unix)]
 const ACCEPT_POLL: std::time::Duration = std::time::Duration::from_millis(25);
@@ -139,6 +143,21 @@ impl Settings {
     }
 }
 
+/// The listener's startup line when onward sends are on: what they reach,
+/// or that they're off because the tool's harness isn't started per task
+/// (`passes_task_env`), so it can't be given a task's socket.
+pub(crate) fn startup_line(agent_id: &str, passes_task_env: bool) -> Option<String> {
+    let settings = Settings::from_env(agent_id, None)?;
+    Some(if passes_task_env {
+        settings.describe()
+    } else {
+        format!(
+            "onward sends for the harness: off, though {ENABLE_ENV} is set: this tool runs one \
+             harness for every task, which can't be given a task's socket"
+        )
+    })
+}
+
 fn enabled(raw: Option<&str>) -> bool {
     raw.map(str::trim)
         .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
@@ -224,7 +243,7 @@ impl Task {
             return refused("the token isn't this task's");
         }
         if self.ended.load(Ordering::SeqCst) {
-            return refused("the task this harness was started for has ended");
+            return refused(TASK_ENDED);
         }
         if self.in_flight.fetch_add(1, Ordering::SeqCst) >= MAX_IN_FLIGHT {
             self.in_flight.fetch_sub(1, Ordering::SeqCst);
@@ -326,23 +345,23 @@ impl Task {
     }
 }
 
-/// `peer` reached over SLIM, where only the pinned DID can take the task:
-/// a unicast address it also has is dropped, and a peer with only a
-/// unicast address is refused. No address at all means the DID's SLIM name
-/// on the listener's node.
+/// `peer` reached over SLIM through the listener's own node, where only the
+/// pinned DID can take the task. The peer's addresses are dropped: a lease
+/// or dir-runtime, which the harness or anything on the host can write,
+/// would otherwise point the listener, and the SLIM credentials it connects
+/// with, at a node of their choosing. A peer with only a unicast address is
+/// refused.
 fn over_slim(mut peer: CandidateMember) -> Result<CandidateMember, String> {
-    if let Some(unicast) = peer.unicast_locator() {
-        if peer.slim_locator().is_none() {
-            return Err(format!(
-                "{} is reached only at {}, and this listener sends for its harness over SLIM \
-                 only",
-                peer.did,
-                unicast.display_uri()
-            ));
-        }
-        peer.a2a_url = None;
-        peer.a2a_binding = None;
+    if let (Some(unicast), None) = (peer.unicast_locator(), peer.slim_locator()) {
+        return Err(format!(
+            "{} is reached only at {}, and this listener sends for its harness over SLIM only",
+            peer.did,
+            unicast.display_uri()
+        ));
     }
+    peer.slim_endpoint = None;
+    peer.a2a_url = None;
+    peer.a2a_binding = None;
     Ok(peer)
 }
 
@@ -375,9 +394,9 @@ impl Broker {
         use std::os::unix::fs::DirBuilderExt as _;
         use std::os::unix::net::UnixListener;
 
-        let root = agentbridge_transport_slim::env::var_os(&agentbridge_transport_slim::env::TMP_DIR)
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
+        let root = socket_root(agentbridge_transport_slim::env::var_os(
+            &agentbridge_transport_slim::env::TMP_DIR,
+        ))?;
         let id = uuid::Uuid::new_v4().simple().to_string();
         let dir = root.join(format!("ab-d-{}", &id[..12]));
         let path = dir.join("s");
@@ -441,6 +460,17 @@ impl Broker {
     }
 }
 
+/// Where task sockets go: `raw` (`AGENTBRIDGE_TMP_DIR`), else the system's
+/// temporary directory, made absolute: the harness may run elsewhere.
+#[cfg(unix)]
+fn socket_root(raw: Option<std::ffi::OsString>) -> Result<PathBuf, String> {
+    let root = raw
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::path::absolute(&root).map_err(|e| format!("couldn't resolve {}: {e}", root.display()))
+}
+
 impl Drop for Broker {
     fn drop(&mut self) {
         // Nothing here blocks: the accept loop sees this within ACCEPT_POLL
@@ -492,24 +522,62 @@ fn serve(listener: std::os::unix::net::UnixListener, task: Arc<Task>) {
 
 #[cfg(unix)]
 fn answer_connection(stream: std::os::unix::net::UnixStream, task: &Task) {
-    use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+    use std::io::Write as _;
     // An accepted socket may inherit the listener's non-blocking mode.
     let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
-    let mut line = String::new();
-    let read = BufReader::new((&stream).take(MAX_REQUEST_BYTES)).read_line(&mut line);
-    let answer = match read {
-        Ok(_) => match serde_json::from_str::<Request>(&line) {
+    let answer = match read_request(&stream, &task.ended, IO_TIMEOUT, MAX_REQUEST_BYTES) {
+        Ok(line) => match serde_json::from_str::<Request>(&line) {
             Ok(request) => task.answer(request),
             Err(e) => refused(&format!("not a delegate request: {e}")),
         },
-        Err(e) => refused(&format!("couldn't read the request: {e}")),
+        Err(e) => refused(&e),
     };
     // An answer is strings and numbers: it always serializes.
     let mut reply = serde_json::to_vec(&answer).unwrap_or_default();
     reply.push(b'\n');
     let _ = (&stream).write_all(&reply);
+}
+
+/// The request's line: at most `max` bytes, all within `timeout` however
+/// slowly they come, and only while the task runs.
+#[cfg(unix)]
+fn read_request(
+    mut stream: &std::os::unix::net::UnixStream,
+    ended: &AtomicBool,
+    timeout: std::time::Duration,
+    max: usize,
+) -> Result<String, String> {
+    use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
+    use std::io::Read as _;
+    let deadline = std::time::Instant::now() + timeout;
+    let mut line = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        if ended.load(Ordering::SeqCst) {
+            return Err(TASK_ENDED.to_string());
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(format!("no whole request within {timeout:?}"));
+        }
+        let _ = stream.set_read_timeout(Some(left.min(READ_POLL)));
+        let n = match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if matches!(e.kind(), WouldBlock | TimedOut | Interrupted) => continue,
+            Err(e) => return Err(format!("couldn't read the request: {e}")),
+        };
+        let newline = chunk[..n].iter().position(|&b| b == b'\n');
+        line.extend_from_slice(&chunk[..newline.map_or(n, |at| at + 1)]);
+        if line.len() > max {
+            return Err(format!("the request is longer than {max} bytes"));
+        }
+        if newline.is_some() {
+            break;
+        }
+    }
+    String::from_utf8(line).map_err(|e| format!("couldn't read the request: {e}"))
 }
 
 /// The listener's socket and token, when this process runs in a harness a
@@ -782,25 +850,52 @@ mod tests {
     }
 
     #[test]
-    fn a_peer_is_reached_over_slim_or_not_at_all() {
+    fn a_peer_is_reached_through_the_listeners_own_node_or_not_at_all() {
         let peer = |slim: Option<&str>, url: Option<&str>| CandidateMember {
             name: "spec".to_string(),
             did: A.to_string(),
             slim_endpoint: slim.map(str::to_string),
             a2a_url: url.map(str::to_string),
             a2a_binding: url.map(|_| agentbridge_a2a::A2ABinding::Grpc),
-            slim_name: None,
+            slim_name: Some("agntcy/agentbridge/spec".to_string()),
         };
-        // Both: the unicast address is dropped.
-        let both = over_slim(peer(Some("node:1"), Some("http://h:2"))).unwrap();
-        assert_eq!(both.preferred_locator(), both.slim_locator());
-        assert!(both.unicast_locator().is_none());
-        // SLIM only, or no address (the DID's SLIM name): as they are.
-        assert_eq!(over_slim(peer(Some("node:1"), None)).unwrap(), peer(Some("node:1"), None));
-        assert_eq!(over_slim(peer(None, None)).unwrap(), peer(None, None));
+        // Whatever node a lease or dir-runtime names, and any unicast
+        // address, are dropped: deliver then uses the listener's own node.
+        // The SLIM name stays: only the pinned DID can answer there.
+        for (slim, url) in [
+            (Some("evil-node:1"), Some("http://h:2")),
+            (Some("evil-node:1"), None),
+            (None, None),
+        ] {
+            let reached = over_slim(peer(slim, url)).unwrap();
+            assert_eq!(reached, peer(None, None), "{slim:?} {url:?}");
+            assert_eq!(reached.preferred_locator(), None);
+        }
         // Unicast only: refused.
         let err = over_slim(peer(None, Some("http://h:2"))).unwrap_err();
         assert!(err.contains("SLIM only"), "{err}");
+    }
+
+    #[test]
+    fn the_startup_line_says_when_the_tools_harness_cant_take_a_socket() {
+        let _env = Env::set(&[(ENABLE_ENV, os("1")), (PEERS_ENV, os(A))]);
+        let on = startup_line("initiator", true).unwrap();
+        assert!(on.starts_with("onward sends for the harness: on, to 1 DID"), "{on}");
+        let off = startup_line("initiator", false).unwrap();
+        assert!(off.contains("off") && off.contains("one harness for every task"), "{off}");
+        std::env::remove_var(ENABLE_ENV);
+        assert_eq!(startup_line("initiator", true), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_socket_root_is_absolute() {
+        let relative = socket_root(Some("rel/dir".into())).unwrap();
+        assert_eq!(relative, std::env::current_dir().unwrap().join("rel/dir"));
+        for unset in [None, Some("".into())] {
+            let root = socket_root(unset).unwrap();
+            assert!(root.is_absolute(), "{root:?}");
+        }
     }
 
     #[test]
@@ -1139,5 +1234,59 @@ mod tests {
         assert_eq!(task.connections.load(Ordering::SeqCst), 0);
         task.ended.store(true, Ordering::SeqCst);
         serving.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_request_is_one_line_read_in_time_while_the_task_runs() {
+        use std::io::Write as _;
+        use std::os::unix::net::UnixStream;
+        use std::time::{Duration, Instant};
+        let running = AtomicBool::new(false);
+        let read = |bytes: &[u8], max: usize| {
+            let (ours, mut theirs) = UnixStream::pair().unwrap();
+            theirs.write_all(bytes).unwrap();
+            drop(theirs);
+            read_request(&ours, &running, Duration::from_secs(5), max)
+        };
+        // One line, without what follows it; or what came before the end.
+        assert_eq!(read(b"{}\nmore", 64).unwrap(), "{}\n");
+        assert_eq!(read(b"{}", 64).unwrap(), "{}");
+        let err = read(b"0123456789\n", 8).unwrap_err();
+        assert!(err.contains("longer than 8 bytes"), "{err}");
+        assert!(read(b"\xff\n", 64).unwrap_err().contains("couldn't read the request"));
+        // A byte at a time, for longer than the deadline: refused at the deadline.
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let trickle = std::thread::spawn(move || {
+            for _ in 0..20 {
+                if theirs.write_all(b" ").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let started = Instant::now();
+        let err = read_request(&ours, &running, Duration::from_millis(300), 64).unwrap_err();
+        assert!(err.contains("no whole request within 300ms"), "{err}");
+        assert!(started.elapsed() < Duration::from_millis(900), "{:?}", started.elapsed());
+        drop(ours);
+        trickle.join().unwrap();
+        // The task ending stops a read under way.
+        let ended = Arc::new(AtomicBool::new(false));
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let ender = std::thread::spawn({
+            let ended = Arc::clone(&ended);
+            move || {
+                std::thread::sleep(Duration::from_millis(50));
+                ended.store(true, Ordering::SeqCst);
+            }
+        });
+        let started = Instant::now();
+        assert_eq!(
+            read_request(&ours, &ended, Duration::from_secs(30), 64).unwrap_err(),
+            TASK_ENDED
+        );
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+        ender.join().unwrap();
     }
 }
