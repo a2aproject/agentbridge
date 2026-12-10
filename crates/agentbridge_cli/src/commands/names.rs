@@ -1,3 +1,7 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
 //! Turning a record, skill or agent name into a token a narrower namespace can
 //! hold. The namespaces differ on purpose, so each caller passes its own set:
 //!

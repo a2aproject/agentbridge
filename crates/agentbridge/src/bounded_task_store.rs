@@ -1,3 +1,7 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
 //! A task store with a fixed capacity, for a listener that admits callers
 //! nobody vetted: a flood of new tasks cannot grow it without bound.
 //!

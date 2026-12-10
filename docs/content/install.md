@@ -6,23 +6,23 @@ Homebrew formula and the WinGet manifest.
 ## macOS
 
 ```bash
-brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
-brew install agntcy/agentbridge/agentbridge
+brew tap a2aproject/agentbridge https://github.com/a2aproject/agentbridge
+brew install a2aproject/agentbridge/agentbridge
 ```
 
 !!! note "Homebrew tap trust"
 
     Homebrew 7 does not load formulae from third-party taps until you trust
-    them. Use the full `agntcy/agentbridge/agentbridge` name: `brew install`
+    them. Use the full `a2aproject/agentbridge/agentbridge` name: `brew install`
     then trusts that one formula for you. If you see an untrusted-tap error
     (for example after `brew install agentbridge` with the short name), trust
     the formula yourself:
 
     ```bash
-    brew trust --formula agntcy/agentbridge/agentbridge
+    brew trust --formula a2aproject/agentbridge/agentbridge
     ```
 
-    To trust the whole tap, run `brew trust --tap agntcy/agentbridge`. To undo
+    To trust the whole tap, run `brew trust --tap a2aproject/agentbridge`. To undo
     it, run `brew untrust` with the same arguments.
 
 ## Windows
@@ -65,7 +65,7 @@ sudo apt-get install -y build-essential clang cmake protobuf-compiler pkg-config
 Then build:
 
 ```bash
-git clone https://github.com/agntcy/agentbridge
+git clone https://github.com/a2aproject/agentbridge
 cd agentbridge
 cargo build --release -p agntcy-agentbridge-cli
 ```

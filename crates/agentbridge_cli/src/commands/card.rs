@@ -1,3 +1,7 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
 //! What `register` advertises in its A2A agent card beyond the transport: the
 //! agent's version and the OASF `discovery` extension (OASF schema version,
 //! skills and domains) that runtime discovery (dir-runtime) indexes.

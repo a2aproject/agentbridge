@@ -8,7 +8,7 @@ Install `agentbridge` ([Install the CLI](install.md)), then run the one-command
 demo from a clone of the repository. It starts its own SLIM node:
 
 ```bash
-git clone https://github.com/agntcy/agentbridge && cd agentbridge
+git clone https://github.com/a2aproject/agentbridge && cd agentbridge
 bash docs/content/demos/run-demo.sh
 ```
 

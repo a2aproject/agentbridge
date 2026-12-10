@@ -5,7 +5,7 @@ AgentBridge MAS is the coordination runtime for a team of agents. The crate is
 discipline, finalization, and the engines that apply a class update.
 
 It does not own transport, identity, confinement, or a coding-tool CLI.
-Those stay in SLIM / A2A, [polis](https://github.com/agntcy/polis), whatever
+Those stay in SLIM / A2A, [polis](https://github.com/a2aproject/polis), whatever
 sandbox confines the process, and
 [AgentBridge in depth](agentbridge.md). The CLI *consumes* this crate
 (`agentbridge coordinate`).
@@ -212,4 +212,4 @@ crates/agentbridge_mas/src/
 - Group phases, skills, and claims: [ASSEMBLY and CONVERGE](assembly-converge.md)
 - Driver CLI and listeners: [AgentBridge](agentbridge.md)
 - Transport and admission: [SLIM and A2A](slim_a2a.md)
-- Crate README: [`crates/agentbridge_mas/README.md`](https://github.com/agntcy/agentbridge/blob/main/crates/agentbridge_mas/README.md)
+- Crate README: [`crates/agentbridge_mas/README.md`](https://github.com/a2aproject/agentbridge/blob/main/crates/agentbridge_mas/README.md)

@@ -1,3 +1,7 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
 /// Least-recently-used cache. `items[0]` is the LRU entry; the last
 /// element is the MRU entry. Store pairs only in this `Vec`.
 ///

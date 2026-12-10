@@ -43,8 +43,8 @@ It uses only `agentbridge slim` commands. You can run it two ways:
 
 ```bash
 # 1. Install the released CLI (docs/content/install.md); `agentbridge` must be on PATH
-brew tap agntcy/agentbridge https://github.com/agntcy/agentbridge
-brew install agntcy/agentbridge/agentbridge
+brew tap a2aproject/agentbridge https://github.com/a2aproject/agentbridge
+brew install a2aproject/agentbridge/agentbridge
 
 # 2. Optional, for step 7 (real coding-agent CLIs): the released sandbox CLI
 brew tap agntcy/shadi https://github.com/agntcy/shadi
@@ -370,7 +370,7 @@ agentbridge); that's an environment issue, not a bug in this wiring.
   network host the sandbox blocks, etc.), not the SLIM/A2A wiring — the response
   text includes the real error from that CLI so it's easy to tell apart.
 - Step 7 needs an `agentbridge` that includes the closed-admission fix
-  ([#87](https://github.com/agntcy/agentbridge/issues/87)); on 0.5.1 and earlier
+  ([#87](https://github.com/a2aproject/agentbridge/issues/87)); on 0.5.1 and earlier
   the `register --slim-endpoint` listeners refuse to start without a message gate.
 
 ## Next steps
