@@ -5,7 +5,7 @@
 use agentbridge::adapters::profile::DELEGATE_SESSION_ENV;
 use agentbridge::local_registry::LocalAdapterRegistry;
 use agentbridge::member_source::{
-    find_running_peer_at, has_locator, not_in_directory, parse_peer_did, runtime_not_running, resolve_adapter_peer, CandidateMember, DirLookupOptions,
+    find_running_peer_at, has_locator, not_in_directory, parse_peer_did, runtime_not_running, resolve_adapter_peer, unreadable_in_directory, CandidateMember, DirLookupOptions,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
@@ -74,7 +74,7 @@ pub fn run(
              checks that the DID answers there yet (agntcy/shadi#504)",
             peer.name, peer.did
         ),
-        Found::Local => {}
+        Found::Local | Found::Named => {}
     }
     let locator = peer.preferred_locator();
 
@@ -100,6 +100,8 @@ pub fn run(
         a2a_url: unicast.as_ref().map(|l| l.url.clone()),
         a2a_binding: unicast.as_ref().map(|l| l.binding),
         peer_did: Some(peer.did.clone()),
+        // Nothing vouches for where the named DID listens: only it may answer.
+        pin_peer_did: found == Found::Named,
     };
     let context_id = delegate_context_id(context_id, &peer.did, |key| std::env::var(key).ok());
     let mut adapter = super::egress::caller_adapter(config).with_context_id(context_id);
@@ -201,7 +203,12 @@ enum Found {
     /// A workload dir-runtime reports, as the agent announced itself:
     /// unverified.
     Runtime,
+    /// Nothing knows the DID the caller named: the address is the DID's own
+    /// SLIM name on the configured node, or the `--a2a-url` given. The send
+    /// trusts only that DID (`pin_peer_did`), under closed admission too.
+    Named,
 }
+
 
 /// Find `to`: a listener on this host (its lease); for a DID, else its
 /// published record in DIR, else what dir-runtime reports; for a name, else dir-runtime,
@@ -302,8 +309,9 @@ fn resolve_peer_found(
         Err(err) if agentbridge::local_registry::is_ambiguous(&err) => Err(err),
         // A DID: its published record, which took DIR access to publish,
         // before what dir-runtime reports, which anything on the host can.
-        // dir-runtime only when DIR answered that it has no such record: a
-        // failed lookup (gateway down, auth, no dirctl) is reported instead.
+        // dir-runtime only when DIR answered that it has no such record, never
+        // after a failed lookup (gateway down, auth, no dirctl): for a
+        // did:key, apply_locator_override then sends to the DID's SLIM name.
         Err(_) if is_did => match fallback() {
             Ok(peer) => Ok((peer, Found::Directory)),
             Err(not_in_dir) if not_in_directory(&not_in_dir) => {
@@ -341,7 +349,9 @@ fn resolve_peer_found(
         },
         Ok(_) => fallback().map(|peer| (peer, Found::Local)),
     };
-    let found = resolved.as_ref().map_or(Found::Local, |(_, found)| *found);
+    // Nothing found, yet a peer: the DID the caller named, at its SLIM name or
+    // the --a2a-url given.
+    let found = resolved.as_ref().map_or(Found::Named, |(_, found)| *found);
     apply_locator_override(
         to,
         resolved.map(|(peer, _)| peer),
@@ -436,14 +446,28 @@ fn apply_locator_override(
                      (the DID stays valid when the URL changes)"
                 ))
             } else if let Some(did) = parse_peer_did(to).filter(|did| {
-                agentbridge::member_source::did_slim_name(did).is_some() && not_in_directory(&err)
+                agentbridge::member_source::did_slim_name(did).is_some()
+                    && !unreadable_in_directory(&err)
+                    && !agentbridge::local_registry::is_ambiguous(&err)
             }) {
-                // Nothing knows the DID, but its listener's SLIM name comes
-                // from the DID (agntcy/shadi#563): try the configured node.
-                eprintln!(
-                    "[agentbridge] {did} isn't known here or in the Agent Directory; \
-                     sending to its SLIM name on the configured endpoint"
-                );
+                // Nothing here knows the DID and the Directory has no record
+                // or couldn't be asked, but the listener's SLIM name comes from
+                // the DID (agntcy/shadi#563): try the configured node. The send
+                // trusts only the DID (Found::Named), so if the Directory would
+                // have named another address, it fails rather than reach
+                // someone else.
+                if not_in_directory(&err) {
+                    eprintln!(
+                        "[agentbridge] {did} isn't known here or in the Agent Directory; \
+                         sending to its SLIM name on the configured endpoint"
+                    );
+                } else {
+                    eprintln!(
+                        "[agentbridge] couldn't ask the Agent Directory about {did} ({}); \
+                         sending to its SLIM name on the configured endpoint",
+                        err.trim()
+                    );
+                }
                 Ok(CandidateMember {
                     name: did.clone(),
                     did,
@@ -761,11 +785,38 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_directory_lookup_is_reported_not_passed_to_dir_runtime() {
+    fn a_failed_directory_lookup_goes_to_the_slim_name_not_dir_runtime() {
+        for failure in [
+            "dirctl not found in PATH\n",
+            "Error: failed to search CIDs: failed to create search CIDs stream: rpc error: \
+             code = Unavailable desc = name resolver error: produced zero addresses",
+        ] {
+            let (peer, found) = resolve_peer_found(
+                "did:key:zTwice",
+                Err("no live adapter".to_string()),
+                || panic!("dir-runtime must not be asked after a failed Directory lookup"),
+                || Err(failure.to_string()),
+                None,
+                None,
+                "localhost:8888",
+            )
+            .unwrap();
+            assert_eq!(found, Found::Named, "{failure}");
+            assert_eq!(peer.did, "did:key:zTwice");
+            assert_eq!(peer.preferred_locator(), None, "{failure}");
+            assert_eq!(
+                agentbridge::member_source::slim_destination(&peer),
+                "agntcy/agentbridge/zTwice-a2a"
+            );
+        }
+    }
+
+    #[test]
+    fn a_did_without_a_slim_name_stays_an_error_after_a_failed_lookup() {
         let err = resolve_peer_with(
-            "did:key:zTwice",
+            "did:web:example.com",
             Err("no live adapter".to_string()),
-            || Ok(Some(instance(2))),
+            || panic!("dir-runtime must not be asked after a failed Directory lookup"),
             || Err("dirctl not found in PATH".to_string()),
             None,
             None,
@@ -773,6 +824,25 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("dirctl not found"), "{err}");
+    }
+
+    #[test]
+    fn unreadable_directory_records_stay_an_error() {
+        let err = resolve_peer_with(
+            "did:key:zTwice",
+            Err("no live adapter".to_string()),
+            || panic!("dir-runtime must not be asked about an unreadable Directory record"),
+            || {
+                Err("1 Agent Directory record(s) by DID did:key:zTwice could not be read as an \
+                     A2A agent (see above)"
+                    .to_string())
+            },
+            None,
+            None,
+            "localhost:8888",
+        )
+        .unwrap_err();
+        assert!(err.contains("could not be read"), "{err}");
     }
 
     #[test]

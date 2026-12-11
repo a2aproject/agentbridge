@@ -29,6 +29,7 @@ fn owner_config(
         a2a_url: None,
         a2a_binding: None,
         peer_did: owner_did.map(str::to_string),
+        pin_peer_did: false,
     })
 }
 

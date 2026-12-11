@@ -230,6 +230,7 @@ fn open_peer(spec: &str, slim_endpoint: &str) -> anyhow::Result<HandoffPeer> {
             a2a_url: None,
             a2a_binding: None,
             peer_did,
+            pin_peer_did: false,
         };
         return Ok(HandoffPeer::Slim {
             agent_id,
