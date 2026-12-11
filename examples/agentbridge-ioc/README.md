@@ -52,11 +52,10 @@ sessions). Both are ignored by git.
   On Linux: `curl -fsSL https://agntcy.github.io/shadi/install.sh | bash`.
   Other options are in the
   [shadi README](https://github.com/agntcy/shadi#install-the-cli).
-- Rust, to build `agentbridge` from this repository. CONCORD is behind a
-  feature, so it needs to be switched on:
+- Rust, to build `agentbridge` from this repository:
 
   ```sh
-  cargo build -p agntcy-agentbridge-cli --features concord
+  cargo build -p agntcy-agentbridge-cli
   ```
 
   The scripts use `target/debug/agentbridge` when it exists, and the one on
