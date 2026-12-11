@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Runs the real `claude` and records, per agent, what it was given and what it
+printed: the flags (is --resume there?), the prompt, stdout and stderr. The log
+is .run/claude-<agent>.log."""
+import json, os, signal, subprocess, sys, time
+
+args = sys.argv[1:]
+agent = os.path.basename(os.getcwd())
+root = os.environ.get("IOC_EXAMPLE", ".")
+log = os.path.join(root, ".run", f"claude-{agent}.log")
+split = args.index("--") if "--" in args else len(args)
+flags = args[:split]
+prompt = args[split + 1] if split + 1 < len(args) else ""
+start = time.time()
+proc = subprocess.Popen(["claude", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        text=True, stdin=subprocess.DEVNULL)
+# A SIGTERM to this wrapper must not leave claude running.
+signal.signal(signal.SIGTERM, lambda *_: (proc.terminate(), sys.exit(143)))
+out, err = proc.communicate()
+took = time.time() - start
+try:
+    with open(log, "a") as f:
+        f.write(f"\n===== {time.strftime('%H:%M:%S')} {agent} took {took:.1f}s exit {proc.returncode}\n")
+        f.write(f"flags: {json.dumps(flags)}\n--- prompt ({len(prompt)} bytes)\n{prompt}\n")
+        f.write(f"--- stdout\n{out}\n--- stderr\n{err}\n")
+except OSError:
+    pass
+sys.stdout.write(out)
+sys.stderr.write(err)
+sys.exit(proc.returncode)
