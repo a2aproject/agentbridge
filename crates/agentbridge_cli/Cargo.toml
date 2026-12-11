@@ -65,12 +65,6 @@ tempfile = "3.27"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-[features]
-# CONCORD negotiation over A2A Collaborate.
-concord = ["agentbridge/concord"]
-# ACCORD intent alignment over point-to-point A2A.
-accord = ["agentbridge/accord"]
-
 [dev-dependencies]
 polis_credential = { package = "agntcy-polis-credential", version = "0.2.0", features = ["testkit"] }
 opentelemetry = "0.33"

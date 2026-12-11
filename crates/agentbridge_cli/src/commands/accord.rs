@@ -12,21 +12,7 @@
 //! announce itself for discovery (`--dir-announce` is refused with `--protocol`),
 //! so the initiator reaches it by its SLIM name. See `agentbridge::accord`.
 
-const NOT_BUILT: &str =
-    "this agentbridge was built without ACCORD: rebuild with `--features accord`";
-
-/// Whether this build can run `--protocol accord`: the error says how to get it
-/// when it cannot.
-pub fn ensure_enabled() -> anyhow::Result<()> {
-    if cfg!(feature = "accord") {
-        Ok(())
-    } else {
-        anyhow::bail!(NOT_BUILT)
-    }
-}
-
 /// What `coordinate --protocol accord` is given.
-#[cfg_attr(not(feature = "accord"), allow(dead_code))]
 pub struct CoordinateOptions<'a> {
     /// The task, as the specialists read it.
     pub goal: &'a str,
@@ -43,15 +29,8 @@ pub struct CoordinateOptions<'a> {
     pub runtime: &'a str,
 }
 
-#[cfg(feature = "accord")]
 pub use enabled::coordinate;
 
-#[cfg(not(feature = "accord"))]
-pub fn coordinate(_: CoordinateOptions<'_>) -> anyhow::Result<()> {
-    ensure_enabled()
-}
-
-#[cfg(feature = "accord")]
 mod enabled {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -331,33 +310,5 @@ mod enabled {
             assert_eq!(doc["contract"]["status"], "INTENT-LOCKED");
             assert_eq!(doc["flagged_items"], json!(["coverage_untested: x"]));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[cfg(not(feature = "accord"))]
-    #[test]
-    fn without_the_feature_the_commands_say_how_to_get_it() {
-        let error = super::ensure_enabled().unwrap_err().to_string();
-        assert!(error.contains("--features accord"), "{error}");
-        let error = super::coordinate(super::CoordinateOptions {
-            goal: "g",
-            agents: &[],
-            key_terms: &[],
-            slim_endpoint: "127.0.0.1:1",
-            session: None,
-            report: None,
-            runtime: "localhost:8888",
-        })
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("--features accord"), "{error}");
-    }
-
-    #[cfg(feature = "accord")]
-    #[test]
-    fn with_the_feature_the_register_command_is_enabled() {
-        assert!(super::ensure_enabled().is_ok());
     }
 }

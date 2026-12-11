@@ -11,8 +11,6 @@
 //! Collaborate on SLIM. See `agentbridge::concord`.
 
 /// What `register --protocol concord` is given.
-// Built by `main` in both configurations, read only by the enabled one.
-#[cfg_attr(not(feature = "concord"), allow(dead_code))]
 pub struct MemberOptions<'a> {
     pub tool: &'a str,
     /// The agent's id in the group: `--name`, else the tool's profile id.
@@ -28,8 +26,6 @@ pub struct MemberOptions<'a> {
 }
 
 /// What `coordinate --protocol concord` is given.
-// Built by `main` in both configurations, read only by the enabled one.
-#[cfg_attr(not(feature = "concord"), allow(dead_code))]
 pub struct CoordinateOptions<'a> {
     /// The problem, as every participant reads it.
     pub goal: &'a str,
@@ -48,50 +44,8 @@ pub struct CoordinateOptions<'a> {
     pub report: Option<&'a str>,
 }
 
-#[cfg(feature = "concord")]
 pub use enabled::{coordinate, register};
 
-#[cfg(not(feature = "concord"))]
-pub use disabled::{coordinate, register};
-
-#[cfg(not(feature = "concord"))]
-mod disabled {
-    const MESSAGE: &str =
-        "this agentbridge was built without CONCORD: rebuild with `--features concord`";
-
-    use super::{CoordinateOptions, MemberOptions};
-
-    pub fn register(_: MemberOptions<'_>) -> anyhow::Result<()> {
-        anyhow::bail!(MESSAGE)
-    }
-
-    pub fn coordinate(_: CoordinateOptions<'_>) -> anyhow::Result<()> {
-        anyhow::bail!(MESSAGE)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn without_the_feature_both_commands_say_how_to_get_it() {
-            let error = register(MemberOptions {
-                tool: "claude-code",
-                name: None,
-                command: None,
-                args: &[],
-                slim_endpoint: Some("127.0.0.1:1"),
-                peers: &[],
-                verbose: false,
-            })
-            .unwrap_err()
-            .to_string();
-            assert!(error.contains("--features concord"), "{error}");
-        }
-    }
-}
-
-#[cfg(feature = "concord")]
 mod enabled {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};

@@ -27,16 +27,8 @@ tokio = { version = "1", features = ["process", "io-util", "rt", "time"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2.0"
 tracing = "0.1"
-# CONCORD protocol library, pinned to a commit until it is released.
-ioc-concord = { git = "https://github.com/ioc-project/cognition-protocols", rev = "8f85e540b44d1400f1cc83496d60a50778a91d26", optional = true }
-# ACCORD protocol library, from the same commit.
-ioc-accord = { git = "https://github.com/ioc-project/cognition-protocols", rev = "8f85e540b44d1400f1cc83496d60a50778a91d26", optional = true }
-
-[features]
-# CONCORD negotiation over A2A Collaborate (see `concord`).
-concord = ["dep:ioc-concord"]
-# ACCORD intent alignment over point-to-point A2A (see `accord`).
-accord = ["dep:ioc-accord"]
+ioc-concord = "0.3.0"
+ioc-accord = "0.1.0"
 
 # Killing a tracked child by pid: signals on unix, TerminateProcess on windows.
 [target.'cfg(unix)'.dependencies]
