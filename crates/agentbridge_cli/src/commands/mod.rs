@@ -9,6 +9,7 @@ pub mod delegate;
 pub mod dir;
 pub mod egress;
 pub mod handoff;
+pub mod harness_delegate;
 pub mod list;
 pub mod names;
 pub mod record;

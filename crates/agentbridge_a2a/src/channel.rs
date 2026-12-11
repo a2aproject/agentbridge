@@ -38,6 +38,14 @@ pub const A2A_CHALLENGE_METADATA_KEY: &str = "a2a-challenge";
 /// challenge yet: whole seconds, as a JSON number, before re-sending.
 pub const A2A_RETRY_AFTER_METADATA_KEY: &str = "a2a-retry-after";
 
+/// `Message.metadata` key on a task a listener sends for its harness: the DID
+/// whose task the chain of such sends started from, as the sender says.
+pub const A2A_ON_BEHALF_OF_METADATA_KEY: &str = "a2a-on-behalf-of";
+
+/// `Message.metadata` key on a task a listener sends for its harness: how many
+/// such sends led to it, this one included, as a JSON number.
+pub const A2A_HOPS_METADATA_KEY: &str = "a2a-hops";
+
 fn secret_err_to_a2a(err: SecretError) -> A2AError {
     A2AError::internal(format!("auth error: {err}"))
 }
@@ -106,6 +114,36 @@ pub fn retry_after_from_message(message: &Message) -> Option<u64> {
         .and_then(|metadata| metadata.get(A2A_RETRY_AFTER_METADATA_KEY))
         .and_then(serde_json::Value::as_u64)
         .filter(|secs| *secs > 0)
+}
+
+/// Mark a task a listener sends for its harness: `hops` such sends led to
+/// it, the chain started from `origin`'s task.
+pub fn insert_onward(message: Message, origin: Option<&str>, hops: u64) -> Message {
+    let mut message = match origin {
+        Some(origin) => insert_metadata_str(message, A2A_ON_BEHALF_OF_METADATA_KEY, origin),
+        None => message,
+    };
+    message
+        .metadata
+        .get_or_insert_with(std::collections::HashMap::new)
+        .insert(A2A_HOPS_METADATA_KEY.to_string(), hops.into());
+    message
+}
+
+/// The origin and hop count [`insert_onward`] set: `(None, 0)` on a task no
+/// listener sent for its harness. A count that isn't a whole number reads as
+/// 0, which the sender could have sent anyway.
+pub fn onward_from_message(message: &Message) -> (Option<&str>, u64) {
+    let metadata = message.metadata.as_ref();
+    let origin = metadata
+        .and_then(|metadata| metadata.get(A2A_ON_BEHALF_OF_METADATA_KEY))
+        .and_then(|value| value.as_str())
+        .filter(|did| !did.is_empty());
+    let hops = metadata
+        .and_then(|metadata| metadata.get(A2A_HOPS_METADATA_KEY))
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    (origin, hops)
 }
 
 /// What a verifier sees of an outbound message, on an [`A2AChannel`] or in a
@@ -1155,6 +1193,26 @@ mod tests {
                     .collect(),
             );
             assert_eq!(retry_after_from_message(&message), None, "{garbage}");
+        }
+    }
+
+    #[test]
+    fn an_onward_send_carries_its_origin_and_hops() {
+        let plain = Message::new(Role::User, vec![Part::text("task".to_string())]);
+        assert_eq!(onward_from_message(&plain), (None, 0));
+        let addressed = insert_dest_did(plain.clone(), "did:key:zPeer");
+        let onward = insert_onward(addressed, Some("did:key:zFirst"), 2);
+        assert_eq!(onward_from_message(&onward), (Some("did:key:zFirst"), 2));
+        assert_eq!(dest_did_from_message(&onward), Some("did:key:zPeer"));
+        assert_eq!(onward_from_message(&insert_onward(plain.clone(), None, 1)), (None, 1));
+        for garbage in [serde_json::json!("2"), serde_json::json!(-1), serde_json::json!(1.5)] {
+            let mut message = plain.clone();
+            message.metadata = Some(
+                [(A2A_HOPS_METADATA_KEY.to_string(), garbage.clone())]
+                    .into_iter()
+                    .collect(),
+            );
+            assert_eq!(onward_from_message(&message), (None, 0), "{garbage}");
         }
     }
 

@@ -67,6 +67,13 @@ pub trait CliAdapter: Send + Sync {
         self.execute_prompt_in(conversation, prompt)
     }
 
+    /// Whether [`CliAdapter::execute_prompt_in_traced`] hands `trace_env` to
+    /// a harness it starts for that prompt. A harness that runs for every
+    /// prompt can't be given one task's variables. Default: no.
+    fn passes_task_env(&self) -> bool {
+        false
+    }
+
     /// Best-effort: terminate whatever child process this adapter's most
     /// recent `execute_prompt` call spawned, if it's still running. Called
     /// during listener shutdown so an in-flight message doesn't leave an
@@ -213,6 +220,8 @@ mod tests {
         let ctx = adapter.snapshot_context().unwrap();
         assert_eq!(ctx.source_agent, "test-id");
         assert!(adapter.inject_context(&ctx).is_ok());
+        // A harness that isn't started per prompt gets no task's variables.
+        assert!(!adapter.passes_task_env());
     }
 
     #[test]
