@@ -323,11 +323,22 @@ can't sign a task of its own. Start the listener with
 A tool whose harness runs for every task, such as `generic-stdio`, can't be
 given a task's socket: its listener says so at startup and sends nothing for
 it. Nor does a listener started with `--a2a-listen` alone, which has no SLIM
-node to send through, and it says so too. Under shadictl
-on macOS and Linux the socket needs the sandbox to allow local Unix sockets,
-which it does whenever it has a `--net-allow` list, as a listener needs for its
-SLIM node. A socket path is limited to about 100 bytes (104 on macOS, 108 on
-Linux and Windows), so keep `AGENTBRIDGE_TMP_DIR` short.
+node to send through, and it says so too. A socket path is limited to 100 bytes
+(`sun_path` is 104 on macOS, 108 on Linux and Windows), so keep
+`AGENTBRIDGE_TMP_DIR` short.
+
+Under shadictl on macOS and Linux the socket needs the sandbox to allow local
+Unix sockets, which it does whenever it has a `--net-allow` list, as a listener
+needs for its SLIM node. shadictl's Windows sandbox (an AppContainer) allows the
+socket, with or without `--net-block`:
+
+- With `AGENTBRIDGE_TMP_DIR` unset, the system temp directory is the sandbox's
+  own, under `%LOCALAPPDATA%\Packages`. It needs no grant, but the socket path
+  there is about 90 characters plus your user name, over the limit for a user
+  name longer than 10 characters.
+- An `AGENTBRIDGE_TMP_DIR` granted with `--allow` works too, but shadictl's
+  write grant on Windows doesn't include deleting, so each task's directory
+  stays there after the task.
 
 ### 3. Autonomous multi-round coordination
 
