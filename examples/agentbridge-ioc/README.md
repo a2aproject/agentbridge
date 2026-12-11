@@ -20,14 +20,6 @@ The three use the words "service", "deployment" and "outage" in different
 senses, and the negotiation has to bring that out. The roles are in
 `agents/<id>/CLAUDE.md`.
 
-The initiator opens the run and takes no part in it. It has no model and no
-agent behind it: the frame of the run is on its command line, the two anchors
-(the worst and the best outcome, as states) and the task, with the default
-satisfaction threshold and open text as the shape of a candidate. The agents
-then propose, rate each other's proposals, and repair the weakest one, until a
-proposal that every agent rates above the threshold is found, or the budget of
-repairs is spent.
-
 ## What is in this directory
 
 | | |
@@ -46,7 +38,7 @@ sessions). Both are ignored by git.
 
 ## Prerequisites
 
-- macOS or Linux, with a sandbox `shadictl` can apply (Seatbelt or Landlock).
+- macOS or Linux, with a sandbox `shadictl`.
 - `shadictl`, the sandbox the scripts run each agent under. It is not built
   from this repository: it comes from
   [agntcy/shadi](https://github.com/agntcy/shadi), and has to be on your

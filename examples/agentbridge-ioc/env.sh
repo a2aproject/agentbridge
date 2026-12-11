@@ -6,16 +6,23 @@ IOC_EXAMPLE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export IOC_EXAMPLE
 IOC_ROOT="$(cd "$IOC_EXAMPLE/../.." && pwd)"
 
-# The shared environment of the repository's demo scripts: DID authentication
-# with the demo seed, the transport certificates, the SLIM endpoint and the
-# sandbox launcher (shadictl is not part of this repository: install it from
-# https://github.com/agntcy/shadi, then it is taken from $SHADICTL or the
-# PATH). This example keeps its files in its own .tmp, where setup.sh puts the
-# certificates.
+# DID authentication with the demo seed, the transport certificates and the
+# SLIM endpoint come from the repository's demo environment (sourced here, so
+# this works in bash and zsh). This example keeps its files in its own .tmp,
+# where setup.sh puts the certificates.
 export AGENTBRIDGE_TMP_DIR="$IOC_EXAMPLE/.tmp"
 export SLIM_ENDPOINT="${SLIM_ENDPOINT:-127.0.0.1:47560}"
-# shellcheck source=../../scripts/agentbridge_env.sh
-source "$IOC_ROOT/scripts/agentbridge_env.sh"
+# shellcheck source=../../docs/content/demos/demo-env.sh
+source "$IOC_ROOT/docs/content/demos/demo-env.sh"
+
+# shadictl is not part of this repository: install it from
+# https://github.com/agntcy/shadi, then it is taken from $SHADICTL, a local
+# build or the PATH. agentbridge requires *a* sandbox that blocks network by
+# default, not this one specifically.
+SHADICTL="${SHADICTL:-$IOC_ROOT/target/debug/shadictl}"
+if [[ ! -x "$SHADICTL" ]] && command -v shadictl >/dev/null 2>&1; then
+  SHADICTL="$(command -v shadictl)"
+fi
 
 # The members of this example, not those of the repository's demo. Each
 # agent's DID is derived from the demo seed and its id, so the list is fixed:
