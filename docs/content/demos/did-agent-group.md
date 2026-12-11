@@ -344,9 +344,9 @@ agentbridge); that's an environment issue, not a bug in this wiring.
   replying — a non-member DID is dropped, so only invited agents can be admitted.
 - Because every DID is HKDF-derived from `POLIS_HUMAN_SEED`, the `human:` line is the
   same for all five, which is how the mesh attributes each agent to its human.
-- Switching the whole group back to the legacy shared secret is just
-  `unset POLIS_AUTH` (the commands then use `SLIM_SHARED_SECRET`); `slim group`
-  and `slim join` work the same way, without the DID lines.
+- There is no shared-secret fallback. `register`, `slim group` and `slim join`
+  all refuse to start unless `POLIS_AUTH=did` is set: a group's trust set means
+  nothing when every peer presents the same secret.
 
 ## Notes and limitations
 

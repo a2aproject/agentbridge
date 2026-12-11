@@ -17,8 +17,27 @@ bridged with no Rust at all, through `GenericStdioAdapter`.
 agentbridge register --tool generic-stdio --command ./my-agent
 ```
 
-The wire format is documented in
-[AgentBridge in depth](agentbridge.md).
+Pass extra arguments with `--arg` (repeatable). The process reads one JSON
+request per line on stdin and writes one JSON response per line on stdout.
+Its stderr goes to the stderr of `agentbridge`. There are three requests:
+
+```json
+{"cmd":"snapshot"}
+{"cmd":"inject","context":{ "...a ContextPacket..." }}
+{"cmd":"execute","prompt":"write a function"}
+```
+
+Each request gets exactly one response:
+
+```json
+{"ok":true,"data":"fn answer() {}"}
+{"ok":false,"error":"what went wrong"}
+```
+
+- For `snapshot`, `data` is a `ContextPacket`.
+- For `inject`, `data` is not needed.
+- For `execute`, `data` is the reply text.
+- A response line may not be longer than 64 KiB. A longer line is an error.
 
 ### The `CliAdapter` trait
 
@@ -75,8 +94,8 @@ depending on one particular sandbox.
 `agentbridge_mas` is re-exported as `agentbridge::agentbridge_mas`, with the
 runtime, epoch discipline, engines and adapter traits behind
 [ASSEMBLY and CONVERGE](assembly-converge.md). `LiveA2ATaskAdapter` dispatches
-tasks over A2A; `LiveSlimMessagingAdapter` and `LiveSlimGroupSender` carry
-group messaging with receipt acknowledgements.
+tasks over A2A. Group messaging over SLIM uses `NativeSlimSession` from
+`agentbridge_transport_slim`.
 
 ## Discovery
 

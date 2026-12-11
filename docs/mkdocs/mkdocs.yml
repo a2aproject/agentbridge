@@ -15,7 +15,9 @@ edit_uri: edit/main/docs/content/
 
 extra:
   copyright: >
-    Copyright A2A Contributors. Licensed under the Apache License, Version 2.0.
+    Copyright AGNTCY Contributors (https://github.com/agntcy).
+    Copyright A2A Contributors (https://github.com/a2aproject).
+    SPDX-License-Identifier: Apache-2.0
 
 extra_css:
   - stylesheets/custom.css
