@@ -274,9 +274,12 @@ since any admitted caller can ask a harness to print its environment), so it
 can't sign a task of its own. Start the listener with
 `AGENTBRIDGE_HARNESS_DELEGATE=1` and it sends for the harness instead:
 
-- For each task it runs a harness for, the listener opens a Unix socket in a
-  directory of its own (mode `0700`) under `AGENTBRIDGE_TMP_DIR`, else the
-  system temp directory, and passes its path and a token to the harness as
+- For each task it runs a harness for, the listener opens a Unix domain socket
+  (Windows 10 1803 and later have them too) in a directory of its own under
+  `AGENTBRIDGE_TMP_DIR`, else the system temp directory. The directory is mode
+  `0700`; on Windows it takes the permissions of the directory it's in, which
+  under `%TEMP%` only you, SYSTEM and administrators can open. The listener
+  passes the socket's path and a token to the harness as
   `AGENTBRIDGE_DELEGATE_SOCKET` (an absolute path) and
   `AGENTBRIDGE_DELEGATE_TOKEN`. A request must arrive whole within 30 seconds.
   When the task ends, the socket goes away and a request that is still
@@ -306,9 +309,10 @@ can't sign a task of its own. Start the listener with
 A tool whose harness runs for every task, such as `generic-stdio`, can't be
 given a task's socket: its listener says so at startup and sends nothing for
 it. The onward task doesn't name the caller whose task caused it. Under shadictl
-the socket needs the sandbox to allow local Unix sockets, which it does whenever
-it has a `--net-allow` list, as a listener needs for its SLIM node. macOS limits
-a socket path to about 100 bytes, so keep `AGENTBRIDGE_TMP_DIR` short.
+on macOS and Linux the socket needs the sandbox to allow local Unix sockets,
+which it does whenever it has a `--net-allow` list, as a listener needs for its
+SLIM node. A socket path is limited to about 100 bytes (104 on macOS, 108 on
+Linux and Windows), so keep `AGENTBRIDGE_TMP_DIR` short.
 
 ### 3. Autonomous multi-round coordination
 

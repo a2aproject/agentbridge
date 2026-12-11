@@ -65,6 +65,11 @@ tempfile = "3.27"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The socket a listener opens for its harness's onward sends: Windows has Unix
+# domain sockets, which std exposes only on Unix.
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.2"
+
 [dev-dependencies]
 polis_credential = { package = "agntcy-polis-credential", version = "0.2.0", features = ["testkit"] }
 opentelemetry = "0.33"

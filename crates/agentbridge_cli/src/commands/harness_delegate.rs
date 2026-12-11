@@ -6,17 +6,25 @@
 //!
 //! A listener withholds the agent's key from the harness it starts, so the
 //! harness can't sign a task of its own. With `AGENTBRIDGE_HARNESS_DELEGATE`
-//! on, the listener opens a Unix socket for each task it runs a harness for
-//! and passes its path and a token in the harness's environment. An
-//! `agentbridge delegate` run by the harness then asks the listener, which
-//! sends the task signed as its agent, over SLIM and pinned to the peer's
-//! DID, to a peer `AGENTBRIDGE_HARNESS_DELEGATE_PEERS` allows. It logs the
-//! send with the inbound task and hands the reply back. The socket goes away
-//! when the task ends, and a request that arrives after that is refused.
+//! on, the listener opens a Unix domain socket (Windows has them too) for
+//! each task it runs a harness for and passes its path and a token in the
+//! harness's environment. An `agentbridge delegate` run by the harness then
+//! asks the listener, which sends the task signed as its agent, over SLIM and
+//! pinned to the peer's DID, to a peer `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
+//! allows. It logs the send with the inbound task and hands the reply back.
+//! The socket goes away when the task ends, and a request that arrives after
+//! that is refused.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener, UnixStream};
+// Windows 10 1803 and later have Unix domain sockets, which std exposes only
+// on Unix.
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 use agentbridge::adapters::profile::{
     DELEGATE_SESSION_ENV, LISTENER_DELEGATE_SOCKET_ENV, LISTENER_DELEGATE_TOKEN_ENV,
@@ -35,28 +43,23 @@ pub(crate) const ENABLE_ENV: &str = "AGENTBRIDGE_HARNESS_DELEGATE";
 /// `SLIM_MEMBER_DIDS` when unset or blank.
 pub(crate) const PEERS_ENV: &str = "AGENTBRIDGE_HARNESS_DELEGATE_PEERS";
 /// Longest request a harness may send.
-#[cfg(unix)]
 const MAX_REQUEST_BYTES: usize = 4 << 20;
 /// How long a harness has to send its whole request, and to read the answer.
-#[cfg(unix)]
 const IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// How often a request being read looks whether the task has ended.
-#[cfg(unix)]
 const READ_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 const TASK_ENDED: &str = "the task this harness was started for has ended";
 /// How often the accept loop looks whether the task has ended.
-#[cfg(unix)]
 const ACCEPT_POLL: std::time::Duration = std::time::Duration::from_millis(25);
 /// Onward sends one task may have under way at once.
 const MAX_IN_FLIGHT: usize = 8;
 /// Connections one task's socket serves at once, sends or not; more are
 /// closed unanswered.
-#[cfg(unix)]
 const MAX_CONNECTIONS: usize = 16;
 /// The dir-runtime peers are looked up in, as `delegate --runtime` defaults to.
 const RUNTIME: &str = "localhost:8888";
-/// Longest socket path the platforms take (`sun_path` is 104 bytes on macOS).
-#[cfg(unix)]
+/// Longest socket path the platforms take (`sun_path` is 104 bytes on macOS,
+/// 108 on Linux and Windows).
 const MAX_SOCKET_PATH: usize = 100;
 
 /// What the harness asks the listener to send.
@@ -222,7 +225,6 @@ struct Task {
     /// Set when the task ends: requests after that are refused.
     ended: Arc<AtomicBool>,
     in_flight: AtomicUsize,
-    #[cfg(unix)]
     connections: AtomicUsize,
     /// The inbound task's span: onward sends are part of it.
     span: tracing::Span,
@@ -385,15 +387,11 @@ impl Broker {
     /// Open the socket for the inbound task `inbound_task` of
     /// `inbound_conversation` (its caller and context), in a directory of
     /// its own under `AGENTBRIDGE_TMP_DIR` (else the system's).
-    #[cfg(unix)]
     pub(crate) fn start(
         settings: Settings,
         inbound_task: &str,
         inbound_conversation: &str,
     ) -> Result<Self, String> {
-        use std::os::unix::fs::DirBuilderExt as _;
-        use std::os::unix::net::UnixListener;
-
         let root = socket_root(agentbridge_transport_slim::env::var_os(
             &agentbridge_transport_slim::env::TMP_DIR,
         ))?;
@@ -406,9 +404,15 @@ impl Broker {
                 path.display()
             ));
         }
-        // Only this user can reach the socket, from the moment it exists.
-        std::fs::DirBuilder::new()
-            .mode(0o700)
+        // Only this user can reach the socket, from the moment it exists. On
+        // Windows the directory takes the permissions of the one it's in:
+        // under %TEMP%, the user, SYSTEM and administrators. Either way the
+        // token decides who is answered.
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
             .create(&dir)
             .map_err(|e| format!("couldn't create {}: {e}", dir.display()))?;
         // From here on, a failure drops the broker, which removes the directory.
@@ -432,20 +436,15 @@ impl Broker {
             inbound_conversation: inbound_conversation.to_string(),
             ended: Arc::clone(&broker.ended),
             in_flight: AtomicUsize::new(0),
-            #[cfg(unix)]
             connections: AtomicUsize::new(0),
             span: tracing::Span::current(),
         });
+        let dir = broker.dir.clone();
         std::thread::Builder::new()
             .name("harness-delegate".to_string())
-            .spawn(move || serve(listener, task))
+            .spawn(move || serve(listener, task, dir))
             .map_err(|e| format!("couldn't start serving {}: {e}", broker.path.display()))?;
         Ok(broker)
-    }
-
-    #[cfg(not(unix))]
-    pub(crate) fn start(_: Settings, _: &str, _: &str) -> Result<Self, String> {
-        Err("onward sends for the harness need Unix sockets".to_string())
     }
 
     /// What the harness gets: the socket's path and the token.
@@ -462,7 +461,6 @@ impl Broker {
 
 /// Where task sockets go: `raw` (`AGENTBRIDGE_TMP_DIR`), else the system's
 /// temporary directory, made absolute: the harness may run elsewhere.
-#[cfg(unix)]
 fn socket_root(raw: Option<std::ffi::OsString>) -> Result<PathBuf, String> {
     let root = raw
         .filter(|v| !v.is_empty())
@@ -481,19 +479,18 @@ impl Drop for Broker {
 }
 
 /// A connection being answered, counted while it lives.
-#[cfg(unix)]
 struct Connection(Arc<Task>);
 
-#[cfg(unix)]
 impl Drop for Connection {
     fn drop(&mut self) {
         self.0.connections.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
-/// Answer each connection on a thread of its own, until the task ends.
-#[cfg(unix)]
-fn serve(listener: std::os::unix::net::UnixListener, task: Arc<Task>) {
+/// Answer each connection on a thread of its own, until the task ends. Then
+/// close the socket and remove `dir`, for a platform that can't remove a
+/// socket still open when [`Broker`] is dropped.
+fn serve(listener: UnixListener, task: Arc<Task>, dir: PathBuf) {
     use std::io::ErrorKind::{Interrupted, WouldBlock};
     while !task.ended.load(Ordering::SeqCst) {
         match listener.accept() {
@@ -518,10 +515,11 @@ fn serve(listener: std::os::unix::net::UnixListener, task: Arc<Task>) {
             }
         }
     }
+    drop(listener);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
-fn answer_connection(stream: std::os::unix::net::UnixStream, task: &Task) {
+fn answer_connection(stream: UnixStream, task: &Task) {
     use std::io::Write as _;
     // An accepted socket may inherit the listener's non-blocking mode.
     let _ = stream.set_nonblocking(false);
@@ -541,9 +539,8 @@ fn answer_connection(stream: std::os::unix::net::UnixStream, task: &Task) {
 
 /// The request's line: at most `max` bytes, all within `timeout` however
 /// slowly they come, and only while the task runs.
-#[cfg(unix)]
 fn read_request(
-    mut stream: &std::os::unix::net::UnixStream,
+    mut stream: &UnixStream,
     ended: &AtomicBool,
     timeout: std::time::Duration,
     max: usize,
@@ -660,10 +657,9 @@ fn refuse_listener_owned_flags(
     Ok(())
 }
 
-#[cfg(unix)]
 fn ask(socket: &Path, request: &Request) -> Result<Answer, String> {
     use std::io::{BufRead as _, BufReader, Write as _};
-    let mut stream = std::os::unix::net::UnixStream::connect(socket).map_err(|e| {
+    let mut stream = UnixStream::connect(socket).map_err(|e| {
         format!(
             "couldn't reach this harness's listener at {}: {e} (the task it was started for \
              may have ended)",
@@ -680,11 +676,6 @@ fn ask(socket: &Path, request: &Request) -> Result<Answer, String> {
         .read_line(&mut reply)
         .map_err(|e| format!("couldn't read the listener's answer: {e}"))?;
     serde_json::from_str(&reply).map_err(|e| format!("the listener's answer isn't one: {e}"))
-}
-
-#[cfg(not(unix))]
-fn ask(_: &Path, _: &Request) -> Result<Answer, String> {
-    Err("sending through the listener needs Unix sockets".to_string())
 }
 
 #[cfg(test)]
@@ -780,7 +771,6 @@ mod tests {
             inbound_conversation: "did:key:zCaller ctx-1".to_string(),
             ended: Arc::new(AtomicBool::new(false)),
             in_flight: AtomicUsize::new(0),
-            #[cfg(unix)]
             connections: AtomicUsize::new(0),
             span: tracing::Span::none(),
         }
@@ -887,7 +877,6 @@ mod tests {
         assert_eq!(startup_line("initiator", true), None);
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_socket_root_is_absolute() {
         let relative = socket_root(Some("rel/dir".into())).unwrap();
@@ -1047,7 +1036,6 @@ mod tests {
         assert!(err.contains("POLIS_HUMAN_SEED or POLIS_AGENT_KEY"), "{err}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_harness_env_is_read_from_the_process() {
         let _env = Env::set(&[
@@ -1061,10 +1049,9 @@ mod tests {
 
     /// A listener at `path` that answers one connection with `reply` and
     /// hands back the request it read.
-    #[cfg(unix)]
     fn fake_listener(path: &Path, reply: Vec<u8>) -> std::thread::JoinHandle<String> {
         use std::io::{BufRead as _, BufReader, Write as _};
-        let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
+        let listener = UnixListener::bind(path).unwrap();
         std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             let mut line = String::new();
@@ -1074,14 +1061,12 @@ mod tests {
         })
     }
 
-    #[cfg(unix)]
     fn line_of(answer: &Answer) -> Vec<u8> {
         let mut line = serde_json::to_vec(answer).unwrap();
         line.push(b'\n');
         line
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_client_sends_the_request_and_prints_or_reports_the_answer() {
         let root = Root::new();
@@ -1129,7 +1114,6 @@ mod tests {
         assert!(err.contains("--binding"), "{err}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_client_reports_an_answer_it_cant_read() {
         let root = Root::new();
@@ -1145,11 +1129,9 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_socket_answers_while_the_task_runs_and_goes_away_after() {
         use std::io::{BufRead as _, BufReader, Write as _};
-        use std::os::unix::fs::PermissionsExt as _;
         let root = Root::new();
         let _env = Env::set(&[("AGENTBRIDGE_TMP_DIR", Some(root.0.as_os_str()))]);
         let settings = Settings {
@@ -1163,13 +1145,17 @@ mod tests {
         let socket = PathBuf::from(&env[0].1);
         let token = env[1].1.clone();
         assert!(socket.starts_with(&root.0), "{socket:?}");
-        let mode = std::fs::metadata(socket.parent().unwrap()).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(socket.parent().unwrap()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
         assert!(error_of(ask(&socket, &request("wrong", A)).unwrap()).contains("token"));
         let err = error_of(ask(&socket, &request(&token, B)).unwrap());
         assert!(err.contains("isn't a peer"), "{err}");
         let raw = |bytes: &[u8]| {
-            let mut stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+            let mut stream = UnixStream::connect(&socket).unwrap();
             stream.write_all(bytes).unwrap();
             let mut reply = String::new();
             BufReader::new(&stream).read_line(&mut reply).unwrap();
@@ -1180,13 +1166,17 @@ mod tests {
         let started = std::time::Instant::now();
         drop(broker);
         assert!(started.elapsed() < std::time::Duration::from_millis(100));
+        // Gone at once, or once the accept loop has closed the socket.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while socket.parent().unwrap().exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         assert!(!socket.exists());
         assert!(!socket.parent().unwrap().exists());
         let err = ask(&socket, &request(&token, A)).unwrap_err();
         assert!(err.contains("may have ended"), "{err}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_socket_that_cant_be_opened_is_reported() {
         let root = Root::new();
@@ -1203,21 +1193,23 @@ mod tests {
         drop(env);
     }
 
-    #[cfg(unix)]
     #[test]
     fn connections_past_the_cap_are_closed_unanswered() {
         use std::io::Read as _;
         let root = Root::new();
-        let path = root.0.join("s");
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let dir = root.0.join("d");
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("s");
+        let listener = UnixListener::bind(&path).unwrap();
         listener.set_nonblocking(true).unwrap();
         let task = Arc::new(task(vec![A.to_string()]));
         task.connections.store(MAX_CONNECTIONS, Ordering::SeqCst);
         let serving = std::thread::spawn({
             let task = Arc::clone(&task);
-            move || serve(listener, task)
+            let dir = dir.clone();
+            move || serve(listener, task, dir)
         });
-        let mut stream = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let mut stream = UnixStream::connect(&path).unwrap();
         stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         let mut reply = String::new();
         stream.read_to_string(&mut reply).unwrap();
@@ -1232,15 +1224,15 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!(task.connections.load(Ordering::SeqCst), 0);
+        // The task ending stops the loop, which removes the socket's directory.
         task.ended.store(true, Ordering::SeqCst);
         serving.join().unwrap();
+        assert!(!dir.exists());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_request_is_one_line_read_in_time_while_the_task_runs() {
         use std::io::Write as _;
-        use std::os::unix::net::UnixStream;
         use std::time::{Duration, Instant};
         let running = AtomicBool::new(false);
         let read = |bytes: &[u8], max: usize| {
