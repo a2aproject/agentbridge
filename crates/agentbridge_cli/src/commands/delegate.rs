@@ -67,13 +67,19 @@ pub fn run(
     // binding at all (unless AGENTBRIDGE_HUMAN_BINDING_STRICT is on), and
     // that is said here.
     // Checked up front, so a bad key or certificate fails before any lookup.
+    // A certificate is read for the agent's DID, so these fail for want of a
+    // key too.
     let choice = Choice::from_flags_or_env(certificate.as_deref(), human_key.clone(), local_agent_id)
-        .map_err(anyhow::Error::msg)?;
+        .map_err(anyhow::Error::msg)
+        .map_err(no_key_hint)?;
     // The note first: it says why a key that fails the check is used at all.
     if let Some(note) = choice.note() {
         eprintln!("[agentbridge] note: {note}{AGENT_HINT}");
     }
-    choice.check(local_agent_id).map_err(anyhow::Error::msg)?;
+    choice
+        .check(local_agent_id)
+        .map_err(anyhow::Error::msg)
+        .map_err(no_key_hint)?;
     let (peer, found) = resolve_delegate_peer(to_agent_id, a2a_url, a2a_binding, runtime)?;
     match found {
         Found::Runtime => eprintln!(
@@ -913,6 +919,55 @@ mod tests {
         assert!(err.contains("AGENTBRIDGE_HARNESS_DELEGATE=1"), "{err}");
         let other = no_key_hint(anyhow::anyhow!("connection refused")).to_string();
         assert_eq!(other, "connection refused");
+    }
+
+    /// A binding certificate is read for the sending agent's DID before
+    /// anything is sent, so a harness without the key is told there too how
+    /// its listener sends for it.
+    #[test]
+    fn a_binding_read_without_a_key_says_how_a_harness_gets_one_sent() {
+        let _lock = super::super::test_env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let human = polis_identity::AgentIdentity::from_signing_key_bytes(&[7; 32]);
+        let agent = polis_identity::AgentIdentity::from_signing_key_bytes(&[8; 32]);
+        let cert =
+            polis_identity::issue_binding(&human, &agent.did(), "claude-code", u64::MAX).unwrap();
+        let path = dir.path().join("binding");
+        std::fs::write(&path, cert).unwrap();
+        let vars: [(&str, Option<&std::ffi::OsStr>); 6] = [
+            ("AGENTBRIDGE_DELEGATE_SOCKET", None),
+            ("POLIS_HUMAN_SEED", None),
+            ("POLIS_AGENT_KEY", None),
+            ("AGENTBRIDGE_HUMAN_KEY", None),
+            ("AGENTBRIDGE_HUMAN_BINDING_STRICT", None),
+            ("AGENTBRIDGE_HUMAN_BINDING", Some(path.as_os_str())),
+        ];
+        let prev: Vec<_> = vars.iter().map(|(key, _)| (*key, std::env::var_os(key))).collect();
+        let put = |key: &str, value: Option<&std::ffi::OsStr>| match value {
+            Some(value) => std::env::set_var(key, value),
+            None => std::env::remove_var(key),
+        };
+        for (key, value) in vars {
+            put(key, value);
+        }
+        let result = run(
+            "hello",
+            "did:key:zPeer",
+            "claude-code",
+            "127.0.0.1:1",
+            None,
+            None,
+            "localhost:8888",
+            None,
+            None,
+            None,
+        );
+        for (key, value) in prev {
+            put(key, value.as_deref());
+        }
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("POLIS_HUMAN_SEED or POLIS_AGENT_KEY"), "{err}");
+        assert!(err.contains("AGENTBRIDGE_HARNESS_DELEGATE=1"), "{err}");
     }
 
     #[test]

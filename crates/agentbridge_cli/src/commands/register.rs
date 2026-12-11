@@ -407,7 +407,11 @@ fn start_listeners(
             let http_adapter = Arc::clone(&adapter);
             let http_tool = tool.to_string();
             let http_listen = listen.to_string();
-            let http_slim = advertised.map(str::to_string);
+            // Owned, for the thread: where this process reaches its node,
+            // and the node the card names.
+            let http_slim = slim_endpoint
+                .zip(advertised)
+                .map(|(dial, advertised)| (dial.to_string(), advertised.to_string()));
             let announced = announcement.as_ref().map(|a| a.written());
             let http_policy = admission_policy.map(Path::to_path_buf);
             std::thread::spawn(move || {
@@ -415,7 +419,9 @@ fn start_listeners(
                     &http_tool,
                     http_adapter,
                     &http_listen,
-                    http_slim.as_deref(),
+                    http_slim
+                        .as_ref()
+                        .map(|(dial, advertised)| SlimNode { dial, advertised }),
                     a2a_binding,
                     false,
                     http_policy.as_deref(),
@@ -2432,8 +2438,9 @@ fn run_unicast_listener(
     agent_id: &str,
     adapter: Arc<dyn CliAdapter>,
     listen: &str,
-    // The SLIM endpoint served next to this listener, for the card.
-    slim_endpoint: Option<&str>,
+    // The SLIM listener served next to this one: the card names its node, and
+    // a task's onward sends go through it.
+    slim: Option<SlimNode<'_>>,
     a2a_binding: A2ABinding,
     register_locally: bool,
     admission_policy: Option<&Path>,
@@ -2495,7 +2502,7 @@ fn run_unicast_listener(
         adapter,
         agent_id,
         Some(did.as_str()),
-        None,
+        slim,
         Some(listen),
         a2a_binding,
         ready,
@@ -2553,7 +2560,7 @@ fn run_unicast_listener(
                     router,
                     agent_id,
                     Some(did.as_str()),
-                    slim_endpoint,
+                    slim.map(|slim| slim.advertised),
                     listen,
                     a2a_binding,
                 );

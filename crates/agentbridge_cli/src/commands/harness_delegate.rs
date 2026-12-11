@@ -166,9 +166,10 @@ fn enabled(raw: Option<&str>) -> bool {
         .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
-/// The DIDs on the list: [`PEERS_ENV`], else `SLIM_MEMBER_DIDS`. Entries that
-/// aren't DIDs are skipped: a name would be only as good as the leases in
-/// `AGENTBRIDGE_TMP_DIR`, which the harness can write.
+/// The DIDs on the list: [`PEERS_ENV`], else `SLIM_MEMBER_DIDS`, in the form a
+/// request's `to` is compared in. Entries that aren't DIDs are skipped: a name
+/// would be only as good as the leases in `AGENTBRIDGE_TMP_DIR`, which the
+/// harness can write.
 fn allowed_peers(peers: Option<&str>, members: Option<&str>) -> (Vec<String>, usize) {
     let entries: Vec<&str> = peers
         .filter(|p| !p.trim().is_empty())
@@ -178,11 +179,7 @@ fn allowed_peers(peers: Option<&str>, members: Option<&str>) -> (Vec<String>, us
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect();
-    let allowed: Vec<String> = entries
-        .iter()
-        .filter(|s| parse_peer_did(s).is_some())
-        .map(|s| s.to_string())
-        .collect();
+    let allowed: Vec<String> = entries.iter().filter_map(|s| parse_peer_did(s)).collect();
     let ignored = entries.len() - allowed.len();
     (allowed, ignored)
 }
@@ -801,6 +798,9 @@ mod tests {
         assert_eq!(allowed_peers(None, Some(&members)), (vec![A.to_string(), B.to_string()], 0));
         assert_eq!(allowed_peers(Some("  "), Some(B)), (vec![B.to_string()], 0));
         assert_eq!(allowed_peers(None, None), (Vec::new(), 0));
+        // A member-spec entry is kept as the DID a request is compared with.
+        let spec = format!("did:{A}");
+        assert_eq!(allowed_peers(Some(&spec), None), (vec![A.to_string()], 0));
         let settings = |ignored| Settings {
             agent_id: "a".to_string(),
             endpoint: "e".to_string(),
