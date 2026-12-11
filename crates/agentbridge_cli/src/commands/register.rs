@@ -892,6 +892,7 @@ fn dispatch_peer_handoff(
         a2a_url: target.a2a_url,
         a2a_binding: target.a2a_binding,
         peer_did: target.peer_did,
+        pin_peer_did: false,
     });
     let prompt = render_peer_handoff(from, to, inbound_prompt, reply);
     adapter.dispatch(TaskEnvelope {
@@ -6053,6 +6054,7 @@ test push ... FAILED
                         a2a_url: None,
                         a2a_binding: None,
                         peer_did: Some(callee),
+                        pin_peer_did: false,
                     });
                     adapter
                         .dispatch(TaskEnvelope {
@@ -6132,6 +6134,7 @@ test push ... FAILED
                 a2a_url: None,
                 a2a_binding: None,
                 peer_did: Some(callee),
+                pin_peer_did: false,
             });
             adapter
                 .dispatch(TaskEnvelope {

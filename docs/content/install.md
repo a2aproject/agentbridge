@@ -74,7 +74,7 @@ The binary lands at `target/release/agentbridge`.
 
 ## Confinement is required
 
-`agentbridge register --slim-endpoint` refuses to start unless the process is
+`agentbridge register --slim-endpoint` or `--a2a-listen` refuses to start unless the process is
 already confined, because exposing a local tool to remote peers is a
 remote-code-execution surface. Any sandbox satisfies the check:
 

@@ -10,26 +10,21 @@ hide:
 
 Contributors to **AgentBridge** work in the open on the A2A interconnect: the
 bridge and its adapters, the MAS coordination runtime, and the SLIM transport
-integration. If you connect agents across hosts, bridge a coding tool, or
-embed the `agntcy-agentbridge-*` crates, the links below are where the work
+integration. If you connect agents across hosts, bridge a coding tool, or build an agent, the links below are where the work
 happens — repo, Discord, and community meetings.
 
-AgentBridge is part of the [A2A project](https://github.com/a2aproject). It
-started within [AGNTCY](https://github.com/agntcy) and still builds on AGNTCY's
-SLIM transport and Agent Directory for open, vendor-neutral agent
-communication.
+AgentBridge is developed within the
+[A2A Project](https://github.com/a2aproject), alongside polis and the A2A SDKs.
 
 ---
 
 ## Connect with us
 
-Stay involved with AgentBridge contributors and the A2A and AGNTCY communities:
+Stay involved with AgentBridge contributors and with the AGNTCY community
+behind SLIM and Agent Directory:
 
-- **[A2A on GitHub](https://github.com/a2aproject)** — organization home for AgentBridge and the A2A protocol and SDKs
-- **[AGNTCY Discord server](https://discord.gg/FbEnSHXD34)** — chat with maintainers and contributors
-- **[AGNTCY Meeting Calendar](https://zoom-lfx.platform.linuxfoundation.org/meetings/agntcy?view=week)** — working group and community meetings
-- **[AGNTCY on GitHub](https://github.com/agntcy)** — organization home for all AGNTCY projects
-- **[AGNTCY Blogs](https://blogs.agntcy.org/)** — announcements, tutorials, and project updates
+- **[A2A Project on GitHub](https://github.com/a2aproject)** — organization home for AgentBridge, polis, and the A2A SDKs
+- **[A2A Discord server](https://discord.gg/a2aprotocol)** — chat with maintainers and contributors
 
 ---
 
@@ -37,25 +32,13 @@ Stay involved with AgentBridge contributors and the A2A and AGNTCY communities:
 
 <div class="grid cards" markdown>
 
+- :fontawesome-brands-github:{ .lg .middle } **[a2aproject/A2A](https://github.com/a2aproject/A2A)**
+
+    The Agent2Agent (A2A) protocol — the specification AgentBridge speaks between agents.
+
 - :fontawesome-brands-github:{ .lg .middle } **[a2aproject/agentbridge](https://github.com/a2aproject/agentbridge)**
 
     This repository — the bridge, MAS, A2A and the SLIM transport.
-
-- :fontawesome-brands-github:{ .lg .middle } **[a2aproject/polis](https://github.com/a2aproject/polis)**
-
-    Identity and trust — `did:key` identities, trust policy, and credentials.
-
-- :fontawesome-brands-github:{ .lg .middle } **[agntcy/shadi](https://github.com/agntcy/shadi)**
-
-    Host confinement — sandbox policy, encrypted memory, and the `shadictl` CLI.
-
-- :fontawesome-brands-github:{ .lg .middle } **[agntcy/slim](https://github.com/agntcy/slim)**
-
-    Secure Low-Latency Interactive Messaging — the transport AgentBridge uses for agent-to-agent sessions.
-
-- :fontawesome-brands-github:{ .lg .middle } **[agntcy/dir](https://github.com/agntcy/dir)**
-
-    Agent Directory — federated registry for agent, MCP server, and skill discovery.
 
 </div>
 

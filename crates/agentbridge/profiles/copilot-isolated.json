@@ -29,6 +29,7 @@
       "COPILOT_HOME": "{config_root}/.copilot"
     }
   },
+  "extra_args_env": "COPILOT_ARGS",
   "provision": { "skills": { "dir": "{config_root}/.copilot/skills" } },
   "execute": {
     "args": [
@@ -37,7 +38,8 @@
       "--allow-all-tools",
       "--allow-all-paths",
       "{workdir_flags}",
-      "{system}"
+      "{system}",
+      "{extra_args}"
     ]
   },
   "result": { "kind": "strip_suffix", "prefix": "Changes" }

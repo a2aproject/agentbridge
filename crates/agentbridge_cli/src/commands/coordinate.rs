@@ -1222,6 +1222,7 @@ pub(crate) fn slim_peer_config(
         a2a_url: None,
         a2a_binding: None,
         peer_did: target.peer_did,
+        pin_peer_did: false,
     };
     Ok((agent_id, config))
 }
