@@ -94,7 +94,14 @@ When `GOOSE_PROVIDER` / `GOOSE_MODEL` are set in the host environment,
 the goose listener passes them as `goose run --provider` / `--model`.
 Host `GOOSE_*`, `OPENAI_*`, `*_API_KEY`, and `api_key_env` names from
 the operator's Goose provider files are copied onto that process.
-Extra flags: `GOOSE_ARGS` / `OPENCODE_ARGS`.
+
+Each bundled profile takes extra harness flags from an environment variable,
+shared by its plain and `-isolated` variants: `CLAUDE_CODE_ARGS`,
+`COPILOT_ARGS`, `CODEX_ARGS`, `CURSOR_AGENT_ARGS`, `GOOSE_ARGS` and
+`OPENCODE_ARGS`. The value is split on whitespace (no quoting), and the flags
+go where the harness reads them as its own, before a positional prompt. For
+example, `CLAUDE_CODE_ARGS="--disallowedTools Task"` keeps a Claude Code
+listener from starting subagents.
 
 Outbound A2A text is wrapped in a DID-proof envelope. Unsigned inbound parks
 as `AUTH_REQUIRED` (re-prove / ask / deny); a forged DID is rejected.
