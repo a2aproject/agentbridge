@@ -302,11 +302,32 @@ pub(crate) mod tests {
 
     // Starting a SLIM service installs a process-wide tracing subscriber, and
     // the span tests of `register` in this binary install theirs once too, so
-    // the two cannot share a run. Run these alone:
-    //   cargo test -p agntcy-agentbridge-cli -- --ignored concord_channel
+    // the two cannot share a process: each of these runs in a child of its own.
+    const CHILD: &str = "AGENTBRIDGE_CONCORD_CHANNEL_CHILD";
+
+    /// Returns `true` in the child, where the body runs; in the parent it runs
+    /// the test again as the child and returns `false`.
+    #[cfg(not(windows))]
+    fn in_child_process(test: &str) -> bool {
+        if std::env::var_os(CHILD).is_some() {
+            return true;
+        }
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{module}::{test}"), "--nocapture"])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "the child run failed: {status}");
+        false
+    }
+
+    #[cfg(not(windows))]
     #[test]
-    #[ignore = "starts a SLIM node, which sets a global tracing subscriber"]
     fn a_broadcast_reaches_every_other_member_and_not_the_sender() {
+        if !in_child_process("a_broadcast_reaches_every_other_member_and_not_the_sender") {
+            return;
+        }
         let (_node, url) = node();
         let ids = ["a", "b", "c"];
         let mut a = member(&url, "a", &ids, None);
@@ -330,9 +351,12 @@ pub(crate) mod tests {
         );
     }
 
+    #[cfg(not(windows))]
     #[test]
-    #[ignore = "starts a SLIM node, which sets a global tracing subscriber"]
     fn what_is_queued_when_a_member_closes_is_sent_first() {
+        if !in_child_process("what_is_queued_when_a_member_closes_is_sent_first") {
+            return;
+        }
         let (_node, url) = node();
         let ids = ["a", "b"];
         let mut a = member(&url, "a", &ids, None);
@@ -356,9 +380,12 @@ pub(crate) mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     #[test]
-    #[ignore = "starts a SLIM node, which sets a global tracing subscriber"]
     fn messages_arrive_in_the_order_they_were_sent() {
+        if !in_child_process("messages_arrive_in_the_order_they_were_sent") {
+            return;
+        }
         let (_node, url) = node();
         let ids = ["a", "b"];
         let mut a = member(&url, "a", &ids, Some(Duration::from_secs(10)));
@@ -373,9 +400,12 @@ pub(crate) mod tests {
         assert_eq!(got, ["m1", "m2", "m3", "m4", "m5"]);
     }
 
+    #[cfg(not(windows))]
     #[test]
-    #[ignore = "starts a SLIM node, which sets a global tracing subscriber"]
     fn a_member_can_keep_sending_after_a_long_pause() {
+        if !in_child_process("a_member_can_keep_sending_after_a_long_pause") {
+            return;
+        }
         let (_node, url) = node();
         let ids = ["a", "b"];
         let mut a = member(&url, "a", &ids, Some(Duration::from_secs(10)));
@@ -454,9 +484,12 @@ pub(crate) mod tests {
     //   does not stop what the call is still sending: a stream that outlives
     //   one message still delivers every message.
 
+    #[cfg(not(windows))]
     #[test]
-    #[ignore = "starts a SLIM node, which sets a global tracing subscriber"]
     fn a_call_made_before_a_peer_joined_is_held_and_then_delivers() {
+        if !in_child_process("a_call_made_before_a_peer_joined_is_held_and_then_delivers") {
+            return;
+        }
         let (_node, url) = node();
         let rt = runtime();
         let got = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -479,9 +512,12 @@ pub(crate) mod tests {
         assert_eq!(*got.lock().unwrap(), ["early"]);
     }
 
+    #[cfg(not(windows))]
     #[test]
-    #[ignore = "starts a SLIM node, which sets a global tracing subscriber"]
     fn one_call_delivers_messages_sent_long_after_its_replies_ended() {
+        if !in_child_process("one_call_delivers_messages_sent_long_after_its_replies_ended") {
+            return;
+        }
         let (_node, url) = node();
         let rt = runtime();
         let got = Arc::new(std::sync::Mutex::new(Vec::new()));

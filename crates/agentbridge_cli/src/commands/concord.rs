@@ -161,6 +161,10 @@ mod enabled {
     /// One line on stderr for an event of the run: its name and what it
     /// carries, cut short unless `verbose`.
     fn log_event(event: &Event, verbose: bool) {
+        eprintln!("{}", event_line(event, verbose));
+    }
+
+    fn event_line(event: &Event, verbose: bool) -> String {
         const SHORT: usize = 120;
         let details = serde_json::Value::Object(event.details.clone()).to_string();
         let details = if verbose || details.chars().count() <= SHORT {
@@ -169,7 +173,7 @@ mod enabled {
             let cut: String = details.chars().take(SHORT).collect();
             format!("{cut}…")
         };
-        eprintln!("concord: {} {details}", event.event);
+        format!("concord: {} {details}", event.event)
     }
 
     /// On Ctrl-C or SIGTERM, tell the node to stop and kill the harness call
@@ -386,6 +390,141 @@ mod enabled {
 
         fn names(ids: &[&str]) -> Vec<String> {
             ids.iter().map(ToString::to_string).collect()
+        }
+
+        fn event(name: &str, details: serde_json::Value) -> Event {
+            use agentbridge::concord::ioc_concord::event::EventKind;
+            use agentbridge::concord::ioc_concord::state::Role;
+            Event {
+                event: name.to_string(),
+                at: 0.0,
+                kind: EventKind::Started {
+                    participants: vec!["a".to_string()],
+                    run_id: "r1".to_string(),
+                    role: Role::Initiator,
+                },
+                details: details.as_object().unwrap().clone(),
+            }
+        }
+
+        fn report(outcome: Outcome) -> Report {
+            use agentbridge::concord::ioc_concord::report::{
+                Compared, MismatchSummary, ReportStatus,
+            };
+            use agentbridge::concord::ioc_concord::state::Abort;
+            let aborted = outcome == Outcome::Aborted;
+            Report {
+                run_id: "r1".to_string(),
+                outcome: Some(outcome),
+                winner: None,
+                scores: Default::default(),
+                shortfall: Default::default(),
+                rounds: None,
+                reason: aborted.then(|| Abort {
+                    reason: "a member did not answer".to_string(),
+                    agent: None,
+                    superseded_by: None,
+                    note: None,
+                }),
+                results_compared: Compared {
+                    reporter: "a".to_string(),
+                    result: None,
+                    matches: None,
+                },
+                mismatches: MismatchSummary {
+                    sent: 0,
+                    received: Vec::new(),
+                },
+                status: if aborted {
+                    ReportStatus::Aborted
+                } else {
+                    ReportStatus::Unverified
+                },
+            }
+        }
+
+        #[test]
+        fn an_event_is_a_line_with_its_name_and_details() {
+            let line = event_line(&event("sent", serde_json::json!({"to": "b"})), false);
+            assert_eq!(line, r#"concord: sent {"to":"b"}"#);
+        }
+
+        #[test]
+        fn long_details_are_cut_unless_verbose() {
+            let long = "x".repeat(300);
+            let event = event("recorded", serde_json::json!({ "text": long }));
+            let short = event_line(&event, false);
+            assert!(short.ends_with('…'), "{short}");
+            assert!(short.chars().count() < 160, "{short}");
+            let whole = event_line(&event, true);
+            assert!(whole.contains(&long), "{whole}");
+        }
+
+        #[test]
+        fn the_initiator_has_no_model_to_ask() {
+            use agentbridge::concord::ioc_concord::tasks::ScoreTask;
+            let task = Task::Score(ScoreTask {
+                run_id: "r1".to_string(),
+                candidates: Vec::new(),
+            });
+            let error = NoModel.respond(&task, "rate these").unwrap_err();
+            assert!(error.contains("score"), "{error}");
+        }
+
+        #[test]
+        fn a_finished_run_is_reported_and_written_when_asked() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("report.json");
+            finish(&report(Outcome::Success), path.to_str()).unwrap();
+            let written: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(written["run_id"], "r1");
+            assert_eq!(written["outcome"], "SUCCESS");
+            finish(&report(Outcome::Success), None).unwrap();
+        }
+
+        #[test]
+        fn an_aborted_run_is_an_error_and_its_report_is_still_written() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("report.json");
+            let error = finish(&report(Outcome::Aborted), path.to_str())
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("aborted"), "{error}");
+            assert!(path.is_file());
+        }
+
+        #[test]
+        fn a_report_that_cannot_be_written_is_an_error_naming_the_path() {
+            let error = finish(&report(Outcome::Success), Some("/no/such/dir/report.json"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("/no/such/dir/report.json"), "{error}");
+        }
+
+        #[test]
+        fn a_generic_harness_needs_its_command() {
+            let error = open_adapter("generic-stdio", None, &[])
+                .err()
+                .expect("no command")
+                .to_string();
+            assert!(error.contains("--command"), "{error}");
+        }
+
+        #[test]
+        fn a_tool_that_is_not_known_is_refused() {
+            let error = open_adapter("no-such-tool", None, &[])
+                .err()
+                .expect("unknown tool")
+                .to_string();
+            assert!(error.contains("no-such-tool"), "{error}");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn a_generic_harness_is_the_command_it_names() {
+            let (id, _adapter) = open_adapter("generic-stdio", Some("cat"), &[]).unwrap();
+            assert_eq!(id, "generic-stdio");
         }
 
         #[test]
