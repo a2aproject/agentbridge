@@ -1690,7 +1690,9 @@ fn run_slim_listener(
     // The effective admission mode, counts only (never the DIDs).
     let member_count = member_did_count();
     eprintln!("{}", admission_banner(admission, member_count));
-    if let Some(onward) = super::harness_delegate::startup_line(agent_id, adapter.passes_task_env()) {
+    if let Some(onward) =
+        super::harness_delegate::startup_line(agent_id, Some(endpoint), adapter.passes_task_env())
+    {
         eprintln!("{onward}");
     }
     tracing::info!(
@@ -2491,8 +2493,13 @@ fn run_unicast_listener(
          Only expose this listener to trusted peers. Agent identity is the DID proof on the message, not TLS.",
         a2a_binding.as_protocol_binding()
     );
-    if let Some(onward) = super::harness_delegate::startup_line(agent_id, adapter.passes_task_env()) {
-        eprintln!("{onward}");
+    // Next to a SLIM listener, that one says it.
+    if slim.is_none() {
+        if let Some(onward) =
+            super::harness_delegate::startup_line(agent_id, None, adapter.passes_task_env())
+        {
+            eprintln!("{onward}");
+        }
     }
 
     let _local_lease = if register_locally && !super::announce::enabled() {

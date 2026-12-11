@@ -112,16 +112,18 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// For a listener signing as `agent_id` (`own_did`) on `slim_endpoint`
-    /// (else `SLIM_ENDPOINT`), from [`ENABLE_ENV`] and [`PEERS_ENV`].
+    /// For a listener signing as `agent_id` (`own_did`) through its SLIM
+    /// node `slim_node`, from [`ENABLE_ENV`] and [`PEERS_ENV`]. Without a node
+    /// it doesn't: onward sends go over SLIM only.
     pub(crate) fn from_env(
         agent_id: &str,
         own_did: Option<&str>,
-        slim_endpoint: Option<&str>,
+        slim_node: Option<&str>,
     ) -> Option<Self> {
         if !enabled(std::env::var(ENABLE_ENV).ok().as_deref()) {
             return None;
         }
+        let endpoint = slim_node?.to_string();
         let (allowed, ignored) = allowed_peers(std::env::var(PEERS_ENV).ok().as_deref());
         let open = agentbridge_transport_slim::auth::slim_admission_from_env().ok()
             == Some(agentbridge_transport_slim::auth::SlimAdmission::Open);
@@ -133,10 +135,7 @@ impl Settings {
         Some(Self {
             agent_id: agent_id.to_string(),
             own_did: own_did.map(str::to_string),
-            endpoint: slim_endpoint
-                .map(str::to_string)
-                .or_else(|| std::env::var("SLIM_ENDPOINT").ok())
-                .unwrap_or_else(|| "127.0.0.1:47357".to_string()),
+            endpoint,
             allowed,
             ignored,
             not_members,
@@ -180,18 +179,27 @@ impl Settings {
     }
 }
 
-/// The listener's startup line when onward sends are on: what they reach,
-/// or that they're off because the tool's harness isn't started per task
-/// (`passes_task_env`), so it can't be given a task's socket.
-pub(crate) fn startup_line(agent_id: &str, passes_task_env: bool) -> Option<String> {
-    let settings = Settings::from_env(agent_id, None, None)?;
-    Some(if passes_task_env {
-        settings.describe()
-    } else {
-        format!(
-            "onward sends for the harness: off, though {ENABLE_ENV} is set: this tool runs one \
-             harness for every task, which can't be given a task's socket"
-        )
+/// The listener's startup line when onward sends are turned on: what they
+/// reach, or why they're off: the tool's harness isn't started per task
+/// (`passes_task_env`), so it can't be given a task's socket, or the listener
+/// has no SLIM node (`slim_node`) to send through.
+pub(crate) fn startup_line(
+    agent_id: &str,
+    slim_node: Option<&str>,
+    passes_task_env: bool,
+) -> Option<String> {
+    if !enabled(std::env::var(ENABLE_ENV).ok().as_deref()) {
+        return None;
+    }
+    let off = |why: &str| {
+        format!("onward sends for the harness: off, though {ENABLE_ENV} is set: {why}")
+    };
+    Some(match Settings::from_env(agent_id, None, slim_node) {
+        _ if !passes_task_env => off(
+            "this tool runs one harness for every task, which can't be given a task's socket",
+        ),
+        Some(settings) => settings.describe(),
+        None => off("this listener has no SLIM node to send through"),
     })
 }
 
@@ -964,12 +972,14 @@ mod tests {
     #[test]
     fn the_startup_line_says_when_the_tools_harness_cant_take_a_socket() {
         let _env = Env::set(&[(ENABLE_ENV, os("1")), (PEERS_ENV, os(A))]);
-        let on = startup_line("initiator", true).unwrap();
+        let on = startup_line("initiator", Some("node:1"), true).unwrap();
         assert!(on.starts_with("onward sends for the harness: on, to 1 DID"), "{on}");
-        let off = startup_line("initiator", false).unwrap();
+        let off = startup_line("initiator", Some("node:1"), false).unwrap();
         assert!(off.contains("off") && off.contains("one harness for every task"), "{off}");
+        let off = startup_line("initiator", None, true).unwrap();
+        assert!(off.contains("off") && off.contains("no SLIM node"), "{off}");
         std::env::remove_var(ENABLE_ENV);
-        assert_eq!(startup_line("initiator", true), None);
+        assert_eq!(startup_line("initiator", Some("node:1"), true), None);
     }
 
     #[test]
@@ -1090,13 +1100,13 @@ mod tests {
             ("AGENTBRIDGE_SLIM_ADMISSION", None),
             ("SLIM_ENDPOINT", None),
         ]);
-        let settings = Settings::from_env("initiator", None, None).unwrap();
+        let settings = Settings::from_env("initiator", Some(A), Some("node:1")).unwrap();
         assert_eq!(
             settings,
             Settings {
                 agent_id: "initiator".to_string(),
-                own_did: None,
-                endpoint: "127.0.0.1:47357".to_string(),
+                own_did: Some(A.to_string()),
+                endpoint: "node:1".to_string(),
                 allowed: vec![A.to_string(), B.to_string()],
                 ignored: 1,
                 not_members: 1,
@@ -1111,11 +1121,11 @@ mod tests {
             ("AGENTBRIDGE_SLIM_ADMISSION", os("open")),
             ("SLIM_ENDPOINT", None),
         ]);
-        assert_eq!(Settings::from_env("initiator", None, None).unwrap().not_members, 0);
-        let flag = Settings::from_env("initiator", None, Some("node:1")).unwrap();
-        assert_eq!(flag.endpoint, "node:1");
+        let open = Settings::from_env("initiator", None, Some("node:1")).unwrap();
+        assert_eq!(open.not_members, 0);
+        // No SLIM node of the listener's own: none, whatever SLIM_ENDPOINT says.
         std::env::set_var("SLIM_ENDPOINT", "env:2");
-        assert_eq!(Settings::from_env("initiator", None, None).unwrap().endpoint, "env:2");
+        assert_eq!(Settings::from_env("initiator", None, None), None);
     }
 
     #[test]

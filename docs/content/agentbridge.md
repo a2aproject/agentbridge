@@ -319,7 +319,8 @@ can't sign a task of its own. Start the listener with
 
 A tool whose harness runs for every task, such as `generic-stdio`, can't be
 given a task's socket: its listener says so at startup and sends nothing for
-it. Under shadictl
+it. Nor does a listener started with `--a2a-listen` alone, which has no SLIM
+node to send through, and it says so too. Under shadictl
 on macOS and Linux the socket needs the sandbox to allow local Unix sockets,
 which it does whenever it has a `--net-allow` list, as a listener needs for its
 SLIM node. A socket path is limited to about 100 bytes (104 on macOS, 108 on
