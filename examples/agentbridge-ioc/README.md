@@ -39,7 +39,7 @@ CONCORD.
 | | |
 |---|---|
 | `setup.sh` | One-time setup: the mTLS certificates |
-| `env.sh` | The environment of every terminal: it builds on the repository's `scripts/agentbridge_env.sh` (endpoint, certificates, DID authentication, `shadictl`) and sets this example's member DIDs |
+| `env.sh` | The environment of every terminal: it builds on the repository's `docs/content/demos/demo-env.sh` (endpoint, certificates, DID authentication, `shadictl`) and sets this example's member DIDs |
 | `start-node.sh` | The SLIM node |
 | `register.sh <protocol> <id>` | One agent of `concord` or `accord`, under the sandbox |
 | `coordinate.sh <protocol>` | The initiator of `concord` or `accord`: runs it and prints the result. It runs no model and needs no sandbox |
@@ -52,7 +52,7 @@ sessions). Both are ignored by git.
 
 ## Prerequisites
 
-- macOS or Linux, with a sandbox `shadictl` can apply (Seatbelt or Landlock).
+- macOS or Linux, with a sandbox `shadictl`.
 - `shadictl`, the sandbox the scripts run each agent under. It is not built
   from this repository: it comes from
   [agntcy/shadi](https://github.com/agntcy/shadi), and has to be on your

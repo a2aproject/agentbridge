@@ -10,45 +10,56 @@
 //! holds its own copy of the run, and they exchange messages over A2A
 //! Collaborate on SLIM. See `agentbridge::concord`.
 
+/// What `register --protocol concord` is given.
+// Built by `main` in both configurations, read only by the enabled one.
+#[cfg_attr(not(feature = "concord"), allow(dead_code))]
+pub struct MemberOptions<'a> {
+    pub tool: &'a str,
+    /// The agent's id in the group: `--name`, else the tool's profile id.
+    pub name: Option<&'a str>,
+    pub command: Option<&'a str>,
+    pub args: &'a [String],
+    pub slim_endpoint: Option<&'a str>,
+    /// The agent ids of the other members of the group, the coordinator
+    /// included.
+    pub peers: &'a [String],
+    /// Print the whole of every event, not a line of it.
+    pub verbose: bool,
+}
+
+/// What `coordinate --protocol concord` is given.
+// Built by `main` in both configurations, read only by the enabled one.
+#[cfg_attr(not(feature = "concord"), allow(dead_code))]
+pub struct CoordinateOptions<'a> {
+    /// The problem, as every participant reads it.
+    pub goal: &'a str,
+    pub agents: &'a [String],
+    pub reject: Option<&'a str>,
+    pub ideal: Option<&'a str>,
+    /// `default` or `open`, a list of options, or a JSON Schema inline or in
+    /// a file. Without one, a candidate is open text.
+    pub schema: Option<&'a str>,
+    pub threshold: Option<&'a str>,
+    pub budget: Option<i64>,
+    pub timeout: Option<i64>,
+    pub retries: Option<i64>,
+    pub slim_endpoint: &'a str,
+    pub session: Option<&'a str>,
+    pub report: Option<&'a str>,
+}
+
 #[cfg(feature = "concord")]
-pub use enabled::{coordinate, register, CoordinateOptions, MemberOptions};
+pub use enabled::{coordinate, register};
 
 #[cfg(not(feature = "concord"))]
-pub use disabled::{coordinate, register, CoordinateOptions, MemberOptions};
+pub use disabled::{coordinate, register};
 
 #[cfg(not(feature = "concord"))]
 mod disabled {
     const MESSAGE: &str =
         "this agentbridge was built without CONCORD: rebuild with `--features concord`";
 
-    // Built by `main` in both configurations, read only by the enabled one.
-    #[allow(dead_code)]
-    pub struct MemberOptions<'a> {
-        pub tool: &'a str,
-        pub name: Option<&'a str>,
-        pub command: Option<&'a str>,
-        pub args: &'a [String],
-        pub slim_endpoint: Option<&'a str>,
-        pub peers: &'a [String],
-        pub verbose: bool,
-    }
-
-    // Built by `main` in both configurations, read only by the enabled one.
-    #[allow(dead_code)]
-    pub struct CoordinateOptions<'a> {
-        pub goal: &'a str,
-        pub agents: &'a [String],
-        pub reject: Option<&'a str>,
-        pub ideal: Option<&'a str>,
-        pub schema: Option<&'a str>,
-        pub threshold: Option<&'a str>,
-        pub budget: Option<i64>,
-        pub timeout: Option<i64>,
-        pub retries: Option<i64>,
-        pub slim_endpoint: &'a str,
-        pub session: Option<&'a str>,
-        pub report: Option<&'a str>,
-    }
+    use super::{CoordinateOptions, MemberOptions};
 
     pub fn register(_: MemberOptions<'_>) -> anyhow::Result<()> {
         anyhow::bail!(MESSAGE)
@@ -87,7 +98,6 @@ mod enabled {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use agentbridge_transport_slim::client_access::ClientAccess;
     use agentbridge::adapters::generic_stdio::GenericStdioAdapter;
     use agentbridge::concord::ioc_concord::agent::{Agent, Event};
     use agentbridge::concord::ioc_concord::protocol::Outcome;
@@ -99,47 +109,18 @@ mod enabled {
         ConcordInit, HarnessResponder, Node, NodeConfig, NodeError, Responder,
     };
     use agentbridge::{open_profile_adapter, CliAdapter};
+    use agentbridge_transport_slim::client_access::ClientAccess;
     use anyhow::{anyhow, bail, Context};
 
     use super::super::concord_channel::{CollaborateChannel, CollaborateConfig};
     use super::super::register::{agent_name, require_sandbox_enforced, work_dir};
+    use super::{CoordinateOptions, MemberOptions};
 
     /// How long one broadcast may take before it is given up.
     const BROADCAST_TIMEOUT: Duration = Duration::from_secs(30);
 
     /// The agent id the coordinator proves itself as, as for `coordinate`.
     const COORDINATOR: &str = "coordinator";
-
-    pub struct MemberOptions<'a> {
-        pub tool: &'a str,
-        pub name: Option<&'a str>,
-        pub command: Option<&'a str>,
-        pub args: &'a [String],
-        pub slim_endpoint: Option<&'a str>,
-        /// The agent ids of the other members of the group, the coordinator
-        /// included.
-        pub peers: &'a [String],
-        /// Print the whole of every event, not a line of it.
-        pub verbose: bool,
-    }
-
-    pub struct CoordinateOptions<'a> {
-        /// The problem, as every participant reads it.
-        pub goal: &'a str,
-        pub agents: &'a [String],
-        pub reject: Option<&'a str>,
-        pub ideal: Option<&'a str>,
-        /// `default` or `open`, a list of options, or a JSON Schema inline or in
-        /// a file. Without one, a candidate is open text.
-        pub schema: Option<&'a str>,
-        pub threshold: Option<&'a str>,
-        pub budget: Option<i64>,
-        pub timeout: Option<i64>,
-        pub retries: Option<i64>,
-        pub slim_endpoint: &'a str,
-        pub session: Option<&'a str>,
-        pub report: Option<&'a str>,
-    }
 
     /// How a member joins the group: its connection to the SLIM node and the
     /// identity it proves, as `register` does for its A2A listener.
@@ -197,8 +178,9 @@ mod enabled {
         // The id in the group is `--name`, else the tool's profile id.
         let id = agent_name(opts.name, None, &profile)?.id;
         eprintln!(
-            "⚠️  What the other members write is read by the local '{id}' CLI tool, as part of \
-             its prompt. Only join groups of trusted peers."
+            "⚠️  What the other members write is read by the local '{}' CLI tool, as part of \
+             its prompt. Only join groups of trusted peers.",
+            opts.tool
         );
 
         let config = collaborate_config(&id, &id, endpoint, opts.peers)?;
@@ -329,9 +311,7 @@ mod enabled {
             .map(|spec| {
                 let id = spec.strip_prefix("slim:").unwrap_or(spec).trim();
                 if id.is_empty() || id.contains([':', '@', '/']) {
-                    bail!(
-                        "--protocol concord takes agent ids, `a` or `slim:a`, and not '{spec}'"
-                    );
+                    bail!("--protocol concord takes agent ids, `a` or `slim:a`, and not '{spec}'");
                 }
                 Ok(id.to_string())
             })
@@ -353,12 +333,24 @@ mod enabled {
             .ideal
             .ok_or_else(|| anyhow!("--protocol concord needs --ideal"))?;
         let schema = read_schema(opts.schema)?;
+        if let Some(threshold) = opts.threshold {
+            match threshold.trim().parse::<f64>() {
+                Ok(t) if t > 0.0 && t <= 1.0 => {}
+                _ => bail!("--threshold must be a number above 0 and at most 1, not '{threshold}'"),
+            }
+        }
 
         // The members name this id among their peers to reach the coordinator.
         let id = match opts.session {
             Some(session) => format!("{COORDINATOR}-{session}"),
             None => COORDINATOR.to_string(),
         };
+        if participants.contains(&id) {
+            bail!(
+                "--agents names the coordinator ('{id}'), which has no model and takes no part \
+                 in the run"
+            );
+        }
         let config = collaborate_config(&id, COORDINATOR, opts.slim_endpoint, &participants)?;
         let channel = CollaborateChannel::connect(config).map_err(|e| anyhow!("{e}"))?;
         let mut node = Node::new(Agent::new(&id)?, channel, NoModel, NodeConfig::default());
@@ -399,14 +391,8 @@ mod enabled {
             participants.join(", ")
         );
         node.start(&init)?;
-        match node.run() {
-            Ok(report) => finish(&report, opts.report),
-            Err(NodeError::Stopped) => {
-                eprintln!("Stopped before the run ended.");
-                Ok(())
-            }
-            Err(error) => Err(error.into()),
-        }
+        // No signal handler stops the initiator, so the run ends or fails.
+        finish(&node.run()?, opts.report)
     }
 
     /// Print the report, write it when asked, and turn an aborted run into an
@@ -493,13 +479,35 @@ mod enabled {
 
         #[test]
         fn agents_are_ids_with_or_without_slim() {
-            assert_eq!(
-                agent_ids(&names(&["a", "slim:b"])).unwrap(),
-                ["a", "b"]
-            );
+            assert_eq!(agent_ids(&names(&["a", "slim:b"])).unwrap(), ["a", "b"]);
             for spec in ["claude-code:/x", "slim:b@host:1", "slim:", ""] {
                 let error = agent_ids(&names(&[spec])).unwrap_err().to_string();
                 assert!(error.contains("agent ids"), "{spec}: {error}");
+            }
+        }
+
+        #[test]
+        fn the_coordinator_cannot_be_one_of_the_agents() {
+            let agents = names(&["a", "coordinator"]);
+            let error = coordinate(options(&agents)).unwrap_err().to_string();
+            assert!(error.contains("coordinator"), "{error}");
+
+            let mut opts = options(&agents);
+            let with_session = names(&["a", "coordinator-s1"]);
+            opts.agents = &with_session;
+            opts.session = Some("s1");
+            let error = coordinate(opts).unwrap_err().to_string();
+            assert!(error.contains("coordinator-s1"), "{error}");
+        }
+
+        #[test]
+        fn a_threshold_is_checked_before_anything_is_connected() {
+            let agents = names(&["a", "b"]);
+            for threshold in ["0", "1.5", "-0.2", "high"] {
+                let mut opts = options(&agents);
+                opts.threshold = Some(threshold);
+                let error = coordinate(opts).unwrap_err().to_string();
+                assert!(error.contains("--threshold"), "{threshold}: {error}");
             }
         }
 
@@ -513,10 +521,7 @@ mod enabled {
         #[test]
         fn the_anchors_are_required() {
             let two = names(&["a", "b"]);
-            for (flag, mut opts) in [
-                ("--reject", options(&two)),
-                ("--ideal", options(&two)),
-            ] {
+            for (flag, mut opts) in [("--reject", options(&two)), ("--ideal", options(&two))] {
                 match flag {
                     "--reject" => opts.reject = None,
                     _ => opts.ideal = None,

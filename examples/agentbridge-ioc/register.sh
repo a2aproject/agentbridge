@@ -36,6 +36,14 @@ if [[ -z "${ANTHROPIC_API_KEY:-}" && -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -z "${
   echo "Set ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_AUTH_TOKEN first." >&2
   exit 1
 fi
+if [[ ! -x "$SHADICTL" ]]; then
+  echo "shadictl not found: install it (see the README) or set SHADICTL." >&2
+  exit 1
+fi
+if ! command -v claude >/dev/null 2>&1; then
+  echo "claude not found on PATH: install Claude Code first." >&2
+  exit 1
+fi
 mkdir -p .run
 export AGENTBRIDGE_PROFILES_DIR="$IOC_EXAMPLE/profiles"
 # Each agent keeps its Claude sessions in its own configuration directory.
@@ -48,7 +56,8 @@ export POLIS_AGENT_ID="$ID"
 cd "agents/$ID"
 exec "$SHADICTL" \
   --allow . --allow "$IOC_EXAMPLE/.run" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" \
-  --read "$IOC_EXAMPLE/.tmp" --read "$AGENTBRIDGE_PROFILES_DIR" --read "$IOC_EXAMPLE/bin" \
+  --read "$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt" \
+  --read "$SLIM_TLS_CERT" --read "$SLIM_TLS_KEY" --read "$AGENTBRIDGE_PROFILES_DIR" --read "$IOC_EXAMPLE/bin" \
   --allow /tmp --allow /private/tmp \
   --net-block --net-allow api.anthropic.com:443 --net-allow "$SLIM_ENDPOINT" -- \
   "$AGENTBRIDGE" register --protocol "$PROTOCOL" --name "$ID" --tool "$ID" --command "$PWD" \
