@@ -72,6 +72,40 @@ impl<'a> ListenerOptions<'a> {
     }
 }
 
+/// Set when something else in the process ends the listener: with
+/// `--protocol both`, the CONCORD run is over.
+static STOP: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// End the listener, as Ctrl-C does.
+#[cfg(feature = "concord")]
+pub fn request_stop() {
+    STOP.notify_one();
+}
+
+/// Resolves on Ctrl-C, on SIGTERM, or when [`request_stop`] is called. SIGTERM
+/// is handled here as well: another part of the process may have taken it over
+/// from its default, and a `kill` would then be ignored.
+async fn wait_for_stop() -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut term =
+            signal(SignalKind::terminate()).map_err(|e| format!("SIGTERM handler error: {e}"))?;
+        tokio::select! {
+            signal = tokio::signal::ctrl_c() => signal.map_err(|e| format!("ctrl_c error: {e}")),
+            _ = term.recv() => Ok(()),
+            _ = STOP.notified() => Ok(()),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        tokio::select! {
+            signal = tokio::signal::ctrl_c() => signal.map_err(|e| format!("ctrl_c error: {e}")),
+            _ = STOP.notified() => Ok(()),
+        }
+    }
+}
+
 /// Start a registered adapter server for a named tool.
 ///
 /// When `slim_endpoint` is provided the adapter is also exposed as an A2A
@@ -1779,8 +1813,8 @@ fn run_slim_listener(
         // the task in flight and return, so the announcement is withdrawn
         // rather than left up while this process lives on.
         tokio::select! {
-            signal = tokio::signal::ctrl_c() => {
-                signal.map_err(|e| format!("ctrl_c error: {e}"))?;
+            stop = wait_for_stop() => {
+                stop?;
             }
             result = &mut server_task => {
                 adapter_for_shutdown.kill_in_flight();
@@ -2585,7 +2619,7 @@ fn run_unicast_listener(
         super::record::listening();
         tokio::select! {
             result = serve => result,
-            _ = tokio::signal::ctrl_c() => {
+            _ = wait_for_stop() => {
                 println!("\n[agentbridge] shutting down...");
                 adapter_for_shutdown.kill_in_flight();
                 Ok(())

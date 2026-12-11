@@ -49,14 +49,14 @@ pub struct CoordinateOptions<'a> {
 }
 
 #[cfg(feature = "concord")]
-pub use enabled::{coordinate, register, register_in_background};
+pub use enabled::{coordinate, register, register_in_background, Background};
 
 // What `--protocol both` runs ACCORD and CONCORD with.
 #[cfg(all(feature = "concord", feature = "accord"))]
-pub use enabled::{finish, open};
+pub use enabled::{finish, prepare};
 
 #[cfg(not(feature = "concord"))]
-pub use disabled::{coordinate, register, register_in_background};
+pub use disabled::{coordinate, register, register_in_background, Background};
 
 #[cfg(not(feature = "concord"))]
 mod disabled {
@@ -69,8 +69,16 @@ mod disabled {
         anyhow::bail!(MESSAGE)
     }
 
-    pub fn register_in_background(_: MemberOptions<'_>) -> anyhow::Result<()> {
+    pub fn register_in_background(_: MemberOptions<'_>) -> anyhow::Result<Background> {
         anyhow::bail!(MESSAGE)
+    }
+
+    pub struct Background;
+
+    impl Background {
+        pub fn finish(self) -> anyhow::Result<()> {
+            Ok(())
+        }
     }
 
     pub fn coordinate(_: CoordinateOptions<'_>) -> anyhow::Result<()> {
@@ -103,7 +111,7 @@ mod disabled {
 mod enabled {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use agentbridge::adapters::generic_stdio::GenericStdioAdapter;
@@ -232,24 +240,41 @@ mod enabled {
         join(&opts)?.run().map(|_| ())
     }
 
+    /// A member that takes part in its run on a thread of its own.
+    pub struct Background {
+        outcome: Arc<Mutex<Option<anyhow::Result<bool>>>>,
+    }
+
+    impl Background {
+        /// How the member ended: an error when its run failed. A member still
+        /// running, or stopped before its run ended, is not one.
+        pub fn finish(self) -> anyhow::Result<()> {
+            match self.outcome.lock().map(|mut o| o.take()) {
+                Ok(Some(Err(error))) => Err(error),
+                _ => Ok(()),
+            }
+        }
+    }
+
     /// Join the group as `register` does, and take part in the run on a thread
     /// of its own, for a process that is something else as well (`--protocol
-    /// both`). The process ends when the run does.
-    pub fn register_in_background(opts: MemberOptions<'_>) -> anyhow::Result<()> {
+    /// both`). When the run ends the listener of the process is stopped, as by
+    /// Ctrl-C.
+    pub fn register_in_background(opts: MemberOptions<'_>) -> anyhow::Result<Background> {
         let member = join(&opts)?;
+        let outcome = Arc::new(Mutex::new(None));
+        let stored = Arc::clone(&outcome);
         std::thread::Builder::new()
             .name("concord-member".into())
-            .spawn(move || match member.run() {
-                Ok(true) => std::process::exit(0),
-                // Ctrl-C: the rest of the process is stopping too.
-                Ok(false) => {}
-                Err(error) => {
-                    eprintln!("error: {error}");
-                    std::process::exit(1);
+            .spawn(move || {
+                let result = member.run();
+                if let Ok(mut slot) = stored.lock() {
+                    *slot = Some(result);
                 }
+                super::super::register::request_stop();
             })
-            .map(|_| ())
-            .context("starting the CONCORD member")
+            .context("starting the CONCORD member")?;
+        Ok(Background { outcome })
     }
 
     /// One line on stderr for an event of the run: its name and what it
@@ -372,10 +397,30 @@ mod enabled {
         finish(&open(&opts)?, opts.report)
     }
 
+    /// A run of CONCORD whose options have been checked: everything but the
+    /// connection and the goal.
+    pub struct Run {
+        id: String,
+        participants: Vec<String>,
+        reject: String,
+        ideal: String,
+        schema: serde_json::Value,
+        threshold: Option<String>,
+        params: InitParams,
+        config: CollaborateConfig,
+    }
+
     /// Open a run among `agents` and wait for it to end: its report. The
     /// initiator has no model: the anchors are given, and the schema is open
     /// text unless `--schema` says otherwise.
     pub fn open(opts: &CoordinateOptions<'_>) -> anyhow::Result<Report> {
+        prepare(opts)?.open(opts.goal)
+    }
+
+    /// Check what `opts` says about the run, so that a mistake is reported
+    /// before anything is connected or, for `--protocol both`, before ACCORD
+    /// has run. The goal is not read here.
+    pub fn prepare(opts: &CoordinateOptions<'_>) -> anyhow::Result<Run> {
         let participants = agent_ids(opts.agents)?;
         if participants.len() < 2 {
             bail!("--protocol concord needs --agents: at least two agent ids");
@@ -406,17 +451,6 @@ mod enabled {
             );
         }
         let config = collaborate_config(&id, COORDINATOR, opts.slim_endpoint, &participants)?;
-        let channel = CollaborateChannel::connect(config).map_err(|e| anyhow!("{e}"))?;
-        let mut node = Node::new(Agent::new(&id)?, channel, NoModel, NodeConfig::default());
-        node.observe(|event| log_event(event, false));
-
-        println!("Frame of the run:");
-        println!("  x_reject:  {reject}");
-        println!("  x_ideal:   {ideal}");
-        println!("  schema:    {schema}");
-        if let Some(threshold) = opts.threshold {
-            println!("  threshold: {threshold}");
-        }
 
         let mut params = InitParams::default();
         if let Some(threshold) = opts.threshold {
@@ -431,22 +465,59 @@ mod enabled {
         if let Some(retries) = opts.retries {
             params = params.retries(retries);
         }
-        let init = ConcordInit {
-            participants: participants.clone(),
-            context: opts.goal.to_string(),
-            x_reject: reject.to_string(),
-            x_ideal: ideal.to_string(),
+        Ok(Run {
+            id,
+            participants,
+            reject: reject.to_string(),
+            ideal: ideal.to_string(),
             schema,
+            threshold: opts.threshold.map(str::to_string),
             params,
-        };
+            config,
+        })
+    }
 
-        println!(
-            "Opening a CONCORD run as {id} among {}. The members must already be running.",
-            participants.join(", ")
-        );
-        node.start(&init)?;
-        // No signal handler stops the initiator, so the run ends or fails.
-        Ok(node.run()?)
+    impl Run {
+        /// Connect, open the run on `goal` and wait for it to end.
+        pub fn open(self, goal: &str) -> anyhow::Result<Report> {
+            let Run {
+                id,
+                participants,
+                reject,
+                ideal,
+                schema,
+                threshold,
+                params,
+                config,
+            } = self;
+            let channel = CollaborateChannel::connect(config).map_err(|e| anyhow!("{e}"))?;
+            let mut node = Node::new(Agent::new(&id)?, channel, NoModel, NodeConfig::default());
+            node.observe(|event| log_event(event, false));
+
+            println!("Frame of the run:");
+            println!("  x_reject:  {reject}");
+            println!("  x_ideal:   {ideal}");
+            println!("  schema:    {schema}");
+            if let Some(threshold) = threshold {
+                println!("  threshold: {threshold}");
+            }
+            let init = ConcordInit {
+                participants: participants.clone(),
+                context: goal.to_string(),
+                x_reject: reject,
+                x_ideal: ideal,
+                schema,
+                params,
+            };
+
+            println!(
+                "Opening a CONCORD run as {id} among {}. The members must already be running.",
+                participants.join(", ")
+            );
+            node.start(&init)?;
+            // No signal handler stops the initiator, so the run ends or fails.
+            Ok(node.run()?)
+        }
     }
 
     /// Print the report, write it when asked, and turn an aborted run into an

@@ -445,7 +445,8 @@ enum Cmd {
         /// (slim:<name> specs) and --key-terms, and uses no model of its own.
         /// `both`: ACCORD first, then CONCORD among the same agents with the
         /// locked contract as context; needs the flags of both, and
-        /// --agents as slim:<name> specs.
+        /// --agents as slim:<name> specs, each the --name (or profile id) its
+        /// agent was started with.
         #[arg(
             long,
             value_enum,
@@ -471,26 +472,26 @@ enum Cmd {
         #[arg(long, requires = "protocol", required_if_eq_any([("protocol", "concord"), ("protocol", "both")]))]
         ideal: Option<String>,
 
-        /// What one candidate is (with --protocol concord): `default` or `open`
+        /// What one candidate is (with --protocol concord or both): `default` or `open`
         /// for open text (the default), a list of options (`a,b,c`) to choose
         /// among, or a JSON Schema, inline or the path of a file.
         #[arg(long, requires = "protocol")]
         schema: Option<String>,
 
-        /// Score every participant must reach, above 0 and at most 1 (with --protocol concord; default 0.6).
+        /// Score every participant must reach, above 0 and at most 1 (with --protocol concord or both; default 0.6).
         #[arg(long, requires = "protocol")]
         threshold: Option<String>,
 
-        /// Repair rounds before the run settles for the best outcome found (with --protocol concord; default 8).
+        /// Repair rounds before the run settles for the best outcome found (with --protocol concord or both; default 8).
         #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(0..))]
         budget: Option<i64>,
 
         /// Seconds a participant waits for a message it is owed before asking
-        /// again (with --protocol concord; default 300).
+        /// again (with --protocol concord or both; default 300).
         #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(1..))]
         timeout: Option<i64>,
 
-        /// Times a participant asks again before the run is aborted (with --protocol concord; default 3).
+        /// Times a participant asks again before the run is aborted (with --protocol concord or both; default 3).
         #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(0..))]
         retries: Option<i64>,
     },
@@ -513,12 +514,14 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
             protocol: None,
             peer_agent_ids,
             ..
-        } if !peer_agent_ids.is_empty() => Some("--peer-agent-ids needs --protocol concord"),
+        } if !peer_agent_ids.is_empty() => {
+            Some("--peer-agent-ids needs --protocol concord or both")
+        }
         Cmd::Coordinate {
             protocol: None,
             key_terms,
             ..
-        } if !key_terms.is_empty() => Some("--key-terms needs --protocol accord"),
+        } if !key_terms.is_empty() => Some("--key-terms needs --protocol accord or both"),
         Cmd::Register {
             protocol: Some(commands::protocol::Protocol::Accord),
             peer_agent_ids,
@@ -546,7 +549,7 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
         {
             Some(
                 "--reject, --ideal, --schema, --threshold, --budget, --timeout and --retries \
-                 need --protocol concord",
+                 need --protocol concord or both",
             )
         }
         _ => None,
@@ -554,9 +557,10 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
 }
 
 /// What `--protocol` does not take, which clap cannot say because a conflict
-/// does not depend on the value: `concord` and `accord` share these flags and
-/// each refuses the other's. Only what the protocol needs is checked here; a
-/// problem with the value of a flag is the command's to report.
+/// does not depend on the value: `concord`, `accord` and `both` share these
+/// flags, and `concord` and `accord` each refuse the other's. Only what the
+/// protocol needs is checked here; a problem with the value of a flag is the
+/// command's to report.
 fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
     use commands::protocol::Protocol::{Accord, Both, Concord};
     match command {
@@ -571,7 +575,7 @@ fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
             protocol: Some(Concord),
             key_terms,
             ..
-        } if !key_terms.is_empty() => Some("--key-terms is for --protocol accord"),
+        } if !key_terms.is_empty() => Some("--key-terms is for --protocol accord or both"),
         Cmd::Coordinate {
             protocol: Some(Accord),
             reject,
@@ -871,19 +875,10 @@ fn main() {
             } else {
                 Ok(())
             }
-            .and_then(|()| {
-                if accord {
-                    commands::accord::ensure_enabled()
-                } else {
-                    Ok(())
-                }
-            })
-            .and_then(|()| {
-                if both {
-                    commands::both::ensure_enabled()
-                } else {
-                    Ok(())
-                }
+            .and_then(|()| match protocol {
+                Some(commands::protocol::Protocol::Accord) => commands::accord::ensure_enabled(),
+                Some(commands::protocol::Protocol::Both) => commands::both::ensure_enabled(),
+                _ => Ok(()),
             })
             .and_then(|()| match name.as_deref() {
                 Some(name) => commands::register::validate_agent_name(name),
@@ -935,18 +930,22 @@ fn main() {
             })
             .and_then(|agent_name| {
                 // Both: the CONCORD member runs on a thread of its own, and
-                // ends the process when its run does.
-                if both {
-                    commands::concord::register_in_background(commands::concord::MemberOptions {
-                        tool: &tool,
-                        name: name.as_deref(),
-                        command: command.as_deref(),
-                        args: &args,
-                        slim_endpoint: slim_endpoint.as_deref(),
-                        peers: &peer_agent_ids,
-                        verbose,
-                    })?;
-                }
+                // stops the listener when its run ends.
+                let member = if both {
+                    Some(commands::concord::register_in_background(
+                        commands::concord::MemberOptions {
+                            tool: &tool,
+                            name: name.as_deref(),
+                            command: command.as_deref(),
+                            args: &args,
+                            slim_endpoint: slim_endpoint.as_deref(),
+                            peers: &peer_agent_ids,
+                            verbose,
+                        },
+                    )?)
+                } else {
+                    None
+                };
                 commands::register::run(
                     &tool,
                     &agent_name,
@@ -961,7 +960,8 @@ fn main() {
                         verbose,
                     },
                     accord,
-                )
+                )?;
+                member.map_or(Ok(()), commands::concord::Background::finish)
             });
             // Also when configuring the card failed after provisioning.
             commands::record::cleanup();
@@ -1053,7 +1053,7 @@ fn main() {
                 key_terms: &key_terms,
                 slim_endpoint: &slim_endpoint,
                 session: session.clone(),
-                report: None,
+                report: report.as_deref(),
                 runtime: &runtime,
             },
             commands::concord::CoordinateOptions {
@@ -1070,7 +1070,6 @@ fn main() {
                 session: session.as_deref(),
                 report: None,
             },
-            report.as_deref(),
         ),
         Cmd::Coordinate {
             protocol: Some(commands::protocol::Protocol::Accord),
@@ -1552,6 +1551,10 @@ mod tests {
                 "everyone is satisfied",
                 "--threshold",
                 "0.7",
+                "--schema",
+                "a,b",
+                "--budget",
+                "4",
             ])
             .collect();
         let cli = Cli::try_parse_from(&args).expect("parse");
@@ -1561,14 +1564,18 @@ mod tests {
                 agents,
                 key_terms,
                 reject,
+                schema,
                 threshold,
+                budget,
                 ..
             } => {
                 assert_eq!(*protocol, Some(commands::protocol::Protocol::Both));
                 assert_eq!(agents, &["slim:ops", "slim:dev"]);
                 assert_eq!(key_terms, &["latency"]);
                 assert_eq!(reject.as_deref(), Some("nothing is decided"));
+                assert_eq!(schema.as_deref(), Some("a,b"));
                 assert_eq!(threshold.as_deref(), Some("0.7"));
+                assert_eq!(*budget, Some(4));
             }
             _ => panic!("expected coordinate subcommand"),
         }
