@@ -1,13 +1,36 @@
 #!/usr/bin/env bash
-# ./register.sh <agent id> <the other members, comma-separated>
+# ./register.sh concord|accord <agent id>
 #
-# Starts one member of the group, under the sandbox. Extra arguments go to
+# Starts one agent of the protocol, under the sandbox: a member of the CONCORD
+# group, or an ACCORD specialist that serves the requests of an initiator.
+# <agent id> is one of the members of env.sh. Extra arguments go to
 # `agentbridge register` (for example --verbose).
 set -euo pipefail
-ID="${1:?usage: register.sh <agent id> <peer,peer,...>}"
-PEERS="${2:?usage: register.sh <agent id> <peer,peer,...>}"
 cd "$(dirname "$0")"
 source ./env.sh
+USAGE="usage: register.sh concord|accord $(IFS='|'; echo "${MEMBERS[*]}")"
+PROTOCOL="${1:?$USAGE}"
+ID="${2:?$USAGE}"
+
+[[ " ${MEMBERS[*]} " == *" $ID "* ]] || { echo "$USAGE" >&2; exit 1; }
+EXTRA=("${@:3}")
+case "$PROTOCOL" in
+  concord)
+    # The other members of the group, and the initiator.
+    PEERS=""
+    for member in "${MEMBERS[@]}" coordinator; do
+      [[ "$member" == "$ID" ]] || PEERS="${PEERS:+$PEERS,}$member"
+    done
+    PROTOCOL_ARGS=(--peer-agent-ids "$PEERS")
+    ;;
+  accord)
+    PROTOCOL_ARGS=()
+    ;;
+  *)
+    echo "$USAGE" >&2
+    exit 1
+    ;;
+esac
 
 if [[ -z "${ANTHROPIC_API_KEY:-}" && -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -z "${ANTHROPIC_AUTH_TOKEN:-}" ]]; then
   echo "Set ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_AUTH_TOKEN first." >&2
@@ -30,10 +53,10 @@ mkdir -p "$CLAUDE_CONFIG_DIR"
 export POLIS_AGENT_ID="$ID"
 cd "agents/$ID"
 exec "$SHADICTL" \
-  --allow . --allow "$IOC_EXAMPLE/.run" \
+  --allow . --allow "$IOC_EXAMPLE/.run" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" \
   --read "$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt" \
   --read "$SLIM_TLS_CERT" --read "$SLIM_TLS_KEY" --read "$AGENTBRIDGE_PROFILES_DIR" --read "$IOC_EXAMPLE/bin" \
   --allow /tmp --allow /private/tmp \
   --net-block --net-allow api.anthropic.com:443 --net-allow "$SLIM_ENDPOINT" -- \
-  "$AGENTBRIDGE" register --protocol concord --tool "$ID" --command "$PWD" \
-  --slim-endpoint "$SLIM_ENDPOINT" --peer-agent-ids "$PEERS" "${@:3}"
+  "$AGENTBRIDGE" register --protocol "$PROTOCOL" --tool "$ID" --command "$PWD" \
+  --slim-endpoint "$SLIM_ENDPOINT" ${PROTOCOL_ARGS[@]+"${PROTOCOL_ARGS[@]}"} ${EXTRA[@]+"${EXTRA[@]}"}

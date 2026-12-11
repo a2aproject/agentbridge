@@ -1,4 +1,4 @@
-# A CONCORD negotiation between coding agents
+# CONCORD and ACCORD between coding agents
 
 Three coding agents and an initiator reach one decision with CONCORD, over A2A
 Collaborate on a SLIM node. Each agent is a real `claude` (Claude Code) running
@@ -20,15 +20,29 @@ The three use the words "service", "deployment" and "outage" in different
 senses, and the negotiation has to bring that out. The roles are in
 `agents/<id>/CLAUDE.md`.
 
+The same three agents also run **ACCORD**, the other IoC protocol: an initiator
+asks the specialists, one phase at a time, what they mean by the words of the
+task and what must hold for it to be done, and locks one Intent Contract. It is
+described [at the end](#the-same-agents-with-accord). The rest of this page is
+CONCORD.
+
+The initiator opens the run and takes no part in it. It has no model and no
+agent behind it: the frame of the run is on its command line, the two anchors
+(the worst and the best outcome, as states) and the task, with the default
+satisfaction threshold and open text as the shape of a candidate. The agents
+then propose, rate each other's proposals, and repair the weakest one, until a
+proposal that every agent rates above the threshold is found, or the budget of
+repairs is spent.
+
 ## What is in this directory
 
 | | |
 |---|---|
 | `setup.sh` | One-time setup: the mTLS certificates |
-| `env.sh` | The environment of every terminal: it builds on the repository's `scripts/agentbridge_env.sh` (endpoint, certificates, DID authentication, `shadictl`) and sets this example's member DIDs |
+| `env.sh` | The environment of every terminal: it builds on the repository's `docs/content/demos/demo-env.sh` (endpoint, certificates, DID authentication, `shadictl`) and sets this example's member DIDs |
 | `start-node.sh` | The SLIM node |
-| `register.sh <id> <peers>` | One agent, under the sandbox |
-| `coordinate.sh` | The initiator: opens the run and prints the report. It runs no model and needs no sandbox |
+| `register.sh <protocol> <id>` | One agent of `concord` or `accord`, under the sandbox |
+| `coordinate.sh <protocol>` | The initiator of `concord` or `accord`: runs it and prints the result. It runs no model and needs no sandbox |
 | `agents/<id>/CLAUDE.md` | The role of each specialist |
 | `profiles/` | One agentbridge profile per specialist, for Claude Code |
 | `bin/claude-logged` | Runs `claude` and records what it was given and what it answered |
@@ -100,13 +114,13 @@ Use five terminals, all in this directory.
 ```
 
 **2 to 4. The specialists**, one per terminal, each with the token exported.
-The second argument lists the other members of the group, the initiator
+The script tells each one who the other members of the group are, the initiator
 included:
 
 ```sh
-./register.sh microservices monolith,pragmatist,coordinator
-./register.sh monolith microservices,pragmatist,coordinator
-./register.sh pragmatist microservices,monolith,coordinator
+./register.sh concord microservices
+./register.sh concord monolith
+./register.sh concord pragmatist
 ```
 
 Each prints a warning (what the other agents write is read by a local tool, so
@@ -121,7 +135,7 @@ Wait for all three.
 **5. The initiator**, which needs no token:
 
 ```sh
-./coordinate.sh
+./coordinate.sh concord
 ```
 
 ## What you should see
@@ -169,3 +183,106 @@ Look at:
 - **The flags of the later calls.** An agent's calls after the first carry
   `--resume <session id>`, always the same one within a run: the agent keeps one
   conversation per run, so it remembers what it said and what it read.
+
+## The same agents with ACCORD
+
+ACCORD needs no group and no negotiation: the initiator is the centre of a
+star, and calls each specialist on its own. It takes the task and the **key
+terms**, words the specialists may read differently, and goes through these
+phases, each a question to every specialist:
+
+Use the same terminals as above, with the SLIM node, and **only one protocol at
+a time**: both register an agent under the same SLIM name. Stop the CONCORD
+members first.
+
+| Phase | What the specialists are asked |
+|---|---|
+| `convene` | Who they are: roles, capabilities, what they can reach |
+| `frame` (twice) | What the task is, as statements: objectives, constraints, what must be known |
+| `ground` | What each key term means to them, with its unit |
+| `clarify` | Only for definitions that are close but not the same: to say what each means, and in what context |
+| `verify` | How each objective would be checked |
+
+The three specialists here use "service", "deployment" and "outage" in
+different senses (see their vocabulary in `agents/<id>/CLAUDE.md`). The
+definitions are far apart, so `ground` usually flags the terms and `clarify` is
+not needed; it is asked only when two definitions are close enough to be
+mistaken for one. The initiator has no model: the key terms come from
+`coordinate.sh accord`, and the checks from the objectives the specialists
+state. It stops at the lock and prints the contract. It does not hand out work.
+
+**2 to 4. The specialists**, one per terminal, each with the token exported:
+
+```sh
+./register.sh accord microservices
+./register.sh accord monolith
+./register.sh accord pragmatist
+```
+
+Each prints a warning (what an initiator sends is read by a local tool), then
+`ready — listening on agntcy/agentbridge/<id>-a2a`. They answer any other
+prompt as usual. Wait for all three.
+
+**5. The initiator**, which needs no token:
+
+```sh
+./coordinate.sh accord
+```
+
+It prints one line per round, then the contract. This is a real run, with the
+acceptance checks shortened:
+
+```
+session=<uuid>
+[accord] convene → microservices, monolith, pragmatist
+[accord] frame_0 → microservices, monolith, pragmatist
+[accord] frame_1 → microservices, monolith, pragmatist
+[accord] ground → microservices, monolith, pragmatist
+[accord] verify → microservices, monolith, pragmatist
+
+ACCORD locked the Intent Contract in 5 rounds.
+Roster: microservices, monolith, pragmatist
+Problem frame: 18 atoms, 0 confirmed by more than one specialist
+Glossary: service (flagged)
+Glossary: deployment (flagged)
+Glossary: outage (flagged)
+Acceptance checks: 2
+  [pragmatist] Inventory of new alert sources, dashboards, runbooks ... (for: Build notification delivery as a standalone service ...)
+  [microservices] Partition drill: timeouts, breaker trips ... (for: Deliver user opt-in email/push/SMS notifications ...)
+Flagged items:
+  - fragile_frame: all 18 atoms are unverified singletons
+  - ambiguous_term: service
+  - ambiguous_term: deployment
+  - ambiguous_term: outage
+```
+
+The text differs on every run. The whole contract is written to
+`.run/accord-report.json`, with each specialist's definition of each term:
+
+- **The glossary** is the point of this example. Each term is `flagged`, and
+  the report keeps what each specialist meant by it: "service" is a standalone
+  container for `microservices`, a module in one codebase for `monolith`, and a
+  managed vendor primitive for `pragmatist`. The same holds for "deployment"
+  and "outage". The contract says the specialists do not mean the same thing,
+  and does not pick one.
+- **The frame** has no atom that two specialists stated alike. Each wrote the
+  task in its own words, so every atom is a singleton and the contract flags a
+  `fragile_frame`. The roles pull the three apart, so this is the expected
+  result here.
+- **The acceptance checks** answer the `objective` atoms. They are the
+  specialists' own, and the contract keeps who proposed each one. A run can end
+  with one or several.
+- **An `uncovered_atom`** flag appears when a specialist states, as an atom
+  of type `required-knowledge`, something the task needs and nobody holds
+  (here, the notification volume per channel). The contract keeps it as an open
+  question instead of dropping it.
+- A specialist that answers in a way the protocol refuses is asked once more;
+  you see that as `Asking again.`. If it fails twice, the run ends with the
+  library's reason.
+
+On the specialists' terminals, each request and reply is one line, the first
+of its text, and `--verbose` (after the agent id) shows it in full.
+
+Every Claude call of a specialist is recorded in `.run/claude-<agent>.log`, as
+for CONCORD. A request starts with the guidance for its phase, then the
+request as the initiator wrote it, and the reply is JSON.
