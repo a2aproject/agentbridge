@@ -72,7 +72,8 @@ pub(crate) struct Request {
     #[serde(default)]
     pub context_id: Option<String>,
     /// The first of `DELEGATE_SESSION_ENV` the harness has, and its value:
-    /// the context comes from it as it does for `delegate`.
+    /// the context comes from it as it does for `delegate`, kept apart per
+    /// inbound conversation.
     #[serde(default)]
     pub session: Option<(String, String)>,
 }
@@ -184,10 +185,12 @@ fn allowed_peers(peers: Option<&str>, members: Option<&str>) -> (Vec<String>, us
     (allowed, ignored)
 }
 
-/// The context of an onward send: as `delegate` picks it from `--context-id`
-/// (empty: none, an independent task) or the harness's session, else one per
-/// inbound conversation (caller and context) and peer, so the rounds of one
-/// conversation with a peer stay in one context there.
+/// The context of an onward send, one per inbound conversation (caller and
+/// context), peer and the context `delegate` picks from `--context-id` or the
+/// harness's session. Every onward send comes from this listener's DID, so a
+/// context the harness names is kept apart per inbound conversation: two
+/// callers whose harnesses name the same one don't share it at the peer. An
+/// empty `--context-id` is an independent task.
 fn context_for(request: &Request, peer_did: &str, inbound_conversation: &str) -> Option<String> {
     let session = |key: &str| {
         request
@@ -197,14 +200,15 @@ fn context_for(request: &Request, peer_did: &str, inbound_conversation: &str) ->
             .map(|(_, v)| v.clone())
     };
     let chosen = delegate::delegate_context_id(request.context_id.as_deref(), peer_did, session);
-    if chosen.is_some() || request.context_id.is_some() {
-        return chosen;
+    if chosen.is_none() && request.context_id.is_some() {
+        return None;
     }
     let mut hash = Sha256::new();
-    hash.update(b"agentbridge/harness-delegate-context/v1\0");
-    hash.update(peer_did.as_bytes());
-    hash.update(b"\0");
-    hash.update(inbound_conversation.as_bytes());
+    hash.update(b"agentbridge/harness-delegate-context/v2\0");
+    for field in [peer_did, inbound_conversation, chosen.as_deref().unwrap_or("")] {
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field.as_bytes());
+    }
     Some(URL_SAFE_NO_PAD.encode(hash.finalize()))
 }
 
@@ -826,17 +830,21 @@ mod tests {
         assert_ne!(a, context_for(&with(None, None), A, "did:key:zOther ctx-1"));
         assert_ne!(a, context_for(&with(None, None), A, "did:key:zCaller ctx-2"));
         assert_ne!(a, context_for(&with(None, None), B, "did:key:zCaller ctx-1"));
-        // --context-id wins, and an empty one is an independent task.
-        assert_eq!(context_for(&with(Some("ctx"), None), A, "c").as_deref(), Some("ctx"));
-        assert_eq!(context_for(&with(Some(""), None), A, "c"), None);
-        // Then the harness's session, as for delegate.
+        // A --context-id or session the harness names picks another context,
+        // kept apart per inbound conversation: two callers whose harnesses
+        // name the same one don't share it.
+        let named = context_for(&with(Some("ctx"), None), A, "did:key:zCaller ctx-1");
+        assert!(named.is_some() && named != a);
+        assert_eq!(named, context_for(&with(Some(" ctx "), None), A, "did:key:zCaller ctx-1"));
+        assert_ne!(named, context_for(&with(Some("ctx"), None), A, "did:key:zOther ctx-1"));
         let session = Some(("CLAUDE_CODE_SESSION_ID", "s1"));
-        assert_eq!(
-            context_for(&with(None, session), A, "c"),
-            delegate::delegate_context_id(None, A, |key| {
-                (key == "CLAUDE_CODE_SESSION_ID").then(|| "s1".to_string())
-            })
-        );
+        let in_session = context_for(&with(None, session), A, "did:key:zCaller ctx-1");
+        assert!(in_session.is_some() && in_session != a && in_session != named);
+        assert_ne!(in_session, context_for(&with(None, session), A, "did:key:zOther ctx-1"));
+        // --context-id wins over the session, and an empty one is an
+        // independent task.
+        assert_eq!(named, context_for(&with(Some("ctx"), session), A, "did:key:zCaller ctx-1"));
+        assert_eq!(context_for(&with(Some(""), session), A, "c"), None);
     }
 
     #[test]

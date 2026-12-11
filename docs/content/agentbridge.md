@@ -300,10 +300,12 @@ can't sign a task of its own. Start the listener with
   A peer with only a unicast address is refused. The verifier is pinned to the
   peer's DID, under closed admission too, so only that DID can take the task.
   A task has at most 8 onward sends under way.
-- The context is `--context-id` (empty for an independent task) or the
-  harness's session variable, as above, else one per inbound caller, context
-  and peer, so the rounds of one conversation with a peer stay in one context
-  there.
+- The context is one per inbound caller, context and peer, so the rounds of one
+  conversation with a peer stay in one context there. A `--context-id` or the
+  harness's session variable, as above, picks another, still kept apart per
+  inbound caller and context: every onward send comes from the listener's DID,
+  so two callers whose harnesses name the same context don't share it at the
+  peer. An empty `--context-id` sends an independent task.
 - The listener logs each onward send with the inbound task that caused it.
 
 A tool whose harness runs for every task, such as `generic-stdio`, can't be
