@@ -358,7 +358,7 @@ impl Task {
         if !self.settings.allowed.contains(&did) {
             println!(
                 "┌─ A2A client [{agent}] → {} for task {inbound}\n│  refused: not in {PEERS_ENV}\n└─────────────────────────────────────────────────────────",
-                request.to
+                shown(&request.to, 120)
             );
             return Err(format!(
                 "'{}' ({did}) isn't a peer this listener sends to for its harness: {PEERS_ENV} \
@@ -372,18 +372,28 @@ impl Task {
             return Err(format!("'{}' resolved to {}, not {did}", request.to, peer.did));
         }
         let peer = over_slim(peer)?;
+        // A lease the harness can write may give the name.
+        let name = shown(&peer.name, 120);
         let context = context_for(request, &did, &self.inbound.conversation);
         tracing::info!(inbound.task_id = %inbound, peer.did = %did, "sending a task for the harness");
         println!(
-            "\n┌─ A2A client [{agent}] → {} ({did}) for task {inbound}\n│  {}\n└─────────────────────────────────────────────────────────",
-            peer.name,
-            request.prompt.lines().next().unwrap_or("").chars().take(120).collect::<String>()
+            "\n┌─ A2A client [{agent}] → {name} ({did}) for task {inbound}\n│  {}\n└─────────────────────────────────────────────────────────",
+            shown(request.prompt.lines().next().unwrap_or(""), 120)
         );
+        // A note says when the human binding is skipped, once per send.
+        let reported = std::sync::Mutex::new(None::<String>);
+        let note_task = inbound.clone();
         let binder = agentbridge::human_binding::flags_or_env_binder(
             None,
             None,
             agent.clone(),
-            Arc::new(|_| {}),
+            Arc::new(move |note| {
+                let mut last = reported.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(note) = note.filter(|note| last.as_deref() != Some(*note)) {
+                    eprintln!("[agentbridge] note: an onward send for task {note_task}: {note}");
+                }
+                *last = note.map(str::to_string);
+            }),
         );
         let delivered = delegate::deliver(
             &peer,
@@ -403,8 +413,8 @@ impl Task {
         match delivered {
             Ok(delivery) => {
                 println!(
-                    "┌─ A2A client [{agent}] ← {} ({:.0} ms) for task {inbound}\n└─────────────────────────────────────────────────────────",
-                    peer.name, delivery.elapsed_ms
+                    "┌─ A2A client [{agent}] ← {name} ({:.0} ms) for task {inbound}\n└─────────────────────────────────────────────────────────",
+                    delivery.elapsed_ms
                 );
                 Ok(Answer::Sent {
                     peer: peer.name,
@@ -414,8 +424,8 @@ impl Task {
             }
             Err(err) => {
                 println!(
-                    "┌─ A2A client [{agent}] → {} for task {inbound}\n│  send failed: {err}\n└─────────────────────────────────────────────────────────",
-                    peer.name
+                    "┌─ A2A client [{agent}] → {name} for task {inbound}\n│  send failed: {}\n└─────────────────────────────────────────────────────────",
+                    shown(&err.to_string(), 400)
                 );
                 Err(err.to_string())
             }
@@ -441,6 +451,20 @@ fn over_slim(mut peer: CandidateMember) -> Result<CandidateMember, String> {
     peer.a2a_url = None;
     peer.a2a_binding = None;
     Ok(peer)
+}
+
+/// At most `max` characters of `text` for the listener's terminal, control
+/// characters escaped: the harness or a lease may have written it.
+fn shown(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for c in text.chars().take(max) {
+        if c.is_control() {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn refused(error: &str) -> Answer {
@@ -671,19 +695,17 @@ fn harness_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<(Path
 }
 
 /// `delegate` in a harness: ask its listener to send, and print the reply
-/// the way `delegate` does.
-#[allow(clippy::too_many_arguments)]
+/// the way `delegate` does. `decided` are the flags given that the listener
+/// decides instead, refused.
 pub(crate) fn run_client(
     socket: &Path,
     token: String,
     prompt: &str,
     to: &str,
-    a2a_url: Option<&str>,
-    a2a_binding: Option<agentbridge_a2a::A2ABinding>,
     context_id: Option<&str>,
-    has_binding_flags: bool,
+    decided: &[&str],
 ) -> anyhow::Result<()> {
-    refuse_listener_owned_flags(a2a_url, a2a_binding, has_binding_flags)?;
+    refuse_listener_owned_flags(decided)?;
     let session = DELEGATE_SESSION_ENV.iter().find_map(|key| {
         let value = std::env::var(key).ok()?;
         let value = value.trim();
@@ -715,16 +737,12 @@ pub(crate) fn run_client(
     }
 }
 
-fn refuse_listener_owned_flags(
-    a2a_url: Option<&str>,
-    a2a_binding: Option<agentbridge_a2a::A2ABinding>,
-    has_binding_flags: bool,
-) -> anyhow::Result<()> {
-    if a2a_url.is_some() || a2a_binding.is_some() || has_binding_flags {
+fn refuse_listener_owned_flags(decided: &[&str]) -> anyhow::Result<()> {
+    if !decided.is_empty() {
         anyhow::bail!(
             "this harness sends through its listener ({LISTENER_DELEGATE_SOCKET_ENV}), which \
-             picks the peer's address and the human binding: drop --a2a-url, --a2a-binding, \
-             --binding and --human-key"
+             picks the agent, its SLIM node, the peer's address and the human binding: drop {}",
+            decided.join(", ")
         );
     }
     Ok(())
@@ -993,6 +1011,13 @@ mod tests {
     }
 
     #[test]
+    fn what_the_terminal_shows_is_capped_and_escaped() {
+        assert_eq!(shown("spec", 120), "spec");
+        assert_eq!(shown("\u{1b}]0;x\u{7}name\n", 120), "\\u{1b}]0;x\\u{7}name\\n");
+        assert_eq!(shown("ééé", 2), "éé");
+    }
+
+    #[test]
     fn tokens_compare_whole() {
         assert!(same_token("abc", "abc"));
         assert!(!same_token("abc", "abx"));
@@ -1070,15 +1095,11 @@ mod tests {
 
     #[test]
     fn flags_the_listener_decides_are_refused() {
-        assert!(refuse_listener_owned_flags(None, None, false).is_ok());
-        for (url, binding, bound) in [
-            (Some("http://h:1"), None, false),
-            (None, Some(agentbridge_a2a::A2ABinding::Grpc), false),
-            (None, None, true),
-        ] {
-            let err = refuse_listener_owned_flags(url, binding, bound).unwrap_err().to_string();
-            assert!(err.contains("--binding"), "{err}");
-        }
+        assert!(refuse_listener_owned_flags(&[]).is_ok());
+        let err = refuse_listener_owned_flags(&["--runtime", "--a2a-url"])
+            .unwrap_err()
+            .to_string();
+        assert!(err.ends_with("drop --runtime, --a2a-url"), "{err}");
     }
 
     #[test]
@@ -1217,8 +1238,7 @@ mod tests {
         };
         let path = root.0.join("sent");
         let listener = fake_listener(&path, line_of(&sent));
-        run_client(&path, "tk".to_string(), "do it", "spec", None, None, Some("ctx"), false)
-            .unwrap();
+        run_client(&path, "tk".to_string(), "do it", "spec", Some("ctx"), &[]).unwrap();
         let request: Request = serde_json::from_str(&listener.join().unwrap()).unwrap();
         assert_eq!(
             request,
@@ -1232,16 +1252,16 @@ mod tests {
         );
         let path = root.0.join("refused");
         let listener = fake_listener(&path, line_of(&refused("not now")));
-        let err = run_client(&path, "tk".to_string(), "do it", A, None, None, None, false)
+        let err = run_client(&path, "tk".to_string(), "do it", A, None, &[])
             .unwrap_err()
             .to_string();
         assert!(err.contains("didn't send the task: not now"), "{err}");
         listener.join().unwrap();
         // Flags the listener decides are refused before anything is asked.
-        let err = run_client(&path, "tk".to_string(), "p", A, None, None, None, true)
+        let err = run_client(&path, "tk".to_string(), "p", A, None, &["--agent-id"])
             .unwrap_err()
             .to_string();
-        assert!(err.contains("--binding"), "{err}");
+        assert!(err.contains("drop --agent-id"), "{err}");
     }
 
     #[test]

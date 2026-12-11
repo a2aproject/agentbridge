@@ -288,8 +288,11 @@ can't sign a task of its own. Start the listener with
   of its own, sends the request over that socket. The listener sends the task
   signed as its agent and the harness gets the peer's reply, so skills that call
   `agentbridge delegate` work unchanged. `--a2a-url`, `--a2a-binding`,
-  `--binding` and `--human-key` are refused there: the listener picks the
-  address and the human binding.
+  `--binding` and `--human-key` are refused there, and so are `--agent-id`,
+  `--endpoint` and `--runtime` given on the command line: the listener picks
+  the agent, its SLIM node, the address and the human binding. The listener
+  logs a send that goes without a human binding, and escapes what the harness
+  or a lease gives before printing it.
 - The listener sends only to the DIDs in `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
   (comma-separated); unset, it sends to no one. `--to` may name a listener on
   this host, whose lease gives the DID, but the list holds DIDs only: the

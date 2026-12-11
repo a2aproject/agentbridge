@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -532,12 +532,35 @@ fn advertisable(
     Ok(())
 }
 
+/// The names of `flags` (`(id, name)`) that `subcommand` got on the command
+/// line, rather than from the environment or a default.
+fn given_flags(
+    matches: &clap::ArgMatches,
+    subcommand: &str,
+    flags: &[(&str, &'static str)],
+) -> Vec<&'static str> {
+    let Some(matches) = matches.subcommand_matches(subcommand) else {
+        return Vec::new();
+    };
+    flags
+        .iter()
+        .filter(|(id, _)| {
+            matches.value_source(id) == Some(clap::parser::ValueSource::CommandLine)
+        })
+        .map(|&(_, name)| name)
+        .collect()
+}
+
 fn main() {
     subscriber().init();
     // a2a-grpc enables rustls `ring` beside SLIM aws-lc-rs.
     slim_config::tls::provider::initialize_crypto_provider();
 
-    let cli = Cli::parse();
+    // Kept, so a command can tell a flag given here from its default.
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches)
+        .map_err(|err| err.format(&mut Cli::command()))
+        .unwrap_or_else(|err| err.exit());
     if let Err(err) = agentbridge_transport_slim::env::audit() {
         eprintln!("error: {err}");
         std::process::exit(2);
@@ -745,6 +768,16 @@ fn main() {
             context_id.as_deref(),
             binding,
             human_key,
+            // A harness's listener decides these instead.
+            &given_flags(
+                &matches,
+                "delegate",
+                &[
+                    ("agent_id", "--agent-id"),
+                    ("endpoint", "--endpoint"),
+                    ("runtime", "--runtime"),
+                ],
+            ),
         ),
         Cmd::RequestInvite {
             owner,

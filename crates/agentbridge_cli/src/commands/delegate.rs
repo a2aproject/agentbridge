@@ -46,20 +46,29 @@ pub fn run(
     context_id: Option<&str>,
     certificate: Option<std::path::PathBuf>,
     human_key: Option<std::path::PathBuf>,
+    // Of `--agent-id`, `--endpoint` and `--runtime`, those given on the
+    // command line rather than by the environment or a default.
+    given: &[&'static str],
 ) -> anyhow::Result<()> {
     use agentbridge::human_binding::{self as hb, Choice};
     // In a harness a listener started with onward sends on: the listener
-    // sends, as its agent (#187).
+    // sends, as its agent (#187), and decides these flags.
     if let Some((socket, token)) = super::harness_delegate::from_harness_env() {
+        let decided: Vec<&str> = given
+            .iter()
+            .copied()
+            .chain(a2a_url.map(|_| "--a2a-url"))
+            .chain(a2a_binding.map(|_| "--a2a-binding"))
+            .chain(certificate.map(|_| "--binding"))
+            .chain(human_key.map(|_| "--human-key"))
+            .collect();
         return super::harness_delegate::run_client(
             &socket,
             token,
             prompt,
             to_agent_id,
-            a2a_url,
-            a2a_binding,
             context_id,
-            certificate.is_some() || human_key.is_some(),
+            &decided,
         );
     }
     // Flags beat the environment. A `--binding` naming another agent is an
@@ -964,6 +973,7 @@ mod tests {
             None,
             None,
             None,
+            &[],
         );
         for (key, value) in prev {
             put(key, value.as_deref());
