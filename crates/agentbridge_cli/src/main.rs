@@ -201,7 +201,7 @@ enum Cmd {
         /// Run a protocol. `concord`: take part in a group instead of serving
         /// prompts, negotiating one outcome with the other members over A2A
         /// Collaborate, with this tool as the model. Needs --slim-endpoint and
-        /// --peer-agent-ids, and a build with the `concord` feature.
+        /// --peer-agent-ids.
         /// `accord`: serve prompts as an ACCORD specialist, answering the
         /// requests of an initiator as the protocol's guidance says and any
         /// other prompt as usual. Needs --slim-endpoint, and a build with the

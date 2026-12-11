@@ -66,8 +66,6 @@ tempfile = "3.27"
 libc = "0.2"
 
 [features]
-# CONCORD negotiation over A2A Collaborate.
-concord = ["agentbridge/concord"]
 # ACCORD intent alignment over point-to-point A2A.
 accord = ["agentbridge/accord"]
 

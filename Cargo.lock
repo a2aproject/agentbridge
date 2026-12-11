@@ -3280,7 +3280,7 @@ version = "0.1.0"
 source = "git+https://github.com/ioc-project/cognition-protocols?rev=8f85e540b44d1400f1cc83496d60a50778a91d26#8f85e540b44d1400f1cc83496d60a50778a91d26"
 dependencies = [
  "indexmap",
- "ioc-protocol",
+ "ioc-protocol 0.1.0 (git+https://github.com/ioc-project/cognition-protocols?rev=8f85e540b44d1400f1cc83496d60a50778a91d26)",
  "regex",
  "serde",
  "serde_json",
@@ -3290,14 +3290,28 @@ dependencies = [
 [[package]]
 name = "ioc-concord"
 version = "0.3.0"
-source = "git+https://github.com/ioc-project/cognition-protocols?rev=8f85e540b44d1400f1cc83496d60a50778a91d26#8f85e540b44d1400f1cc83496d60a50778a91d26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f5abdf0bac11b4dbaafa7708a01d2b70c4d7df0757772ac5ba50e5294cbaeeb"
 dependencies = [
  "indexmap",
- "ioc-protocol",
+ "ioc-protocol 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "regex",
  "roxmltree",
  "serde",
  "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "ioc-protocol"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c5aefb4baa01f45f415bd8f9a9ccc691a9064b091de8d708b6ff07cf30ccc2d"
+dependencies = [
+ "regex",
+ "roxmltree",
+ "serde_json",
+ "sha2 0.10.9",
  "uuid",
 ]
 
