@@ -31,6 +31,7 @@
     },
     "args": ["--strict-mcp-config", "--setting-sources", "user"]
   },
+  "extra_args_env": "CLAUDE_CODE_ARGS",
   "provision": { "skills": { "dir": "{config_root}/.claude/skills" } },
   "execute": {
     "args": [
@@ -40,6 +41,7 @@
       "{workdir_flags}",
       "{system}",
       "{session}",
+      "{extra_args}",
       "--",
       "{prompt}"
     ]

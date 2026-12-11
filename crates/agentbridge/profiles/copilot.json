@@ -13,6 +13,7 @@
   "workdir_flags_on_inject": true,
   "current_dir_workdir": true,
   "system_flag": "--system-prompt",
+  "extra_args_env": "COPILOT_ARGS",
   "provision": { "skills": { "dir": "{workdir}/.github/skills" } },
   "execute": {
     "args": [
@@ -20,7 +21,8 @@
       "{prompt}",
       "--allow-all-tools",
       "{workdir_flags}",
-      "{system}"
+      "{system}",
+      "{extra_args}"
     ]
   },
   "result": { "kind": "strip_suffix", "prefix": "Changes" }

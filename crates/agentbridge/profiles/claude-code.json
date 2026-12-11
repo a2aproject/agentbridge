@@ -16,6 +16,7 @@
   "current_dir_workdir": true,
   "system_flag": "--system-prompt",
   "split_large_prompt": true,
+  "extra_args_env": "CLAUDE_CODE_ARGS",
   "provision": { "skills": { "dir": "{workdir}/.claude/skills" } },
   "execute": {
     "args": [
@@ -25,6 +26,7 @@
       "{workdir_flags}",
       "{system}",
       "{session}",
+      "{extra_args}",
       "--",
       "{prompt}"
     ]

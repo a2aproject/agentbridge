@@ -19,10 +19,12 @@
   "workdir_flags_on_inject": true,
   "current_dir_workdir": true,
   "system_flag": "--system-prompt",
+  "extra_args_env": "CURSOR_AGENT_ARGS",
   "provision": { "skills": { "dir": "{workdir}/.cursor/skills" } },
   "execute": {
     "args": [
       "--print",
+      "{extra_args}",
       "--output-format",
       "text",
       "{workdir_flags}",

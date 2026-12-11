@@ -1,7 +1,7 @@
 # Architecture
 
-AgentBridge is five crates and one binary. They stack from transport up to the
-CLI, and the identity and secret crates they sit on are
+AgentBridge is five crates. Four are libraries and the last is the binary.
+They stack from transport up to the CLI, and the identity and secret crates they sit on are
 [polis](https://github.com/a2aproject/polis)'s.
 
 ```mermaid
@@ -16,6 +16,7 @@ graph BT
   mas --> a2a
   lib --> mas
   lib --> a2a
+  lib --> slim
   cli --> lib
   cli --> mas
   cli --> slim
@@ -26,8 +27,8 @@ graph BT
 ### `agntcy-agentbridge-transport-slim`
 
 SLIM transport integration and the stdio bridge. Provides `NativeSlimSession`
-for point-to-point and group messaging, and `LiveSlimMessagingAdapter` /
-`LiveSlimGroupSender` for broadcast with receipt acknowledgements.
+for point-to-point and group messaging, and `SecureAgentChannel` for
+DID-signed sends and receives over a session.
 
 ### `agntcy-agentbridge-a2a`
 
