@@ -78,12 +78,16 @@ impl<'a> ListenerOptions<'a> {
 /// service over SLIMRPC, reachable at `agntcy/agentbridge/<name>-a2a`. When
 /// `a2a_listen` is provided it is exposed on an official A2A unicast binding
 /// (`grpc`, `jsonrpc`, or `http+json`) at that `host:port`.
+///
+/// With `accord`, the harness answers ACCORD requests as the library's guidance
+/// says (see `agentbridge::accord::specialist`).
 pub fn run(
     tool: &str,
     name: &AgentName,
     command: Option<&str>,
     args: &[String],
     listeners: ListenerOptions,
+    accord: bool,
 ) -> anyhow::Result<()> {
     let ListenerOptions {
         slim_endpoint,
@@ -120,7 +124,7 @@ pub fn run(
                 name.source.describe(),
                 work_dir.display()
             );
-            return serve_registered(&name.id, adapter, listeners);
+            return serve_registered(&name.id, as_specialist(adapter, accord), listeners);
         }
     }
 
@@ -138,7 +142,7 @@ pub fn run(
                 name.source.describe()
             );
             if slim_endpoint.is_some() || a2a_listen.is_some() {
-                start_listeners(agent_id, adapter, listeners)?;
+                start_listeners(agent_id, as_specialist(adapter, accord), listeners)?;
             } else {
                 println!("Adapter is running. Press Ctrl-C to stop.");
                 std::thread::park();
@@ -307,6 +311,14 @@ pub fn work_dir(command: Option<&str>) -> PathBuf {
     command
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| ".".into()))
+}
+
+/// `adapter`, answering ACCORD requests as the guidance says when `accord`.
+fn as_specialist(adapter: Arc<dyn CliAdapter>, accord: bool) -> Arc<dyn CliAdapter> {
+    if accord {
+        return Arc::new(agentbridge::accord::specialist::Specialist::new(adapter));
+    }
+    adapter
 }
 
 fn serve_registered(
@@ -1027,11 +1039,11 @@ impl AgentExecutor for AgentBridgeExecutor {
 
         let respond = async move {
             let started = std::time::Instant::now();
-            let response_text = if is_peer_handoff_packet(&prompt) {
+            let outcome: Result<String, String> = if is_peer_handoff_packet(&prompt) {
                 // Do not run the coding CLI on a peer handoff. The last run
                 // asked the model to "acknowledge" empty context; Claude
                 // died on stdin and Copilot said no files were shared.
-                format!("stored handoff ({})", preview(&prompt, 80))
+                Ok(format!("stored handoff ({})", preview(&prompt, 80)))
             } else {
                 let prompt_for_cli = prompt;
                 let conversation = conversation_key(sender_did.as_deref(), &context_id);
@@ -1043,11 +1055,31 @@ impl AgentExecutor for AgentBridgeExecutor {
                 })
                 .await
                 {
-                    Ok(Ok(text)) => text,
-                    Ok(Err(e)) => format!("agentbridge error: {e}"),
+                    Ok(Ok(text)) => Ok(text),
+                    Ok(Err(e)) => Err(format!("agentbridge error: {e}")),
                     Err(join_err) => {
-                        format!("agentbridge error: adapter task panicked: {join_err}")
+                        Err(format!("agentbridge error: adapter task panicked: {join_err}"))
                     }
+                }
+            };
+            let response_text = match outcome {
+                Ok(text) => text,
+                Err(reason) => {
+                    // A failed run is a failed task, not a reply that says so:
+                    // the caller sees the cause, not text it must parse.
+                    tracing::Span::current().record("a2a.outcome", "failed");
+                    return vec![Ok(StreamResponse::Task(Task {
+                        id: task_id,
+                        context_id,
+                        status: TaskStatus {
+                            state: TaskState::Failed,
+                            message: Some(Message::new(Role::Agent, vec![Part::text(reason)])),
+                            timestamp: None,
+                        },
+                        artifacts: None,
+                        history,
+                        metadata: None,
+                    }))];
                 }
             };
             let elapsed_ms = started.elapsed().as_millis();
@@ -2856,6 +2888,7 @@ mod tests {
                 admission_policy: None,
                 verbose: false,
             },
+            false,
         )
         .expect_err("no gemini profile");
         let msg = err.to_string();

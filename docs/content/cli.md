@@ -176,6 +176,63 @@ agentbridge coordinate --goal "implement a JSON parser in Rust" \
 
 See [ASSEMBLY and CONVERGE](assembly-converge.md).
 
+## IoC protocols: `--protocol concord` and `--protocol accord`
+
+`register` and `coordinate` take `--protocol` to run one of the
+[IoC](https://github.com/ioc-project/cognition-protocols) group protocols
+instead of the default behaviour. `--protocol` takes one value. The protocol's guidance comes from its library; agentbridge
+only carries the messages.
+
+| | CONCORD | ACCORD |
+| --- | --- | --- |
+| What it does | Peers negotiate one outcome every participant rates above a threshold | An initiator aligns specialists on one model and locks an Intent Contract |
+| Transport | A2A Collaborate group (broadcast) | Point-to-point A2A, one task per turn |
+| Member | `register --protocol concord`, the tool is the model | `register --protocol accord`, still serves ordinary prompts |
+| Initiator | `coordinate --protocol concord`, no model of its own | `coordinate --protocol accord`, no model of its own |
+
+```bash
+# CONCORD
+agentbridge register --protocol concord --name microservices --tool claude-code \
+  --command "$PWD" --slim-endpoint "$SLIM_ENDPOINT" --peer-agent-ids coordinator,monolith
+agentbridge coordinate --protocol concord --agents slim:microservices,slim:monolith \
+  --reject "no decision is made" --ideal "one decision everyone can live with" \
+  --goal "decide how to build notification delivery"
+
+# ACCORD
+agentbridge register --protocol accord --name microservices --tool claude-code \
+  --command "$PWD" --slim-endpoint "$SLIM_ENDPOINT"
+agentbridge coordinate --protocol accord --agents slim:microservices,slim:monolith \
+  --key-terms latency --report contract.json --goal "choose an architecture"
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `register --name <ID>` | The agent's name; with `concord` it is its id in the group |
+| `register --peer-agent-ids <IDS>` | The other members, the initiator included (`concord` only) |
+| `coordinate --agents <SPECS>` | The members: `slim:<name>` specs like the basic `coordinate`. `concord` also takes plain ids (`a,b`) and needs at least two |
+| `coordinate --reject`, `--ideal` | The worst and the best outcome, as states (`concord`, required) |
+| `coordinate --key-terms <TERMS>` | The terms the specialists must define because they may read them differently (`accord`, required) |
+| `coordinate --report <PATH>` | JSON report of the run (`accord`: contract, glossary, acceptance checks, flagged items) |
+
+`--schema` says what a candidate is in CONCORD: `default` or `open` for open
+text (the default), a list of options (`a,b,c`), or a JSON Schema inline or in
+a file. `--threshold`, `--budget`, `--timeout` and `--retries` are CONCORD's.
+
+How ACCORD runs:
+
+- A specialist recognises an ACCORD request by its content and answers it as
+  the protocol's guidance says; any other prompt is served as usual.
+- The initiator walks the phases (convene, frame, ground, clarify when
+  definitions differ, verify) and stops at the lock. It reports the contract;
+  it does not send an execution request.
+- The acceptance checks come from the frame's `objective` atoms. Without
+  `required_knowledge` the run flags `coverage_untested`.
+- Requests travel as agentbridge's signed A2A tasks, without the ACCORD media
+  type on the wire for now. A specialist has no reply timeout, as in the
+  coordination patterns.
+
+A runnable CONCORD example is in `examples/agentbridge-ioc`.
+
 ## `agentbridge request-invite`
 
 Asks a channel's owner to admit someone.

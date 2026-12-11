@@ -1,0 +1,314 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
+//! `--protocol accord`: align specialists on one shared model with ACCORD.
+//!
+//! `register --protocol accord` turns a harness into a specialist that
+//! answers the requests of an initiator. `coordinate --protocol accord` drives
+//! a run with no model of its own and reports the locked Intent Contract. The
+//! specialists are reached as `coordinate` reaches a `slim:<name>` agent: a
+//! signed task per request, ACCORD's text as its body. A specialist does not
+//! announce itself for discovery (`--dir-announce` is refused with `--protocol`),
+//! so the initiator reaches it by its SLIM name. See `agentbridge::accord`.
+
+/// What `coordinate --protocol accord` is given.
+pub struct CoordinateOptions<'a> {
+    /// The task, as the specialists read it.
+    pub goal: &'a str,
+    /// The specialists, as `slim:<name>` specs.
+    pub agents: &'a [String],
+    /// The terms the specialists define in GROUND.
+    pub key_terms: &'a [String],
+    pub slim_endpoint: &'a str,
+    pub session: Option<String>,
+    pub report: Option<&'a str>,
+    /// dir-runtime to look the specialists up in, as for `coordinate`. A
+    /// specialist started by `register --protocol accord` does not announce
+    /// itself there, so for now it is found only by its SLIM name.
+    pub runtime: &'a str,
+}
+
+pub use enabled::coordinate;
+
+mod enabled {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use agentbridge::accord::initiator::{self, Brief, Event, Locked, Specialists};
+    use agentbridge::mas::{Epoch, PatternKind};
+    use agentbridge_mas::experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
+    use agentbridge_mas::{TaskAdapter, TaskEnvelope};
+    use serde_json::{json, Value};
+
+    use super::super::coordinate::{
+        check_binding_for_slim_agents, slim_peer_configs, COORDINATOR_AGENT_ID,
+    };
+    use super::super::egress::caller_adapter;
+    use super::CoordinateOptions;
+
+    /// `coordinate --protocol accord`: run ACCORD with the specialists to the
+    /// lock, and report the contract.
+    pub fn coordinate(opts: CoordinateOptions<'_>) -> anyhow::Result<()> {
+        let CoordinateOptions {
+            goal,
+            agents,
+            key_terms,
+            slim_endpoint,
+            session,
+            report,
+            runtime,
+        } = opts;
+        let session = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        println!("session={session}");
+        check_binding_for_slim_agents(agents, || {
+            agentbridge::human_binding::Choice::from_env(COORDINATOR_AGENT_ID)
+        })?;
+        let peers = slim_peer_configs(agents, slim_endpoint, &session, runtime)?;
+        let names: Vec<String> = peers.iter().map(|(name, _)| name.clone()).collect();
+        let transport = Slim::new(peers, &session);
+
+        let locked = initiator::run(
+            &Brief {
+                specialists: &names,
+                key_terms,
+                task: goal,
+            },
+            &transport,
+            &mut |event| println!("{}", describe(&event)),
+        )?;
+        println!("\n{}", summary(&locked));
+        if let Some(path) = report {
+            let doc = self::report(&session, goal, &names, key_terms, &locked);
+            std::fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")
+                .map_err(|e| anyhow::anyhow!("failed to write report to {path}: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// The specialists, reached as `coordinate` reaches a `slim:` agent: one
+    /// caller each, all of the run in one A2A context.
+    struct Slim {
+        callers: Vec<(String, LiveA2ATaskAdapter)>,
+        next: AtomicUsize,
+    }
+
+    impl Slim {
+        fn new(peers: Vec<(String, LiveA2ATaskAdapterConfig)>, session: &str) -> Self {
+            Self {
+                callers: peers
+                    .into_iter()
+                    .map(|(name, config)| {
+                        let caller =
+                            caller_adapter(config).with_context_id(Some(session.to_string()));
+                        (name, caller)
+                    })
+                    .collect(),
+                next: AtomicUsize::new(0),
+            }
+        }
+
+        /// One request: a task of its own, and the text its reply carries.
+        fn send(&self, agent: &str, request: &str) -> Result<String, String> {
+            let (_, caller) = self
+                .callers
+                .iter()
+                .find(|(name, _)| name == agent)
+                .ok_or_else(|| format!("no caller for '{agent}'"))?;
+            let n = self.next.fetch_add(1, Ordering::SeqCst);
+            caller.dispatch(TaskEnvelope {
+                task_id: format!("accord-{n}"),
+                // the envelope names a coordination pattern, which ACCORD has none of
+                pattern: PatternKind::Development,
+                epoch: Epoch(0),
+                correlation_id: None,
+                body: request.as_bytes().to_vec(),
+            })?;
+            caller
+                .dispatches()?
+                .last()
+                .map(|record| record.response.clone())
+                .ok_or_else(|| "the task left no reply".to_string())
+        }
+    }
+
+    impl Specialists for Slim {
+        fn ask(&self, requests: &[(String, String)]) -> Vec<Result<String, String>> {
+            std::thread::scope(|scope| {
+                let sent: Vec<_> = requests
+                    .iter()
+                    .map(|(agent, request)| scope.spawn(move || self.send(agent, request)))
+                    .collect();
+                sent.into_iter()
+                    .map(|handle| {
+                        handle
+                            .join()
+                            .unwrap_or_else(|_| Err("the send panicked".to_string()))
+                    })
+                    .collect()
+            })
+        }
+    }
+
+    fn describe(event: &Event<'_>) -> String {
+        match event {
+            Event::Asking { phase, agents } => {
+                format!("[accord] {phase} → {}", agents.join(", "))
+            }
+            Event::Refused { agent, reason } => {
+                format!("[accord] {agent}: {reason} Asking again.")
+            }
+        }
+    }
+
+    /// What a locked run says, for the terminal.
+    pub(super) fn summary(locked: &Locked) -> String {
+        let contract = &locked.contract;
+        let list = |value: &Value, key: &str| -> Vec<String> {
+            value
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .map(|item| item[key].as_str().unwrap_or("?").to_string())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let frame = contract["problem_frame"].as_array().map_or(0, Vec::len);
+        let confirmed = contract["problem_frame"].as_array().map_or(0, |atoms| {
+            atoms
+                .iter()
+                .filter(|a| a["support"].as_u64() > Some(1))
+                .count()
+        });
+        let mut out = vec![format!(
+            "ACCORD locked the Intent Contract in {} rounds.",
+            locked.rounds
+        )];
+        out.push(format!(
+            "Roster: {}",
+            list(&contract["roster"], "identity").join(", ")
+        ));
+        out.push(format!(
+            "Problem frame: {frame} atoms, {confirmed} confirmed by more than one specialist"
+        ));
+        for term in contract["glossary"].as_array().into_iter().flatten() {
+            out.push(format!(
+                "Glossary: {} ({})",
+                term["term"].as_str().unwrap_or("?"),
+                term["status"].as_str().unwrap_or("?")
+            ));
+        }
+        let checks = contract["verifiable_objective"]["checks"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        out.push(format!("Acceptance checks: {}", checks.len()));
+        for check in &checks {
+            out.push(format!(
+                "  [{}] {} (for: {})",
+                check["assigned_to"].as_str().unwrap_or("?"),
+                check["criterion"].as_str().unwrap_or("?"),
+                check["atom"].as_str().unwrap_or("?")
+            ));
+        }
+        let flagged = contract["flagged_items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if flagged.is_empty() {
+            out.push("Flagged items: none".to_string());
+        } else {
+            out.push("Flagged items:".to_string());
+            out.extend(flagged.iter().map(|item| match item.as_str() {
+                Some(text) => format!("  - {text}"),
+                None => format!("  - {item}"),
+            }));
+        }
+        out.join("\n")
+    }
+
+    /// What `--report` writes.
+    pub(super) fn report(
+        session: &str,
+        goal: &str,
+        specialists: &[String],
+        key_terms: &[String],
+        locked: &Locked,
+    ) -> Value {
+        json!({
+            "protocol": "accord",
+            "session": session,
+            "goal": goal,
+            "specialists": specialists,
+            "key_terms": key_terms,
+            "rounds": locked.rounds,
+            "contract": locked.contract,
+            "flagged_items": locked.contract["flagged_items"],
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn locked() -> Locked {
+            let contract = json!({
+                "status": "INTENT-LOCKED",
+                "roster": [{"identity": "ops"}, {"identity": "dev"}],
+                "problem_frame": [
+                    {"text": "a", "support": 2},
+                    {"text": "b", "support": 1}
+                ],
+                "glossary": [{"term": "latency", "status": "agreed"}],
+                "verifiable_objective": {"checks": [
+                    {"atom": "a", "criterion": "load test", "assigned_to": "ops"}
+                ]},
+                "flagged_items": ["coverage_untested: x"]
+            });
+            Locked {
+                contract,
+                rounds: 6,
+            }
+        }
+
+        #[test]
+        fn the_summary_says_what_was_locked_and_what_is_flagged() {
+            let text = summary(&locked());
+            assert!(
+                text.contains("locked the Intent Contract in 6 rounds"),
+                "{text}"
+            );
+            assert!(text.contains("Roster: ops, dev"));
+            assert!(text.contains("2 atoms, 1 confirmed by more than one specialist"));
+            assert!(text.contains("Glossary: latency (agreed)"));
+            assert!(text.contains("[ops] load test (for: a)"));
+            assert!(text.contains("  - coverage_untested: x"));
+        }
+
+        #[test]
+        fn a_contract_with_nothing_flagged_says_so() {
+            let mut run = locked();
+            run.contract["flagged_items"] = json!([]);
+            assert!(summary(&run).contains("Flagged items: none"));
+        }
+
+        #[test]
+        fn the_report_holds_the_run_and_the_whole_contract() {
+            let doc = report(
+                "s1",
+                "cut latency",
+                &["ops".to_string(), "dev".to_string()],
+                &["latency".to_string()],
+                &locked(),
+            );
+            assert_eq!(doc["protocol"], "accord");
+            assert_eq!(doc["session"], "s1");
+            assert_eq!(doc["goal"], "cut latency");
+            assert_eq!(doc["specialists"], json!(["ops", "dev"]));
+            assert_eq!(doc["key_terms"], json!(["latency"]));
+            assert_eq!(doc["contract"]["status"], "INTENT-LOCKED");
+            assert_eq!(doc["flagged_items"], json!(["coverage_untested: x"]));
+        }
+    }
+}
