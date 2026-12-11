@@ -652,10 +652,15 @@ fn relayed_reason(session_peer: &SessionPeer, did: &str) -> Option<String> {
 
 fn preview(s: &str, max: usize) -> String {
     // an ACCORD message opens with its delivery line, which says nothing a reader
-    // can use: what follows it is the request, or the reply
-    let first_line = s
+    // can use: what follows it is the request, or the reply. Only at the very
+    // start, as the library reads it.
+    let body = match s.strip_prefix("<accord-delivery") {
+        Some(rest) => rest.split_once('\n').map_or("", |(_, body)| body),
+        None => s,
+    };
+    let first_line = body
         .lines()
-        .find(|l| !l.trim().is_empty() && !l.starts_with("<accord-delivery"))
+        .find(|l| !l.trim().is_empty())
         .or_else(|| s.lines().find(|l| !l.trim().is_empty()))
         .unwrap_or(s);
     if first_line.len() > max {
@@ -1047,11 +1052,11 @@ impl AgentExecutor for AgentBridgeExecutor {
 
         let respond = async move {
             let started = std::time::Instant::now();
-            let response_text = if is_peer_handoff_packet(&prompt) {
+            let outcome: Result<String, String> = if is_peer_handoff_packet(&prompt) {
                 // Do not run the coding CLI on a peer handoff. The last run
                 // asked the model to "acknowledge" empty context; Claude
                 // died on stdin and Copilot said no files were shared.
-                format!("stored handoff ({})", preview(&prompt, 80))
+                Ok(format!("stored handoff ({})", preview(&prompt, 80)))
             } else {
                 let prompt_for_cli = prompt;
                 let conversation = conversation_key(sender_did.as_deref(), &context_id);
@@ -1063,11 +1068,31 @@ impl AgentExecutor for AgentBridgeExecutor {
                 })
                 .await
                 {
-                    Ok(Ok(text)) => text,
-                    Ok(Err(e)) => format!("agentbridge error: {e}"),
+                    Ok(Ok(text)) => Ok(text),
+                    Ok(Err(e)) => Err(format!("agentbridge error: {e}")),
                     Err(join_err) => {
-                        format!("agentbridge error: adapter task panicked: {join_err}")
+                        Err(format!("agentbridge error: adapter task panicked: {join_err}"))
                     }
+                }
+            };
+            let response_text = match outcome {
+                Ok(text) => text,
+                Err(reason) => {
+                    // A failed run is a failed task, not a reply that says so:
+                    // the caller sees the cause, not text it must parse.
+                    tracing::Span::current().record("a2a.outcome", "failed");
+                    return vec![Ok(StreamResponse::Task(Task {
+                        id: task_id,
+                        context_id,
+                        status: TaskStatus {
+                            state: TaskState::Failed,
+                            message: Some(Message::new(Role::Agent, vec![Part::text(reason)])),
+                            timestamp: None,
+                        },
+                        artifacts: None,
+                        history,
+                        metadata: None,
+                    }))];
                 }
             };
             let elapsed_ms = started.elapsed().as_millis();
@@ -2923,6 +2948,9 @@ mod tests {
         );
         // nothing else in it: the line is all there is
         assert_eq!(preview(line, 200), line);
+        // only at the very start: a body that quotes it keeps that line
+        assert_eq!(preview(&format!("see:\n{line}"), 200), "see:");
+        assert_eq!(preview(&format!("\n{line}\nx"), 200), line);
     }
 
     #[test]

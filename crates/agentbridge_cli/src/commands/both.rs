@@ -68,9 +68,7 @@ mod enabled {
             goal: &goal,
             ..concord_opts
         };
-        let Some(concord_report) = concord::open(&opts)? else {
-            return Ok(());
-        };
+        let concord_report = concord::open(&opts)?;
         if let Some(path) = report {
             let doc = combined_report(&outcome, accord_opts.goal, &concord_report)?;
             std::fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")

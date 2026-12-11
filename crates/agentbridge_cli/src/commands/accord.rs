@@ -8,8 +8,9 @@
 //! answers the requests of an initiator. `coordinate --protocol accord` drives
 //! a run with no model of its own and reports the locked Intent Contract. The
 //! specialists are reached as `coordinate` reaches a `slim:<name>` agent: a
-//! signed task per request, ACCORD's text as its body. See
-//! `agentbridge::accord`.
+//! signed task per request, ACCORD's text as its body. A specialist does not
+//! announce itself for discovery (`--dir-announce` is refused with `--protocol`),
+//! so the initiator reaches it by its SLIM name. See `agentbridge::accord`.
 
 const NOT_BUILT: &str =
     "this agentbridge was built without ACCORD: rebuild with `--features accord`";
@@ -36,7 +37,9 @@ pub struct CoordinateOptions<'a> {
     pub slim_endpoint: &'a str,
     pub session: Option<String>,
     pub report: Option<&'a str>,
-    /// dir-runtime to look the specialists up in, as for `coordinate`.
+    /// dir-runtime to look the specialists up in, as for `coordinate`. A
+    /// specialist started by `register --protocol accord` does not announce
+    /// itself there, so for now it is found only by its SLIM name.
     pub runtime: &'a str,
 }
 
@@ -99,8 +102,6 @@ mod enabled {
             runtime,
             ..
         } = opts;
-        let terms = clean_terms(key_terms)?;
-
         let session = session
             .clone()
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -115,7 +116,7 @@ mod enabled {
         let locked = initiator::run(
             &Brief {
                 specialists: &names,
-                key_terms: &terms,
+                key_terms,
                 task: goal,
             },
             &transport,
@@ -125,18 +126,9 @@ mod enabled {
         Ok(Outcome {
             session,
             specialists: names,
-            key_terms: terms,
+            key_terms: key_terms.to_vec(),
             locked,
         })
-    }
-
-    /// The key terms as the library takes them: trimmed, none of them empty.
-    fn clean_terms(key_terms: &[String]) -> anyhow::Result<Vec<String>> {
-        let terms: Vec<String> = key_terms.iter().map(|t| t.trim().to_string()).collect();
-        if terms.is_empty() || terms.iter().any(String::is_empty) {
-            anyhow::bail!("--key-terms needs at least one term, and no term can be empty");
-        }
-        Ok(terms)
     }
 
     /// The specialists, reached as `coordinate` reaches a `slim:` agent: one
@@ -266,11 +258,18 @@ mod enabled {
                 check["atom"].as_str().unwrap_or("?")
             ));
         }
-        if locked.flagged.is_empty() {
+        let flagged = contract["flagged_items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if flagged.is_empty() {
             out.push("Flagged items: none".to_string());
         } else {
             out.push("Flagged items:".to_string());
-            out.extend(locked.flagged.iter().map(|item| format!("  - {item}")));
+            out.extend(flagged.iter().map(|item| match item.as_str() {
+                Some(text) => format!("  - {text}"),
+                None => format!("  - {item}"),
+            }));
         }
         out.join("\n")
     }
@@ -285,7 +284,7 @@ mod enabled {
             "key_terms": outcome.key_terms,
             "rounds": outcome.locked.rounds,
             "contract": outcome.locked.contract,
-            "flagged_items": outcome.locked.flagged,
+            "flagged_items": outcome.locked.contract["flagged_items"],
         })
     }
 
@@ -309,7 +308,6 @@ mod enabled {
             });
             Locked {
                 contract,
-                flagged: vec!["coverage_untested: x".to_string()],
                 rounds: 6,
             }
         }
@@ -331,7 +329,7 @@ mod enabled {
         #[test]
         fn a_contract_with_nothing_flagged_says_so() {
             let mut run = locked();
-            run.flagged.clear();
+            run.contract["flagged_items"] = json!([]);
             assert!(summary(&run).contains("Flagged items: none"));
         }
 
@@ -353,14 +351,6 @@ mod enabled {
             assert_eq!(doc["key_terms"], json!(["latency"]));
             assert_eq!(doc["contract"]["status"], "INTENT-LOCKED");
             assert_eq!(doc["flagged_items"], json!(["coverage_untested: x"]));
-        }
-
-        #[test]
-        fn key_terms_are_trimmed_and_none_is_empty() {
-            let terms = ["  latency ".to_string(), "error rate".to_string()];
-            assert_eq!(clean_terms(&terms).unwrap(), ["latency", "error rate"]);
-            assert!(clean_terms(&[]).is_err());
-            assert!(clean_terms(&["latency".to_string(), "  ".to_string()]).is_err());
         }
     }
 }

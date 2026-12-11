@@ -60,9 +60,6 @@ pub enum Event<'a> {
 pub struct Locked {
     /// The locked Intent Contract.
     pub contract: Value,
-    /// What the contract flags: ambiguous terms, uncovered atoms, a list the
-    /// run could not test coverage against, replies that did not echo the check.
-    pub flagged: Vec<String>,
     /// The rounds of requests it took.
     pub rounds: usize,
 }
@@ -99,14 +96,7 @@ fn library(error: impl fmt::Display) -> Error {
 }
 
 fn names(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+    serde_json::from_value(value.clone()).unwrap_or_default()
 }
 
 /// Give one reply to the session. A reply that does not echo its check is asked
@@ -150,6 +140,18 @@ pub fn run(
     specialists: &dyn Specialists,
     progress: &mut dyn FnMut(Event<'_>),
 ) -> Result<Locked, Error> {
+    if brief.key_terms.iter().all(|term| term.trim().is_empty()) {
+        return Err(Error::Library(
+            "at least one key term is needed".to_string(),
+        ));
+    }
+    for (i, agent) in brief.specialists.iter().enumerate() {
+        if brief.specialists[..i].contains(agent) {
+            return Err(Error::Library(format!(
+                "specialist '{agent}' is listed twice"
+            )));
+        }
+    }
     let mut session = Session::new();
     let mut out = session
         .init(&InitArgs {
@@ -174,10 +176,12 @@ pub fn run(
         let requests: Vec<(String, String)> = awaiting
             .iter()
             .map(|agent| {
-                let request = out["messages"][agent.as_str()].as_str().unwrap_or_default();
-                (agent.clone(), request.to_string())
+                out["messages"][agent.as_str()]
+                    .as_str()
+                    .map(|request| (agent.clone(), request.to_string()))
+                    .ok_or_else(|| Error::Library(format!("no request for '{agent}'")))
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         progress(Event::Asking {
             phase: out["phase"].as_str().unwrap_or("?"),
             agents: &awaiting,
@@ -203,22 +207,8 @@ pub fn run(
 }
 
 fn locked(out: &Value, rounds: usize) -> Locked {
-    let contract = out["locked_intent_contract"].clone();
-    let flagged = contract["flagged_items"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .map(|item| match item.as_str() {
-                    Some(text) => text.to_string(),
-                    None => item.to_string(),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     Locked {
-        contract,
-        flagged,
+        contract: out["locked_intent_contract"].clone(),
         rounds,
     }
 }
@@ -228,6 +218,16 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::cell::RefCell;
+
+    /// What the contract flags.
+    fn flagged(locked: &Locked) -> Vec<String> {
+        locked.contract["flagged_items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(Value::to_string)
+            .collect()
+    }
 
     /// The list a request carries (`OBJECTIVE_CLAUSES`, ...).
     fn list_in(request: &str, label: &str) -> Vec<String> {
@@ -362,15 +362,13 @@ mod tests {
         assert!(checks.iter().all(|c| c["assigned_to"] == "ops"));
         // what could not be tested is said, and what could is not
         assert!(
-            locked
-                .flagged
+            flagged(&locked)
                 .iter()
                 .any(|f| f.contains("--required-knowledge")),
             "{:?}",
-            locked.flagged
+            flagged(&locked)
         );
-        assert!(!locked
-            .flagged
+        assert!(!flagged(&locked)
             .iter()
             .any(|f| f.contains("--objective-clauses")));
         // the run was told about each round, CLARIFY included
@@ -430,13 +428,30 @@ mod tests {
         assert!(refusals >= 1);
         assert_eq!(locked.contract["status"], "INTENT-LOCKED");
         assert!(
-            locked
-                .flagged
+            flagged(&locked)
                 .iter()
                 .any(|f| f.contains("unverified_reply")),
             "{:?}",
-            locked.flagged
+            flagged(&locked)
         );
+    }
+
+    #[test]
+    fn a_run_needs_a_key_term_and_distinct_specialists() {
+        let (specialists, _) = pair();
+        let script = Script::default();
+        for terms in [vec![], vec![" ".to_string()]] {
+            let error = run(&brief(&specialists, &terms), &script, &mut |_| {}).unwrap_err();
+            assert!(error.to_string().contains("key term"), "{error}");
+        }
+        let twice = vec!["ops".to_string(), "ops".to_string()];
+        let terms = vec!["latency".to_string()];
+        let error = run(&brief(&twice, &terms), &script, &mut |_| {}).unwrap_err();
+        assert!(
+            error.to_string().contains("'ops' is listed twice"),
+            "{error}"
+        );
+        assert!(script.asked.borrow().is_empty());
     }
 
     #[test]
