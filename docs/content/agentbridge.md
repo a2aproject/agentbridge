@@ -291,10 +291,12 @@ can't sign a task of its own. Start the listener with
   `--binding` and `--human-key` are refused there: the listener picks the
   address and the human binding.
 - The listener sends only to the DIDs in `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
-  (comma-separated), or in `SLIM_MEMBER_DIDS` when that is unset. `--to` may
-  name a listener on this host, whose lease gives the DID, but the list holds
-  DIDs only: the harness can write the leases, and the listener's startup line
-  says when it skipped an entry that isn't one. It sends over SLIM only,
+  (comma-separated); unset, it sends to no one. `--to` may name a listener on
+  this host, whose lease gives the DID, but the list holds DIDs only: the
+  harness can write the leases, and the listener's startup line says when it
+  skipped an entry that isn't one. Under closed admission a peer must be in
+  `SLIM_MEMBER_DIDS` too, and the startup line says how many on the list
+  aren't. It sends over SLIM only,
   through its own SLIM node, whatever node a lease or dir-runtime names: the
   node sees the listener's SLIM credentials, and the harness can write leases.
   A peer with only a unicast address is refused. The verifier is pinned to the
@@ -603,8 +605,8 @@ Controls:
   incoming tasks.
 - The harness never gets the agent's key. With `AGENTBRIDGE_HARNESS_DELEGATE=1`
   it can still have the listener send tasks as its agent while a task runs,
-  but only to the peers `AGENTBRIDGE_HARNESS_DELEGATE_PEERS` (or
-  `SLIM_MEMBER_DIDS`) lists ([Delegating from a listener's harness](#delegating-from-a-listeners-harness)).
+  but only to the peers `AGENTBRIDGE_HARNESS_DELEGATE_PEERS` lists
+  ([Delegating from a listener's harness](#delegating-from-a-listeners-harness)).
 - Only expose the listener to trusted SLIM peers (`SLIM_MEMBER_DIDS` decides
   *who* may send a task; the sandbox decides *what* it can do once it runs).
 - Keep the SLIM node on loopback (`127.0.0.1`) for local demos; only bind a

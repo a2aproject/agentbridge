@@ -39,8 +39,8 @@ use super::delegate::{self, Delivery, Sender};
 
 /// Turns onward sends for the harness on (`1` or `true`).
 pub(crate) const ENABLE_ENV: &str = "AGENTBRIDGE_HARNESS_DELEGATE";
-/// The DIDs the listener sends to for its harness, comma-separated.
-/// `SLIM_MEMBER_DIDS` when unset or blank.
+/// The DIDs the listener sends to for its harness, comma-separated. Unset or
+/// blank: none.
 pub(crate) const PEERS_ENV: &str = "AGENTBRIDGE_HARNESS_DELEGATE_PEERS";
 /// Longest request a harness may send.
 const MAX_REQUEST_BYTES: usize = 4 << 20;
@@ -101,6 +101,9 @@ pub(crate) struct Settings {
     allowed: Vec<String>,
     /// Entries on the list that aren't DIDs, skipped.
     ignored: usize,
+    /// DIDs on the list closed admission can't reach: not in
+    /// `SLIM_MEMBER_DIDS`.
+    not_members: usize,
 }
 
 impl Settings {
@@ -110,10 +113,14 @@ impl Settings {
         if !enabled(std::env::var(ENABLE_ENV).ok().as_deref()) {
             return None;
         }
-        let (allowed, ignored) = allowed_peers(
-            std::env::var(PEERS_ENV).ok().as_deref(),
-            std::env::var("SLIM_MEMBER_DIDS").ok().as_deref(),
-        );
+        let (allowed, ignored) = allowed_peers(std::env::var(PEERS_ENV).ok().as_deref());
+        let open = agentbridge_transport_slim::auth::slim_admission_from_env().ok()
+            == Some(agentbridge_transport_slim::auth::SlimAdmission::Open);
+        let not_members = if open {
+            0
+        } else {
+            not_members(&allowed, std::env::var("SLIM_MEMBER_DIDS").ok().as_deref())
+        };
         Some(Self {
             agent_id: agent_id.to_string(),
             endpoint: slim_endpoint
@@ -122,16 +129,24 @@ impl Settings {
                 .unwrap_or_else(|| "127.0.0.1:47357".to_string()),
             allowed,
             ignored,
+            not_members,
         })
     }
 
     /// One line for the listener's startup log.
     pub(crate) fn describe(&self) -> String {
         let n = self.allowed.len();
-        let mut line = format!(
-            "onward sends for the harness: on, to {n} DID{} ({PEERS_ENV} or SLIM_MEMBER_DIDS)",
-            if n == 1 { "" } else { "s" }
-        );
+        let mut line = if n == 0 {
+            format!(
+                "onward sends for the harness: on, but {PEERS_ENV} lists no DIDs, so it sends \
+                 to no one"
+            )
+        } else {
+            format!(
+                "onward sends for the harness: on, to {n} DID{} ({PEERS_ENV})",
+                if n == 1 { "" } else { "s" }
+            )
+        };
         if self.ignored > 0 {
             let what = if self.ignored == 1 {
                 "entry that isn't a DID"
@@ -141,6 +156,14 @@ impl Settings {
             line.push_str(&format!(
                 "; skipped {} {what}: list DIDs, not names",
                 self.ignored
+            ));
+        }
+        if self.not_members > 0 {
+            let what = if self.not_members == 1 { "isn't" } else { "aren't" };
+            line.push_str(&format!(
+                "; {} of them {what} in SLIM_MEMBER_DIDS, which closed admission needs to \
+                 reach them",
+                self.not_members
             ));
         }
         line
@@ -167,14 +190,11 @@ fn enabled(raw: Option<&str>) -> bool {
         .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
-/// The DIDs on the list: [`PEERS_ENV`], else `SLIM_MEMBER_DIDS`, in the form a
-/// request's `to` is compared in. Entries that aren't DIDs are skipped: a name
-/// would be only as good as the leases in `AGENTBRIDGE_TMP_DIR`, which the
-/// harness can write.
-fn allowed_peers(peers: Option<&str>, members: Option<&str>) -> (Vec<String>, usize) {
+/// The DIDs on [`PEERS_ENV`], in the form a request's `to` is compared in.
+/// Entries that aren't DIDs are skipped: a name would be only as good as the
+/// leases in `AGENTBRIDGE_TMP_DIR`, which the harness can write.
+fn allowed_peers(peers: Option<&str>) -> (Vec<String>, usize) {
     let entries: Vec<&str> = peers
-        .filter(|p| !p.trim().is_empty())
-        .or(members)
         .unwrap_or("")
         .split(',')
         .map(str::trim)
@@ -183,6 +203,16 @@ fn allowed_peers(peers: Option<&str>, members: Option<&str>) -> (Vec<String>, us
     let allowed: Vec<String> = entries.iter().filter_map(|s| parse_peer_did(s)).collect();
     let ignored = entries.len() - allowed.len();
     (allowed, ignored)
+}
+
+/// How many of `allowed` aren't in `members` (`SLIM_MEMBER_DIDS`).
+fn not_members(allowed: &[String], members: Option<&str>) -> usize {
+    let members: Vec<String> = members
+        .unwrap_or("")
+        .split(',')
+        .filter_map(|s| parse_peer_did(s.trim()))
+        .collect();
+    allowed.iter().filter(|did| !members.contains(did)).count()
 }
 
 /// The context of an onward send, one per inbound conversation (caller and
@@ -265,8 +295,7 @@ impl Task {
         let inbound = &self.inbound_task;
         if self.settings.allowed.is_empty() {
             return Err(format!(
-                "{PEERS_ENV} and SLIM_MEMBER_DIDS list no DIDs, so this listener sends to no \
-                 one for its harness"
+                "{PEERS_ENV} lists no DIDs, so this listener sends to no one for its harness"
             ));
         }
         // The DID first, from a lease for a name: nothing is looked up in the
@@ -290,7 +319,7 @@ impl Task {
             );
             return Err(format!(
                 "'{}' ({did}) isn't a peer this listener sends to for its harness: {PEERS_ENV} \
-                 (or else SLIM_MEMBER_DIDS) lists those",
+                 lists those",
                 request.to
             ));
         }
@@ -766,6 +795,7 @@ mod tests {
                 endpoint: "127.0.0.1:1".to_string(),
                 allowed,
                 ignored: 0,
+                not_members: 0,
             },
             token: "t0ken".to_string(),
             inbound_task: "task-1".to_string(),
@@ -795,25 +825,32 @@ mod tests {
     }
 
     #[test]
-    fn the_peers_are_dids_and_default_to_the_member_list() {
+    fn the_peers_are_the_dids_listed() {
         let peers = format!("{A}, spec ,");
-        assert_eq!(allowed_peers(Some(&peers), Some(B)), (vec![A.to_string()], 1));
-        let members = format!("{A},{B}");
-        assert_eq!(allowed_peers(None, Some(&members)), (vec![A.to_string(), B.to_string()], 0));
-        assert_eq!(allowed_peers(Some("  "), Some(B)), (vec![B.to_string()], 0));
-        assert_eq!(allowed_peers(None, None), (Vec::new(), 0));
+        assert_eq!(allowed_peers(Some(&peers)), (vec![A.to_string()], 1));
+        // Nothing listed is no one, whatever SLIM_MEMBER_DIDS holds.
+        assert_eq!(allowed_peers(Some("  ")), (Vec::new(), 0));
+        assert_eq!(allowed_peers(None), (Vec::new(), 0));
         // A member-spec entry is kept as the DID a request is compared with.
         let spec = format!("did:{A}");
-        assert_eq!(allowed_peers(Some(&spec), None), (vec![A.to_string()], 0));
-        let settings = |ignored| Settings {
+        assert_eq!(allowed_peers(Some(&spec)), (vec![A.to_string()], 0));
+        let members = format!("did:{A},spec");
+        assert_eq!(not_members(&[A.to_string(), B.to_string()], Some(&members)), 1);
+        assert_eq!(not_members(&[A.to_string()], None), 1);
+        let settings = |allowed: &[&str], ignored, not_members| Settings {
             agent_id: "a".to_string(),
             endpoint: "e".to_string(),
-            allowed: vec![A.to_string()],
+            allowed: allowed.iter().map(|s| s.to_string()).collect(),
             ignored,
+            not_members,
         };
-        assert!(!settings(0).describe().contains("skipped"));
-        assert!(settings(1).describe().contains("skipped 1 entry that isn't a DID"));
-        assert!(settings(2).describe().contains("skipped 2 entries that aren't DIDs"));
+        assert!(!settings(&[A], 0, 0).describe().contains("skipped"));
+        assert!(settings(&[A], 1, 0).describe().contains("skipped 1 entry that isn't a DID"));
+        assert!(settings(&[A], 2, 0).describe().contains("skipped 2 entries that aren't DIDs"));
+        assert!(settings(&[], 0, 0).describe().contains("lists no DIDs, so it sends to no one"));
+        let line = settings(&[A, B], 0, 1).describe();
+        assert!(line.contains("1 of them isn't in SLIM_MEMBER_DIDS"), "{line}");
+        assert!(settings(&[A, B], 0, 2).describe().contains("2 of them aren't in"));
     }
 
     #[test]
@@ -975,19 +1012,21 @@ mod tests {
 
     #[test]
     fn the_settings_come_from_the_environment() {
-        let members = format!("{A},spec");
+        let peers = format!("{A},{B},spec");
         let env = Env::set(&[
             (ENABLE_ENV, None),
-            (PEERS_ENV, None),
-            ("SLIM_MEMBER_DIDS", os(&members)),
+            (PEERS_ENV, os(&peers)),
+            ("SLIM_MEMBER_DIDS", os(A)),
+            ("AGENTBRIDGE_SLIM_ADMISSION", None),
             ("SLIM_ENDPOINT", None),
         ]);
         assert_eq!(Settings::from_env("initiator", None), None);
         drop(env);
-        let _env = Env::set(&[
+        let env = Env::set(&[
             (ENABLE_ENV, os("1")),
-            (PEERS_ENV, None),
-            ("SLIM_MEMBER_DIDS", os(&members)),
+            (PEERS_ENV, os(&peers)),
+            ("SLIM_MEMBER_DIDS", os(A)),
+            ("AGENTBRIDGE_SLIM_ADMISSION", None),
             ("SLIM_ENDPOINT", None),
         ]);
         let settings = Settings::from_env("initiator", None).unwrap();
@@ -996,10 +1035,21 @@ mod tests {
             Settings {
                 agent_id: "initiator".to_string(),
                 endpoint: "127.0.0.1:47357".to_string(),
-                allowed: vec![A.to_string()],
+                allowed: vec![A.to_string(), B.to_string()],
                 ignored: 1,
+                not_members: 1,
             }
         );
+        // Open admission reaches a DID that isn't a member.
+        drop(env);
+        let _env = Env::set(&[
+            (ENABLE_ENV, os("1")),
+            (PEERS_ENV, os(&peers)),
+            ("SLIM_MEMBER_DIDS", None),
+            ("AGENTBRIDGE_SLIM_ADMISSION", os("open")),
+            ("SLIM_ENDPOINT", None),
+        ]);
+        assert_eq!(Settings::from_env("initiator", None).unwrap().not_members, 0);
         let flag = Settings::from_env("initiator", Some("node:1")).unwrap();
         assert_eq!(flag.endpoint, "node:1");
         std::env::set_var("SLIM_ENDPOINT", "env:2");
@@ -1147,6 +1197,7 @@ mod tests {
             endpoint: "127.0.0.1:1".to_string(),
             allowed: vec![A.to_string()],
             ignored: 0,
+            not_members: 0,
         };
         let broker = Broker::start(settings, "task-1", "did:key:zCaller ctx-1").unwrap();
         let env = broker.env();

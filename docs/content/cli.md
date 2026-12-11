@@ -56,8 +56,7 @@ several agents that peers can tell apart.
 
 With `AGENTBRIDGE_HARNESS_DELEGATE=1`, the harness running a task can have the
 listener send tasks as its agent, to the peers in
-`AGENTBRIDGE_HARNESS_DELEGATE_PEERS` (else `SLIM_MEMBER_DIDS`), while the key
-stays with the listener; see
+`AGENTBRIDGE_HARNESS_DELEGATE_PEERS`, while the key stays with the listener; see
 [Delegating from a listener's harness](agentbridge.md#delegating-from-a-listeners-harness).
 
 A listener also needs a gate on who may send it tasks. `--slim-endpoint` under
