@@ -46,8 +46,11 @@ pub(crate) const PEERS_ENV: &str = "AGENTBRIDGE_HARNESS_DELEGATE_PEERS";
 const MAX_REQUEST_BYTES: usize = 4 << 20;
 /// How long a harness has to send its whole request, and to read the answer.
 const IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-/// How often a request being read looks whether the task has ended.
-const READ_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+/// How often a request being read, or an answer being written, looks whether
+/// the task has ended.
+const IO_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+/// The first wait for the harness to make room for more of the answer.
+const WRITE_PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
 const TASK_ENDED: &str = "the task this harness was started for has ended";
 /// How often the accept loop looks whether the task has ended.
 const ACCEPT_POLL: std::time::Duration = std::time::Duration::from_millis(25);
@@ -617,10 +620,8 @@ fn serve(listener: UnixListener, task: Arc<Task>, dir: PathBuf) {
 }
 
 fn answer_connection(stream: UnixStream, task: &Task) {
-    use std::io::Write as _;
     // An accepted socket may inherit the listener's non-blocking mode.
     let _ = stream.set_nonblocking(false);
-    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     let answer = match read_request(&stream, &task.ended, IO_TIMEOUT, MAX_REQUEST_BYTES) {
         Ok(line) => match serde_json::from_str::<Request>(&line) {
             Ok(request) => task.answer(request),
@@ -631,7 +632,51 @@ fn answer_connection(stream: UnixStream, task: &Task) {
     // An answer is strings and numbers: it always serializes.
     let mut reply = serde_json::to_vec(&answer).unwrap_or_default();
     reply.push(b'\n');
-    let _ = (&stream).write_all(&reply);
+    let _ = write_answer(&stream, &reply, &task.ended, IO_TIMEOUT);
+}
+
+/// Write `answer` whole, within `timeout` however slowly the harness reads
+/// it, and only while the task runs.
+fn write_answer(
+    mut stream: &UnixStream,
+    answer: &[u8],
+    ended: &AtomicBool,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    use std::io::ErrorKind::{Interrupted, WouldBlock};
+    use std::io::Write as _;
+    // Not a blocking write with a timeout: that waits on for as long as the
+    // reader takes a byte now and then.
+    stream
+        .set_nonblocking(true)
+        .map_err(|e| format!("couldn't write the answer: {e}"))?;
+    let deadline = std::time::Instant::now() + timeout;
+    let mut rest = answer;
+    // Doubled, up to IO_POLL, while the harness reads nothing.
+    let mut pause = WRITE_PAUSE;
+    while !rest.is_empty() {
+        if ended.load(Ordering::SeqCst) {
+            return Err(TASK_ENDED.to_string());
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(format!("the answer was not read within {timeout:?}"));
+        }
+        match stream.write(rest) {
+            Ok(0) => return Err("the harness stopped reading the answer".to_string()),
+            Ok(n) => {
+                rest = &rest[n..];
+                pause = WRITE_PAUSE;
+            }
+            Err(e) if e.kind() == Interrupted => {}
+            Err(e) if e.kind() == WouldBlock => {
+                std::thread::sleep(pause.min(left));
+                pause = (pause * 2).min(IO_POLL);
+            }
+            Err(e) => return Err(format!("couldn't write the answer: {e}")),
+        }
+    }
+    Ok(())
 }
 
 /// The request's line: at most `max` bytes, all within `timeout` however
@@ -655,7 +700,7 @@ fn read_request(
         if left.is_zero() {
             return Err(format!("no whole request within {timeout:?}"));
         }
-        let _ = stream.set_read_timeout(Some(left.min(READ_POLL)));
+        let _ = stream.set_read_timeout(Some(left.min(IO_POLL)));
         let n = match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => n,
@@ -1430,6 +1475,63 @@ mod tests {
         let started = Instant::now();
         assert_eq!(
             read_request(&ours, &ended, Duration::from_secs(30), 64).unwrap_err(),
+            TASK_ENDED
+        );
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        ender.join().unwrap();
+    }
+
+    #[test]
+    fn an_answer_is_written_in_time_while_the_task_runs() {
+        use std::io::Read as _;
+        use std::time::{Duration, Instant};
+        let running = AtomicBool::new(false);
+        let answer = vec![b'x'; 1 << 20];
+        // Read whole.
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            theirs.read_to_end(&mut got).map(|_| got.len())
+        });
+        write_answer(&ours, &answer, &running, Duration::from_secs(30)).unwrap();
+        drop(ours);
+        assert_eq!(reader.join().unwrap().unwrap(), answer.len());
+        // Read a byte at a time: refused at the deadline, well before the
+        // reader stops.
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let trickle = std::thread::spawn({
+            let stop = Arc::clone(&stop);
+            move || {
+                let mut byte = [0u8; 1];
+                for _ in 0..100 {
+                    if stop.load(Ordering::SeqCst) || !matches!(theirs.read(&mut byte), Ok(1)) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        });
+        let started = Instant::now();
+        let err = write_answer(&ours, &answer, &running, Duration::from_millis(300)).unwrap_err();
+        assert!(err.contains("not read within 300ms"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        stop.store(true, Ordering::SeqCst);
+        drop(ours);
+        trickle.join().unwrap();
+        // The task ending stops a write under way.
+        let ended = Arc::new(AtomicBool::new(false));
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let ender = std::thread::spawn({
+            let ended = Arc::clone(&ended);
+            move || {
+                std::thread::sleep(Duration::from_millis(50));
+                ended.store(true, Ordering::SeqCst);
+            }
+        });
+        let started = Instant::now();
+        assert_eq!(
+            write_answer(&ours, &answer, &ended, Duration::from_secs(30)).unwrap_err(),
             TASK_ENDED
         );
         assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
