@@ -158,10 +158,9 @@ See [ASSEMBLY and CONVERGE](assembly-converge.md).
 
 `register` and `coordinate` take `--protocol` to run one of the
 [IoC](https://github.com/ioc-project/cognition-protocols) group protocols
-instead of the default behaviour. Each is behind a cargo feature that the
-default build leaves out (`cargo build --features concord,accord`), and `--protocol`
-takes one value: `concord`, `accord`, or `both`, which runs ACCORD and then
-CONCORD (see below). The protocol's guidance comes from its library; agentbridge
+instead of the default behaviour. `--protocol` takes one value: `concord`,
+`accord`, or `both`, which runs ACCORD and then CONCORD (see below). The
+protocol's guidance comes from its library; agentbridge
 only carries the messages.
 
 | | CONCORD | ACCORD |
@@ -212,8 +211,7 @@ How ACCORD runs:
   type on the wire for now. A specialist has no reply timeout, as in the
   coordination patterns.
 
-`--protocol both` runs ACCORD and then CONCORD on the same task, and needs a
-build with both features:
+`--protocol both` runs ACCORD and then CONCORD on the same task:
 
 ```bash
 agentbridge register --protocol both --name microservices --tool claude-code \

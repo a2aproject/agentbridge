@@ -201,13 +201,12 @@ enum Cmd {
         /// Run a protocol. `concord`: take part in a group instead of serving
         /// prompts, negotiating one outcome with the other members over A2A
         /// Collaborate, with this tool as the model. Needs --slim-endpoint and
-        /// --peer-agent-ids, and a build with the `concord` feature.
+        /// --peer-agent-ids.
         /// `accord`: serve prompts as an ACCORD specialist, answering the
         /// requests of an initiator as the protocol's guidance says and any
-        /// other prompt as usual. Needs --slim-endpoint, and a build with the
-        /// `accord` feature. `both`: be an ACCORD specialist and a CONCORD
-        /// member, in one process that ends when the CONCORD run does; needs
-        /// both sets of flags and both features.
+        /// other prompt as usual. Needs --slim-endpoint. `both`: be an ACCORD
+        /// specialist and a CONCORD member, in one process that ends when the
+        /// CONCORD run does; needs both sets of flags.
         #[arg(
             long,
             value_enum,
@@ -875,11 +874,6 @@ fn main() {
             } else {
                 Ok(())
             }
-            .and_then(|()| match protocol {
-                Some(commands::protocol::Protocol::Accord) => commands::accord::ensure_enabled(),
-                Some(commands::protocol::Protocol::Both) => commands::both::ensure_enabled(),
-                _ => Ok(()),
-            })
             .and_then(|()| match name.as_deref() {
                 Some(name) => commands::register::validate_agent_name(name),
                 None => Ok(()),

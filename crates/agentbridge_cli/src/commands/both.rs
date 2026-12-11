@@ -13,31 +13,8 @@
 use super::accord;
 use super::concord;
 
-const NOT_BUILT: &str =
-    "this agentbridge was built without ACCORD or CONCORD: rebuild with `--features accord,concord`";
-
-/// Whether this build can run `--protocol both`: the error says how to get it
-/// when it cannot.
-pub fn ensure_enabled() -> anyhow::Result<()> {
-    if cfg!(all(feature = "accord", feature = "concord")) {
-        Ok(())
-    } else {
-        anyhow::bail!(NOT_BUILT)
-    }
-}
-
-#[cfg(all(feature = "accord", feature = "concord"))]
 pub use enabled::coordinate;
 
-#[cfg(not(all(feature = "accord", feature = "concord")))]
-pub fn coordinate(
-    _: accord::CoordinateOptions<'_>,
-    _: concord::CoordinateOptions<'_>,
-) -> anyhow::Result<()> {
-    ensure_enabled()
-}
-
-#[cfg(all(feature = "accord", feature = "concord"))]
 mod enabled {
     use anyhow::Context;
     use serde_json::{json, Value};

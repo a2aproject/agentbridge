@@ -77,7 +77,6 @@ impl<'a> ListenerOptions<'a> {
 static STOP: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 /// End the listener, as Ctrl-C does.
-#[cfg(feature = "concord")]
 pub fn request_stop() {
     STOP.notify_one();
 }
@@ -348,13 +347,10 @@ pub fn work_dir(command: Option<&str>) -> PathBuf {
 }
 
 /// `adapter`, answering ACCORD requests as the guidance says when `accord`.
-/// Only a build with the `accord` feature can be asked to.
 fn as_specialist(adapter: Arc<dyn CliAdapter>, accord: bool) -> Arc<dyn CliAdapter> {
-    #[cfg(feature = "accord")]
     if accord {
         return Arc::new(agentbridge::accord::specialist::Specialist::new(adapter));
     }
-    let _ = accord;
     adapter
 }
 

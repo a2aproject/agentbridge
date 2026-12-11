@@ -1228,7 +1228,6 @@ pub(crate) fn slim_peer_config(
 
 /// How to reach each agent a list of `slim:` specs names, as `coordinate`
 /// resolves them: on this host's leases, else on what `runtime` reports.
-#[cfg(feature = "accord")]
 pub(crate) fn slim_peer_configs(
     specs: &[String],
     slim_endpoint: &str,
