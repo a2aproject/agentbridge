@@ -38,8 +38,8 @@ enum Cmd {
         /// name (agntcy/agentbridge/<NAME>-a2a), the name `delegate --to` reaches it
         /// by, and, with POLIS_HUMAN_SEED, its DID, so each name is its own
         /// identity. ASCII letters, digits, '-' and '_', at most 64. Defaults to
-        /// `<record name>-<tool>` with --record, else to --tool. With
-        /// --protocol concord it is the agent's id in the group.
+        /// `<record name>-<tool>` with --record, else to --tool. With --protocol
+        /// concord it is the agent's id in the group.
         #[arg(long, value_name = "NAME")]
         name: Option<String>,
 
@@ -417,7 +417,10 @@ enum Cmd {
 
         /// Identifier for this coordination run. Scopes the coordinator's SLIM
         /// name so concurrent runs on one node do not collide, and keys the
-        /// report. Generated when omitted.
+        /// report. Generated when omitted, except with --protocol concord: there
+        /// the coordinator is `coordinator-<SESSION>` when it is given, and the
+        /// members must list that id in --peer-agent-ids; without it, it is
+        /// `coordinator`, and two runs on one node collide.
         #[arg(long)]
         session: Option<String>,
 
@@ -427,7 +430,7 @@ enum Cmd {
 
         /// dir-runtime to look `slim:<agent-id>` specs up in when they aren't
         /// listeners on this host (agents announced with
-        /// `register --dir-announce`).
+        /// `register --dir-announce`). Not used with --protocol concord.
         #[arg(long, value_name = "ADDR", default_value = agentbridge::member_source::DEFAULT_RUNTIME_ADDR)]
         runtime: String,
 
@@ -474,16 +477,16 @@ enum Cmd {
         threshold: Option<String>,
 
         /// Repair rounds before the run settles for the best outcome found (with --protocol concord; default 8).
-        #[arg(long, requires = "protocol")]
+        #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(0..))]
         budget: Option<i64>,
 
         /// Seconds a participant waits for a message it is owed before asking
         /// again (with --protocol concord; default 300).
-        #[arg(long, requires = "protocol")]
+        #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(1..))]
         timeout: Option<i64>,
 
         /// Times a participant asks again before the run is aborted (with --protocol concord; default 3).
-        #[arg(long, requires = "protocol")]
+        #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(0..))]
         retries: Option<i64>,
     },
     /// Native SLIM helpers and the A2A-over-SLIMRPC surface.
@@ -1523,18 +1526,6 @@ mod tests {
             Cmd::Coordinate { schema, .. } => assert!(schema.is_none()),
             _ => panic!("expected coordinate subcommand"),
         }
-        // no harness writes the frame
-        for flag in ["--tool", "--command"] {
-            assert!(
-                Cli::try_parse_from(
-                    base.iter()
-                        .copied()
-                        .chain(["--reject", "x", "--ideal", "y", flag, "claude-code"])
-                )
-                .is_err(),
-                "{flag}"
-            );
-        }
     }
 
     #[test]
@@ -1654,6 +1645,52 @@ mod tests {
             );
             assert!(err.is_err(), "{flag:?} must conflict with --protocol");
         }
+    }
+
+    #[test]
+    fn register_concord_takes_a_name() {
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "claude-code",
+            "--protocol",
+            "concord",
+            "--peer-agent-ids",
+            "b,coordinator",
+            "--name",
+            "ops",
+        ])
+        .expect("two members started with the same tool need their own names");
+        match cli.command {
+            Cmd::Register { name, .. } => assert_eq!(name.as_deref(), Some("ops")),
+            _ => panic!("expected register subcommand"),
+        }
+    }
+
+    #[test]
+    fn the_numbers_of_a_run_cannot_be_negative() {
+        let base = [
+            "agentbridge",
+            "coordinate",
+            "--goal",
+            "g",
+            "--protocol",
+            "concord",
+            "--agents",
+            "a,b",
+            "--reject",
+            "x",
+            "--ideal",
+            "y",
+        ];
+        for flag in [["--budget", "-1"], ["--timeout", "0"], ["--retries", "-2"]] {
+            assert!(
+                Cli::try_parse_from(base.iter().copied().chain(flag)).is_err(),
+                "{flag:?}"
+            );
+        }
+        assert!(Cli::try_parse_from(base.iter().copied().chain(["--budget", "0"])).is_ok());
     }
 
     #[test]

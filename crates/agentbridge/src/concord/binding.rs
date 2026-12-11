@@ -12,16 +12,13 @@
 //!
 //! The media type comes from `ioc_concord::a2a_binding`, so it cannot drift from
 //! the library. What stays here is what needs the A2A SDK: building and
-//! reading `Part`s and `Message`s, and the typed AgentCard skill.
+//! reading `Part`s and `Message`s.
 
-use a2a::{AgentSkill, Message, Part, PartContent, Role};
+use a2a::{Message, Part, PartContent, Role};
 use ioc_concord::a2a_binding as binding;
 
 /// Media type of a Part that carries a CONCORD message.
 pub const MEDIA_TYPE: &str = binding::MEDIA_TYPE;
-
-/// Id of the AgentCard skill of an agent that takes part in CONCORD runs.
-pub const SKILL_ID: &str = binding::SKILL_ID;
 
 /// The Part for one CONCORD message. `text` goes in as it is: the binding
 /// forbids paraphrasing or reformatting it.
@@ -49,14 +46,6 @@ pub fn texts(message: &Message) -> Vec<String> {
             PartContent::Url(_) | PartContent::Data(_) => None,
         })
         .collect()
-}
-
-/// The AgentCard skill that an agent implementing the participant role must
-/// advertise: the library's skill object, as the SDK type. Nothing calls it
-/// yet; `register` will, when it advertises the skill.
-pub fn participant_skill() -> AgentSkill {
-    serde_json::from_value(binding::skill())
-        .expect("the skill of ioc_concord::a2a_binding is an AgentCard skill")
 }
 
 #[cfg(test)]
@@ -127,19 +116,5 @@ mod tests {
             part,
             serde_json::json!({"text": XML, "mediaType": MEDIA_TYPE})
         );
-    }
-
-    #[test]
-    fn the_skill_is_the_one_of_the_library() {
-        let skill = serde_json::to_value(participant_skill()).unwrap();
-        let want = binding::skill();
-        assert_eq!(
-            skill.as_object().unwrap().len(),
-            want.as_object().unwrap().len()
-        );
-        for (key, value) in want.as_object().unwrap() {
-            assert_eq!(&skill[key.as_str()], value, "{key}");
-        }
-        assert_eq!(participant_skill().id, SKILL_ID);
     }
 }
