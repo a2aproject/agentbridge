@@ -298,8 +298,9 @@ fn running_candidates(stdout: &[u8]) -> Result<Vec<CandidateMember>, String> {
 const AGENT_TYPE_LABEL: &str = "org.agntcy/agent-type";
 
 /// The agentbridge listener a dir-runtime workload describes: labelled
-/// `org.agntcy/agent-type=a2a`, with its DID, A2A binding and SLIM endpoint in
-/// the annotations `register --dir-announce` writes.
+/// `org.agntcy/agent-type=a2a`, with its SLIM endpoint and A2A binding from
+/// its locators or from the annotations `register --dir-announce` writes, and
+/// its DID from whichever of the two carries one.
 fn candidate_from_workload(workload: &Value) -> Option<CandidateMember> {
     let text = |map: &str, key: &str| {
         workload
@@ -313,8 +314,6 @@ fn candidate_from_workload(workload: &Value) -> Option<CandidateMember> {
     // Everything here is written by the workload about itself: take only
     // what can't smuggle extra entries into SLIM_MEMBER_DIDS, rows into
     // `list`, or a NUL into the environment.
-    let did = text("annotations", crate::local_registry::IDENTITY_ANNOTATION)
-        .filter(|did| is_plain_did(did))?;
     let name = workload
         .get("name")
         .and_then(Value::as_str)
@@ -323,20 +322,16 @@ fn candidate_from_workload(workload: &Value) -> Option<CandidateMember> {
         .and_then(|b| A2ABinding::parse_unicast(b).ok());
     // The endpoint as given to register, scheme included; the `slim://`
     // locator only keeps host:port.
-    let slim_endpoint = text(
+    let mut slim_endpoint = text(
         "annotations",
         crate::local_registry::SLIM_ENDPOINT_ANNOTATION,
     )
-    .filter(|endpoint| is_plain_endpoint(endpoint));
+    .filter(|endpoint| is_plain_endpoint(endpoint))
+    .map(str::to_string);
+    let mut slim_name: Option<String> = None;
+    let mut a2a_url: Option<String> = None;
+    let mut a2a_binding: Option<A2ABinding> = None;
 
-    let mut candidate = CandidateMember {
-        name: name.to_string(),
-        did: did.to_string(),
-        slim_endpoint: slim_endpoint.map(str::to_string),
-        a2a_url: None,
-        a2a_binding: None,
-        slim_name: None,
-    };
     for locator in workload.get("locators").and_then(Value::as_array)? {
         let protocol = locator.get("protocol").and_then(Value::as_str);
         let Some(url) = locator.get("url").and_then(Value::as_str) else {
@@ -348,24 +343,46 @@ fn candidate_from_workload(workload: &Value) -> Option<CandidateMember> {
             Some("slim") => {
                 let (node, name) = slim_url_parts(url)
                     .unwrap_or_else(|| (url.split('/').next().unwrap_or(url), None));
-                candidate.slim_name = candidate.slim_name.take().or(name);
-                if candidate.slim_endpoint.is_none() && is_plain_endpoint(node) {
-                    candidate.slim_endpoint = Some(node.to_string());
+                slim_name = slim_name.take().or(name);
+                if slim_endpoint.is_none() && is_plain_endpoint(node) {
+                    slim_endpoint = Some(node.to_string());
                 }
             }
             // The first unicast locator is the A2A listener; a later `http`
             // one is the card listener.
-            Some(_) if candidate.a2a_url.is_none() && binding.is_some() && is_http_url(url) => {
-                candidate.a2a_url = Some(url.to_string());
-                candidate.a2a_binding = binding;
+            Some(_) if a2a_url.is_none() && binding.is_some() && is_http_url(url) => {
+                a2a_url = Some(url.to_string());
+                a2a_binding = binding;
             }
             _ => {}
         }
     }
-    if candidate.slim_endpoint.is_none() && candidate.a2a_url.is_none() {
+
+    // A SLIM name is built from the DID, so it holds the key its listener
+    // actually signs with and the two cannot drift. The annotation is a claim
+    // nothing checks, and answers only for an agent whose locators carry no
+    // name to read a DID out of.
+    let did = slim_name
+        .as_deref()
+        .and_then(did_from_slim_name)
+        .filter(|did| is_plain_did(did))
+        .or_else(|| {
+            text("annotations", crate::local_registry::IDENTITY_ANNOTATION)
+                .filter(|did| is_plain_did(did))
+                .map(str::to_string)
+        })?;
+
+    if slim_endpoint.is_none() && a2a_url.is_none() {
         return None;
     }
-    Some(candidate)
+    Some(CandidateMember {
+        name: name.to_string(),
+        did,
+        slim_endpoint,
+        a2a_url,
+        a2a_binding,
+        slim_name,
+    })
 }
 
 /// A DID with nothing that would split or end it once joined into a list.
@@ -2104,6 +2121,77 @@ esac
             candidates[0].slim_name.as_deref(),
             Some("agntcy/agentbridge/codex-a2a")
         );
+    }
+
+    /// A workload with one SLIM locator and whatever annotations are given.
+    fn slim_workload(slim_name: &str, identity: Option<&str>) -> Value {
+        let mut annotations = serde_json::Map::new();
+        if let Some(did) = identity {
+            annotations.insert("agntcy.dir/identity".to_string(), serde_json::json!(did));
+        }
+        serde_json::json!({
+            "name": "weather",
+            "labels": { "org.agntcy/agent-type": "a2a" },
+            "annotations": annotations,
+            "locators": [{
+                "protocol": "slim",
+                "url": format!("slim://node:47357/{slim_name}"),
+            }],
+        })
+    }
+
+    #[test]
+    fn a_slim_locator_carries_the_did_with_no_annotation_written() {
+        let did = polis_identity::AgentIdentity::generate().unwrap().did();
+        let slim_name = did_slim_name(&did).expect("a name for the DID");
+
+        let candidate =
+            candidate_from_workload(&slim_workload(&slim_name, None)).expect("candidate");
+
+        assert_eq!(candidate.did, did);
+        assert_eq!(candidate.slim_name.as_deref(), Some(slim_name.as_str()));
+        assert_eq!(candidate.slim_endpoint.as_deref(), Some("node:47357"));
+    }
+
+    #[test]
+    fn the_locators_did_wins_over_an_annotation_that_disagrees() {
+        let did = polis_identity::AgentIdentity::generate().unwrap().did();
+        let stale = polis_identity::AgentIdentity::generate().unwrap().did();
+        let slim_name = did_slim_name(&did).expect("a name for the DID");
+
+        let candidate = candidate_from_workload(&slim_workload(&slim_name, Some(&stale)))
+            .expect("candidate");
+
+        assert_eq!(
+            candidate.did, did,
+            "the name holds the key the listener signs with; the annotation is a claim"
+        );
+    }
+
+    #[test]
+    fn the_annotation_answers_when_the_locator_names_the_tool() {
+        // A listener that named itself after its tool puts no key in the name,
+        // so there is nothing there to read a DID out of.
+        let candidate =
+            candidate_from_workload(&slim_workload("agntcy/agentbridge/codex-a2a", Some("did:key:zCodex")))
+                .expect("candidate");
+
+        assert_eq!(candidate.did, "did:key:zCodex");
+        assert!(candidate_from_workload(&slim_workload("agntcy/agentbridge/codex-a2a", None)).is_none());
+    }
+
+    #[test]
+    fn a_slim_name_that_is_not_a_key_falls_through_rather_than_forging_a_did() {
+        for name in [
+            "agntcy/agentbridge/z6Mk,did:key:zB-a2a",
+            "agntcy/agentbridge/-a2a",
+            "agntcy/agentbridge/plain-a2a",
+        ] {
+            assert!(
+                candidate_from_workload(&slim_workload(name, None)).is_none(),
+                "{name}"
+            );
+        }
     }
 
     #[test]
