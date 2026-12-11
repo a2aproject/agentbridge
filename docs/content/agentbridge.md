@@ -301,7 +301,14 @@ can't sign a task of its own. Start the listener with
   node sees the listener's SLIM credentials, and the harness can write leases.
   A peer with only a unicast address is refused. The verifier is pinned to the
   peer's DID, under closed admission too, so only that DID can take the task.
-  A task has at most 8 onward sends under way.
+  A task has at most 8 onward sends under way, and the harness can't send its
+  own listener a task.
+- The onward task carries `a2a-on-behalf-of`, the DID whose task the chain of
+  onward sends started from, and `a2a-hops`, how many led to it. The listener
+  that receives it prints both and keeps the origin for its own onward sends.
+  A task 3 hops from the first caller's gets no onward sends, so a chain
+  through listeners that send for each other ends. Both are what the sender
+  says: the sender's own DID is the one proven.
 - The context is one per inbound caller, context and peer, so the rounds of one
   conversation with a peer stay in one context there. A `--context-id` or the
   harness's session variable, as above, picks another, still kept apart per
@@ -312,7 +319,7 @@ can't sign a task of its own. Start the listener with
 
 A tool whose harness runs for every task, such as `generic-stdio`, can't be
 given a task's socket: its listener says so at startup and sends nothing for
-it. The onward task doesn't name the caller whose task caused it. Under shadictl
+it. Under shadictl
 on macOS and Linux the socket needs the sandbox to allow local Unix sockets,
 which it does whenever it has a `--net-allow` list, as a listener needs for its
 SLIM node. A socket path is limited to about 100 bytes (104 on macOS, 108 on

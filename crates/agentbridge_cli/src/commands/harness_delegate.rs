@@ -53,6 +53,9 @@ const TASK_ENDED: &str = "the task this harness was started for has ended";
 const ACCEPT_POLL: std::time::Duration = std::time::Duration::from_millis(25);
 /// Onward sends one task may have under way at once.
 const MAX_IN_FLIGHT: usize = 8;
+/// Onward sends a chain may have: a task that many sends from the first
+/// caller's gets none of its own.
+const MAX_HOPS: u64 = 3;
 /// Connections one task's socket serves at once, sends or not; more are
 /// closed unanswered.
 const MAX_CONNECTIONS: usize = 16;
@@ -97,6 +100,8 @@ pub(crate) enum Answer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
     agent_id: String,
+    /// The listener's DID: its harness can't send it a task.
+    own_did: Option<String>,
     endpoint: String,
     allowed: Vec<String>,
     /// Entries on the list that aren't DIDs, skipped.
@@ -107,9 +112,13 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// For a listener signing as `agent_id` on `slim_endpoint` (else
-    /// `SLIM_ENDPOINT`), from [`ENABLE_ENV`] and [`PEERS_ENV`].
-    pub(crate) fn from_env(agent_id: &str, slim_endpoint: Option<&str>) -> Option<Self> {
+    /// For a listener signing as `agent_id` (`own_did`) on `slim_endpoint`
+    /// (else `SLIM_ENDPOINT`), from [`ENABLE_ENV`] and [`PEERS_ENV`].
+    pub(crate) fn from_env(
+        agent_id: &str,
+        own_did: Option<&str>,
+        slim_endpoint: Option<&str>,
+    ) -> Option<Self> {
         if !enabled(std::env::var(ENABLE_ENV).ok().as_deref()) {
             return None;
         }
@@ -123,6 +132,7 @@ impl Settings {
         };
         Some(Self {
             agent_id: agent_id.to_string(),
+            own_did: own_did.map(str::to_string),
             endpoint: slim_endpoint
                 .map(str::to_string)
                 .or_else(|| std::env::var("SLIM_ENDPOINT").ok())
@@ -174,7 +184,7 @@ impl Settings {
 /// or that they're off because the tool's harness isn't started per task
 /// (`passes_task_env`), so it can't be given a task's socket.
 pub(crate) fn startup_line(agent_id: &str, passes_task_env: bool) -> Option<String> {
-    let settings = Settings::from_env(agent_id, None)?;
+    let settings = Settings::from_env(agent_id, None, None)?;
     Some(if passes_task_env {
         settings.describe()
     } else {
@@ -247,12 +257,24 @@ fn same_token(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// The task a listener runs a harness for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Inbound {
+    pub task_id: String,
+    /// Its caller and context.
+    pub conversation: String,
+    /// The DID the chain of onward sends started from: the task's own
+    /// `a2a-on-behalf-of`, else its caller.
+    pub origin: Option<String>,
+    /// Onward sends that led to it.
+    pub hops: u64,
+}
+
 /// What one task's socket answers with.
 struct Task {
     settings: Settings,
     token: String,
-    inbound_task: String,
-    inbound_conversation: String,
+    inbound: Inbound,
     /// Set when the task ends: requests after that are refused.
     ended: Arc<AtomicBool>,
     in_flight: AtomicUsize,
@@ -292,10 +314,17 @@ impl Task {
 
     fn send(&self, request: &Request) -> Result<Answer, String> {
         let agent = &self.settings.agent_id;
-        let inbound = &self.inbound_task;
+        let inbound = &self.inbound.task_id;
         if self.settings.allowed.is_empty() {
             return Err(format!(
                 "{PEERS_ENV} lists no DIDs, so this listener sends to no one for its harness"
+            ));
+        }
+        if self.inbound.hops >= MAX_HOPS {
+            return Err(format!(
+                "this task is {} onward sends from the first caller's, the most a listener \
+                 sends on",
+                self.inbound.hops
             ));
         }
         // The DID first, from a lease for a name: nothing is looked up in the
@@ -312,6 +341,12 @@ impl Task {
                     )
                 })?,
         };
+        if self.settings.own_did.as_deref() == Some(did.as_str()) {
+            return Err(format!(
+                "'{}' ({did}) is this harness's own listener, which sends it no task",
+                request.to
+            ));
+        }
         if !self.settings.allowed.contains(&did) {
             println!(
                 "┌─ A2A client [{agent}] → {} for task {inbound}\n│  refused: not in {PEERS_ENV}\n└─────────────────────────────────────────────────────────",
@@ -329,7 +364,7 @@ impl Task {
             return Err(format!("'{}' resolved to {}, not {did}", request.to, peer.did));
         }
         let peer = over_slim(peer)?;
-        let context = context_for(request, &did, &self.inbound_conversation);
+        let context = context_for(request, &did, &self.inbound.conversation);
         tracing::info!(inbound.task_id = %inbound, peer.did = %did, "sending a task for the harness");
         println!(
             "\n┌─ A2A client [{agent}] → {} ({did}) for task {inbound}\n│  {}\n└─────────────────────────────────────────────────────────",
@@ -351,7 +386,10 @@ impl Task {
             // Only the peer's DID may answer, under closed admission too.
             true,
             binder,
-            Sender::Listener,
+            Sender::Listener {
+                origin: self.inbound.origin.clone(),
+                hops: self.inbound.hops + 1,
+            },
             |_, _| {},
         );
         match delivered {
@@ -414,13 +452,11 @@ pub(crate) struct Broker {
 }
 
 impl Broker {
-    /// Open the socket for the inbound task `inbound_task` of
-    /// `inbound_conversation` (its caller and context), in a directory of
-    /// its own under `AGENTBRIDGE_TMP_DIR` (else the system's).
+    /// Open the socket for `inbound`, in a directory of its own under
+    /// `AGENTBRIDGE_TMP_DIR` (else the system's).
     pub(crate) fn start(
         settings: Settings,
-        inbound_task: &str,
-        inbound_conversation: &str,
+        inbound: Inbound,
     ) -> Result<Self, String> {
         let root = socket_root(agentbridge_transport_slim::env::var_os(
             &agentbridge_transport_slim::env::TMP_DIR,
@@ -462,8 +498,7 @@ impl Broker {
         let task = Arc::new(Task {
             settings,
             token: broker.token.clone(),
-            inbound_task: inbound_task.to_string(),
-            inbound_conversation: inbound_conversation.to_string(),
+            inbound,
             ended: Arc::clone(&broker.ended),
             in_flight: AtomicUsize::new(0),
             connections: AtomicUsize::new(0),
@@ -788,18 +823,32 @@ mod tests {
         }
     }
 
+    /// The listener's own DID in [`task`].
+    fn own_did() -> String {
+        polis_identity::AgentIdentity::from_signing_key_bytes(&[9; 32]).did()
+    }
+
+    fn inbound() -> Inbound {
+        Inbound {
+            task_id: "task-1".to_string(),
+            conversation: "did:key:zCaller ctx-1".to_string(),
+            origin: Some("did:key:zCaller".to_string()),
+            hops: 0,
+        }
+    }
+
     fn task(allowed: Vec<String>) -> Task {
         Task {
             settings: Settings {
                 agent_id: "initiator".to_string(),
+                own_did: Some(own_did()),
                 endpoint: "127.0.0.1:1".to_string(),
                 allowed,
                 ignored: 0,
                 not_members: 0,
             },
             token: "t0ken".to_string(),
-            inbound_task: "task-1".to_string(),
-            inbound_conversation: "did:key:zCaller ctx-1".to_string(),
+            inbound: inbound(),
             ended: Arc::new(AtomicBool::new(false)),
             in_flight: AtomicUsize::new(0),
             connections: AtomicUsize::new(0),
@@ -839,6 +888,7 @@ mod tests {
         assert_eq!(not_members(&[A.to_string()], None), 1);
         let settings = |allowed: &[&str], ignored, not_members| Settings {
             agent_id: "a".to_string(),
+            own_did: None,
             endpoint: "e".to_string(),
             allowed: allowed.iter().map(|s| s.to_string()).collect(),
             ignored,
@@ -963,6 +1013,17 @@ mod tests {
     }
 
     #[test]
+    fn a_chain_ends_after_so_many_hops_and_never_reaches_its_own_listener() {
+        let mut task = task(vec![A.to_string(), own_did()]);
+        let err = error_of(task.answer(request("t0ken", &own_did())));
+        assert!(err.contains("own listener"), "{err}");
+        task.inbound.hops = MAX_HOPS;
+        let err = error_of(task.answer(request("t0ken", A)));
+        assert!(err.contains("the most a listener sends on"), "{err}");
+        assert_eq!(task.in_flight.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
     fn an_empty_list_sends_to_no_one() {
         let err = error_of(task(Vec::new()).answer(request("t0ken", A)));
         assert!(err.contains("sends to no one"), "{err}");
@@ -1020,7 +1081,7 @@ mod tests {
             ("AGENTBRIDGE_SLIM_ADMISSION", None),
             ("SLIM_ENDPOINT", None),
         ]);
-        assert_eq!(Settings::from_env("initiator", None), None);
+        assert_eq!(Settings::from_env("initiator", None, None), None);
         drop(env);
         let env = Env::set(&[
             (ENABLE_ENV, os("1")),
@@ -1029,11 +1090,12 @@ mod tests {
             ("AGENTBRIDGE_SLIM_ADMISSION", None),
             ("SLIM_ENDPOINT", None),
         ]);
-        let settings = Settings::from_env("initiator", None).unwrap();
+        let settings = Settings::from_env("initiator", None, None).unwrap();
         assert_eq!(
             settings,
             Settings {
                 agent_id: "initiator".to_string(),
+                own_did: None,
                 endpoint: "127.0.0.1:47357".to_string(),
                 allowed: vec![A.to_string(), B.to_string()],
                 ignored: 1,
@@ -1049,11 +1111,11 @@ mod tests {
             ("AGENTBRIDGE_SLIM_ADMISSION", os("open")),
             ("SLIM_ENDPOINT", None),
         ]);
-        assert_eq!(Settings::from_env("initiator", None).unwrap().not_members, 0);
-        let flag = Settings::from_env("initiator", Some("node:1")).unwrap();
+        assert_eq!(Settings::from_env("initiator", None, None).unwrap().not_members, 0);
+        let flag = Settings::from_env("initiator", None, Some("node:1")).unwrap();
         assert_eq!(flag.endpoint, "node:1");
         std::env::set_var("SLIM_ENDPOINT", "env:2");
-        assert_eq!(Settings::from_env("initiator", None).unwrap().endpoint, "env:2");
+        assert_eq!(Settings::from_env("initiator", None, None).unwrap().endpoint, "env:2");
     }
 
     #[test]
@@ -1194,12 +1256,13 @@ mod tests {
         let _env = Env::set(&[("AGENTBRIDGE_TMP_DIR", Some(root.0.as_os_str()))]);
         let settings = Settings {
             agent_id: "initiator".to_string(),
+            own_did: None,
             endpoint: "127.0.0.1:1".to_string(),
             allowed: vec![A.to_string()],
             ignored: 0,
             not_members: 0,
         };
-        let broker = Broker::start(settings, "task-1", "did:key:zCaller ctx-1").unwrap();
+        let broker = Broker::start(settings, inbound()).unwrap();
         let env = broker.env();
         let socket = PathBuf::from(&env[0].1);
         let token = env[1].1.clone();
@@ -1242,12 +1305,12 @@ mod tests {
         let settings = || task(Vec::new()).settings;
         let long = root.0.join("d".repeat(MAX_SOCKET_PATH));
         let mut env = Env::set(&[("AGENTBRIDGE_TMP_DIR", Some(long.as_os_str()))]);
-        let err = Broker::start(settings(), "t", "c").err().unwrap();
+        let err = Broker::start(settings(), inbound()).err().unwrap();
         assert!(err.contains("too long for a Unix socket"), "{err}");
         drop(env);
         let missing = root.0.join("missing");
         env = Env::set(&[("AGENTBRIDGE_TMP_DIR", Some(missing.as_os_str()))]);
-        let err = Broker::start(settings(), "t", "c").err().unwrap();
+        let err = Broker::start(settings(), inbound()).err().unwrap();
         assert!(err.contains("couldn't create"), "{err}");
         drop(env);
     }

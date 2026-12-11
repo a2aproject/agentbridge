@@ -179,14 +179,15 @@ pub(crate) struct Delivery {
 }
 
 /// Who sends a task through [`deliver`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Sender {
     /// The `delegate` command: it joins the harness trace it runs in and
     /// records the SLIM node in its own environment.
     Cli,
     /// A listener sending for its harness: its trace and environment are
-    /// its own.
-    Listener,
+    /// its own, and the task says it is an onward send, `hops` of them from
+    /// `origin`'s task.
+    Listener { origin: Option<String>, hops: u64 },
 }
 
 /// Send `prompt` to `peer` as `local_agent_id`, in `context_id`, attaching
@@ -232,7 +233,9 @@ pub(crate) fn deliver(
     };
     let adapter = match sender {
         Sender::Cli => super::egress::caller_adapter(config),
-        Sender::Listener => super::egress::live_adapter(config),
+        Sender::Listener { origin, hops } => {
+            super::egress::live_adapter(config).with_onward(origin, hops)
+        }
     };
     let adapter = adapter
         .with_context_id(context_id)

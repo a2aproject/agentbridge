@@ -1018,6 +1018,22 @@ impl AgentExecutor for AgentBridgeExecutor {
 
         let agent_id = self.adapter.agent_id().0.clone();
         println!("\n┌─ A2A recv [{agent_id}] task {}", ctx.task_id);
+        // What the sender says of a task a listener sent for its harness
+        // (#187): only a DID is kept as the origin.
+        let (claimed_origin, hops) = ctx
+            .message
+            .as_ref()
+            .map(agentbridge_a2a::onward_from_message)
+            .unwrap_or((None, 0));
+        let claimed_origin = claimed_origin.and_then(agentbridge::member_source::parse_peer_did);
+        if hops > 0 {
+            tracing::info!(hops, on_behalf_of = claimed_origin.as_deref(), "received an onward send");
+            println!(
+                "│  onward send {hops} for {}",
+                claimed_origin.as_deref().unwrap_or("a caller the sender doesn't name")
+            );
+        }
+        let origin = claimed_origin.or_else(|| sender_did.clone());
         print_body(&prompt, 120, self.verbose);
         println!("└─────────────────────────────────────────────────────────");
 
@@ -1048,13 +1064,20 @@ impl AgentExecutor for AgentBridgeExecutor {
                 // asks this listener to send (#187).
                 let broker = super::harness_delegate::Settings::from_env(
                     &agent_id,
+                    agent_did.as_deref(),
                     slim_endpoint.as_deref(),
                 )
                 .filter(|_| adapter.passes_task_env())
                 .and_then(|settings| {
                     // The caller's conversation, not its context alone: two
                     // callers can pick the same context id.
-                    super::harness_delegate::Broker::start(settings, &task_id, &conversation)
+                    let inbound = super::harness_delegate::Inbound {
+                        task_id: task_id.clone(),
+                        conversation: conversation.clone(),
+                        origin,
+                        hops,
+                    };
+                    super::harness_delegate::Broker::start(settings, inbound)
                         .map_err(|e| {
                             eprintln!(
                                 "[agentbridge] the harness for task {task_id} can't send \
