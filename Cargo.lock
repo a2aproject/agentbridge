@@ -3276,7 +3276,8 @@ dependencies = [
 [[package]]
 name = "ioc-concord"
 version = "0.3.0"
-source = "git+https://github.com/ioc-project/cognition-protocols?rev=f097d8813fbda433938ab07c07c9a3b8115da237#f097d8813fbda433938ab07c07c9a3b8115da237"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f5abdf0bac11b4dbaafa7708a01d2b70c4d7df0757772ac5ba50e5294cbaeeb"
 dependencies = [
  "indexmap",
  "ioc-protocol",
@@ -3290,7 +3291,8 @@ dependencies = [
 [[package]]
 name = "ioc-protocol"
 version = "0.1.0"
-source = "git+https://github.com/ioc-project/cognition-protocols?rev=f097d8813fbda433938ab07c07c9a3b8115da237#f097d8813fbda433938ab07c07c9a3b8115da237"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c5aefb4baa01f45f415bd8f9a9ccc691a9064b091de8d708b6ff07cf30ccc2d"
 dependencies = [
  "regex",
  "roxmltree",

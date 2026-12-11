@@ -201,7 +201,7 @@ enum Cmd {
         /// Take part in a group protocol instead of serving prompts. `concord`:
         /// negotiate one outcome with the other members over A2A Collaborate,
         /// with this tool as the model. Needs --slim-endpoint and
-        /// --peer-agent-ids, and a build with the `concord` feature.
+        /// --peer-agent-ids.
         #[arg(
             long,
             value_enum,
