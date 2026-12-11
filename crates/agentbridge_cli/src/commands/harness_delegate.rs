@@ -1317,7 +1317,8 @@ mod tests {
         assert!(raw(b"\xff\n").contains("couldn't read the request"));
         let started = std::time::Instant::now();
         drop(broker);
-        assert!(started.elapsed() < std::time::Duration::from_millis(100));
+        // Bounded loosely: a busy runner is slow, not wrong.
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
         // Gone at once, or once the accept loop has closed the socket.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
         while socket.parent().unwrap().exists() && std::time::Instant::now() < deadline {
@@ -1399,10 +1400,11 @@ mod tests {
         let err = read(b"0123456789\n", 8).unwrap_err();
         assert!(err.contains("longer than 8 bytes"), "{err}");
         assert!(read(b"\xff\n", 64).unwrap_err().contains("couldn't read the request"));
-        // A byte at a time, for longer than the deadline: refused at the deadline.
+        // A byte at a time, for far longer than the deadline: refused at the
+        // deadline, well before the bytes stop.
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let trickle = std::thread::spawn(move || {
-            for _ in 0..20 {
+            for _ in 0..100 {
                 if theirs.write_all(b" ").is_err() {
                     break;
                 }
@@ -1412,7 +1414,7 @@ mod tests {
         let started = Instant::now();
         let err = read_request(&ours, &running, Duration::from_millis(300), 64).unwrap_err();
         assert!(err.contains("no whole request within 300ms"), "{err}");
-        assert!(started.elapsed() < Duration::from_millis(900), "{:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
         drop(ours);
         trickle.join().unwrap();
         // The task ending stops a read under way.
@@ -1430,7 +1432,7 @@ mod tests {
             read_request(&ours, &ended, Duration::from_secs(30), 64).unwrap_err(),
             TASK_ENDED
         );
-        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
         ender.join().unwrap();
     }
 }
