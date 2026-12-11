@@ -5,7 +5,6 @@
 pub mod adapter;
 pub mod adapters;
 pub mod bounded_task_store;
-#[cfg(feature = "concord")]
 pub mod concord;
 pub mod confinement;
 pub mod context;
