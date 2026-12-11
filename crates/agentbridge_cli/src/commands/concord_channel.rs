@@ -303,7 +303,7 @@ pub(crate) mod tests {
     // Starting a SLIM service installs a process-wide tracing subscriber, and
     // the span tests of `register` in this binary install theirs once too, so
     // the two cannot share a run. Run these alone:
-    //   cargo test -p agntcy-agentbridge-cli --features concord -- --ignored concord_channel
+    //   cargo test -p agntcy-agentbridge-cli -- --ignored concord_channel
     #[test]
     #[ignore = "starts a SLIM node, which sets a global tracing subscriber"]
     fn a_broadcast_reaches_every_other_member_and_not_the_sender() {

@@ -4,8 +4,7 @@
 
 //! CONCORD negotiation between agents over an A2A group.
 //!
-//! All of it is behind the `concord` feature and builds on the `ioc-concord`
-//! library:
+//! It builds on the `ioc-concord` library:
 //!
 //! - [`binding`] is how a CONCORD message sits in an A2A message. The media
 //!   type and the skill are the library's.
