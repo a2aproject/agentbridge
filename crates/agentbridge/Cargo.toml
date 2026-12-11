@@ -28,12 +28,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2.0"
 tracing = "0.1"
 ioc-concord = "0.3.0"
-# ACCORD protocol library, pinned to a commit until it is released.
-ioc-accord = { git = "https://github.com/ioc-project/cognition-protocols", rev = "8f85e540b44d1400f1cc83496d60a50778a91d26", optional = true }
-
-[features]
-# ACCORD intent alignment over point-to-point A2A (see `accord`).
-accord = ["dep:ioc-accord"]
+ioc-accord = "0.1.0"
 
 # Killing a tracked child by pid: signals on unix, TerminateProcess on windows.
 [target.'cfg(unix)'.dependencies]

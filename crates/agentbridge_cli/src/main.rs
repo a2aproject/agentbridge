@@ -204,8 +204,7 @@ enum Cmd {
         /// --peer-agent-ids.
         /// `accord`: serve prompts as an ACCORD specialist, answering the
         /// requests of an initiator as the protocol's guidance says and any
-        /// other prompt as usual. Needs --slim-endpoint, and a build with the
-        /// `accord` feature.
+        /// other prompt as usual. Needs --slim-endpoint.
         #[arg(
             long,
             value_enum,
@@ -865,13 +864,6 @@ fn main() {
             } else {
                 Ok(())
             }
-            .and_then(|()| {
-                if accord {
-                    commands::accord::ensure_enabled()
-                } else {
-                    Ok(())
-                }
-            })
             .and_then(|()| match name.as_deref() {
                 Some(name) => commands::register::validate_agent_name(name),
                 None => Ok(()),
@@ -1434,31 +1426,26 @@ mod tests {
 
     #[test]
     fn coordinate_concord_refuses_what_belongs_to_accord() {
-        for flag in [["--key-terms", "latency"]] {
-            let message = problem(
-                &[
-                    "agentbridge",
-                    "coordinate",
-                    "--goal",
-                    "g",
-                    "--protocol",
-                    "concord",
-                    "--agents",
-                    "a,b",
-                    "--reject",
-                    "x",
-                    "--ideal",
-                    "y",
-                ]
-                .into_iter()
-                .chain(flag)
-                .collect::<Vec<_>>(),
-            );
-            assert!(
-                message.is_some_and(|m| m.contains("for --protocol accord")),
-                "{flag:?}: {message:?}"
-            );
-        }
+        let message = problem(&[
+            "agentbridge",
+            "coordinate",
+            "--goal",
+            "g",
+            "--protocol",
+            "concord",
+            "--agents",
+            "a,b",
+            "--reject",
+            "x",
+            "--ideal",
+            "y",
+            "--key-terms",
+            "latency",
+        ]);
+        assert!(
+            message.is_some_and(|m| m.contains("for --protocol accord")),
+            "{message:?}"
+        );
     }
 
     #[test]

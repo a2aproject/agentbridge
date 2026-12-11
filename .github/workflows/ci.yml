@@ -118,11 +118,6 @@ jobs:
       - name: Build and test
         if: runner.os != 'Windows' && needs.changes.outputs.workspace == 'true'
         run: cargo test --workspace
-      # ACCORD is off by default: build and test it once, on one platform.
-      # `just lint` already covers it with --all-features.
-      - name: Test the accord feature
-        if: runner.os == 'Linux' && needs.changes.outputs.workspace == 'true'
-        run: cargo test -p agntcy-agentbridge -p agntcy-agentbridge-cli --features agntcy-agentbridge/accord,agntcy-agentbridge-cli/accord
       - name: Build and test (Windows)
         if: runner.os == 'Windows' && needs.changes.outputs.workspace == 'true'
         shell: pwsh

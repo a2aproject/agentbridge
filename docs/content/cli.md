@@ -158,9 +158,7 @@ See [ASSEMBLY and CONVERGE](assembly-converge.md).
 
 `register` and `coordinate` take `--protocol` to run one of the
 [IoC](https://github.com/ioc-project/cognition-protocols) group protocols
-instead of the default behaviour. Each is behind a cargo feature that the
-default build leaves out (`cargo build --features concord,accord`), and `--protocol`
-takes one value. The protocol's guidance comes from its library; agentbridge
+instead of the default behaviour. `--protocol` takes one value. The protocol's guidance comes from its library; agentbridge
 only carries the messages.
 
 | | CONCORD | ACCORD |
