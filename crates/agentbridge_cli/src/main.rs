@@ -1463,31 +1463,14 @@ mod tests {
 
     #[test]
     fn key_terms_without_a_protocol_are_refused() {
-        assert!(Cli::try_parse_from([
-            "agentbridge",
-            "coordinate",
-            "--goal",
-            "g",
-            "--key-terms",
-            "latency"
-        ])
-        .is_err());
-        let cli = Cli::try_parse_from([
-            "agentbridge",
-            "coordinate",
-            "--goal",
-            "g",
-            "--agents",
-            "slim:ops",
-            "--key-terms",
-            "latency",
-        ]);
-        // clap may let it through next to `--agents`; `main` does not
-        if let Ok(cli) = cli {
-            assert_eq!(
-                protocol_flag_problem(&cli.command),
-                Some("--key-terms needs --protocol accord")
+        // `requires = "protocol"`: clap itself refuses them, with or without --agents
+        for extra in [&[][..], &["--agents", "slim:ops"][..]] {
+            let cli = Cli::try_parse_from(
+                ["agentbridge", "coordinate", "--goal", "g", "--key-terms", "latency"]
+                    .into_iter()
+                    .chain(extra.iter().copied()),
             );
+            assert!(cli.is_err(), "{extra:?}");
         }
     }
 
@@ -1733,9 +1716,16 @@ mod tests {
             ["--retries", "1"],
         ] {
             let cli = Cli::try_parse_from(
-                ["agentbridge", "coordinate", "--goal", "g", "--quorum", "3"]
-                    .into_iter()
-                    .chain(flag),
+                [
+                    "agentbridge",
+                    "coordinate",
+                    "--goal",
+                    "g",
+                    "--quorum",
+                    "2",
+                ]
+                .into_iter()
+                .chain(flag),
             )
             .expect("clap alone lets it through");
             assert!(
