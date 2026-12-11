@@ -20,6 +20,12 @@ The three use the words "service", "deployment" and "outage" in different
 senses, and the negotiation has to bring that out. The roles are in
 `agents/<id>/CLAUDE.md`.
 
+The same three agents also run **ACCORD**, the other IoC protocol: an initiator
+asks the specialists, one phase at a time, what they mean by the words of the
+task and what must hold for it to be done, and locks one Intent Contract. It is
+described [at the end](#the-same-agents-with-accord). The rest of this page is
+CONCORD.
+
 The initiator opens the run and takes no part in it. It has no model and no
 agent behind it: the frame of the run is on its command line, the two anchors
 (the worst and the best outcome, as states) and the task, with the default
@@ -27,12 +33,6 @@ satisfaction threshold and open text as the shape of a candidate. The agents
 then propose, rate each other's proposals, and repair the weakest one, until a
 proposal that every agent rates above the threshold is found, or the budget of
 repairs is spent.
-
-The same three agents also run **ACCORD**, the other IoC protocol: an initiator
-asks the specialists, one phase at a time, what they mean by the words of the
-task and what must hold for it to be done, and locks one Intent Contract. It is
-described [at the end](#the-same-agents-with-accord). The rest of this page is
-CONCORD.
 
 ## What is in this directory
 
@@ -192,6 +192,10 @@ star, and calls each specialist on its own. It takes the task and the **key
 terms**, words the specialists may read differently, and goes through these
 phases, each a question to every specialist:
 
+Use the same terminals as above, with the SLIM node, and **only one protocol at
+a time**: both register an agent under the same SLIM name. Stop the CONCORD
+members first.
+
 | Phase | What the specialists are asked |
 |---|---|
 | `convene` | Who they are: roles, capabilities, what they can reach |
@@ -202,15 +206,11 @@ phases, each a question to every specialist:
 
 The three specialists here use "service", "deployment" and "outage" in
 different senses (see their vocabulary in `agents/<id>/CLAUDE.md`). The
-definitions are far apart, so `ground` already flags the terms and `clarify` is
+definitions are far apart, so `ground` usually flags the terms and `clarify` is
 not needed; it is asked only when two definitions are close enough to be
 mistaken for one. The initiator has no model: the key terms come from
 `coordinate.sh accord`, and the checks from the objectives the specialists
 state. It stops at the lock and prints the contract. It does not hand out work.
-
-Use the same terminals as above, with the SLIM node, and **only one protocol at
-a time**: both register an agent under the same SLIM name. Stop the CONCORD
-members first.
 
 **2 to 4. The specialists**, one per terminal, each with the token exported:
 
@@ -234,6 +234,7 @@ It prints one line per round, then the contract. This is a real run, with the
 acceptance checks shortened:
 
 ```
+session=<uuid>
 [accord] convene → microservices, monolith, pragmatist
 [accord] frame_0 → microservices, monolith, pragmatist
 [accord] frame_1 → microservices, monolith, pragmatist

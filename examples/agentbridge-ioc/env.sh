@@ -24,8 +24,12 @@ if [[ ! -x "$SHADICTL" ]] && command -v shadictl >/dev/null 2>&1; then
   SHADICTL="$(command -v shadictl)"
 fi
 
-# The members of this example, not those of the repository's demo. Each
-# agent's DID is derived from the demo seed and its id, so the list is fixed:
+# The agents of this example, which the scripts take their list from. The
+# initiator, `coordinator`, is not one of them.
+MEMBERS=(microservices monolith pragmatist)
+
+# The DIDs of the members, not those of the repository's demo. Each agent's DID
+# is derived from the demo seed and its id, so the list is fixed:
 # coordinator, microservices, monolith, pragmatist.
 export SLIM_MEMBER_DIDS="did:key:z6MkhehSzV3KaYw7h1BJf9DwgfHwE8gQx9LUydQC7i4UnQMo,did:key:z6Mkmmqomz8xEiVYyVAEPSYkaH4saH5rPA7fqZrrTkhfqCDA,did:key:z6MkskLR2pT4aKJFUyY8EKxCpaQ4Za2euspCoTG226pAQi9s,did:key:z6MkmZXU1eXCRPXn26uGA34kc1rKetYTZaMn5kuZQmGA5mnM"
 

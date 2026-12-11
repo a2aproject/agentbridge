@@ -24,14 +24,14 @@ case "$PROTOCOL" in
     REJECT="The capability ships in a form nobody can run well: users receive notifications they never opted into, or miss the ones they did, and the team that has to operate it is overloaded."
     IDEAL="The capability is live: every user receives exactly the notifications they opted into, each subsystem raises its events without friction, and the team that operates it can sustain it."
     exec "$AGENTBRIDGE" coordinate --protocol concord --slim-endpoint "$SLIM_ENDPOINT" \
-      --agents microservices,monolith,pragmatist \
+      --agents "$(IFS=,; echo "${MEMBERS[*]}")" \
       --reject "$REJECT" --ideal "$IDEAL" \
       --report "$IOC_EXAMPLE/.run/report.json" \
       --goal "$TASK, and the team needs one decision on how to build it that everyone can live with." "${@:2}"
     ;;
   accord)
     exec "$AGENTBRIDGE" coordinate --protocol accord --slim-endpoint "$SLIM_ENDPOINT" \
-      --agents slim:microservices,slim:monolith,slim:pragmatist \
+      --agents "$(IFS=,; echo "${MEMBERS[*]/#/slim:}")" \
       --key-terms service,deployment,outage \
       --report "$IOC_EXAMPLE/.run/accord-report.json" \
       --goal "$TASK, and the team needs one shared understanding of what has to be built and how it will be checked." "${@:2}"

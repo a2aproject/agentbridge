@@ -652,10 +652,15 @@ fn relayed_reason(session_peer: &SessionPeer, did: &str) -> Option<String> {
 
 fn preview(s: &str, max: usize) -> String {
     // an ACCORD message opens with its delivery line, which says nothing a reader
-    // can use: what follows it is the request, or the reply
-    let first_line = s
+    // can use: what follows it is the request, or the reply. Only at the very
+    // start, as the library reads it.
+    let body = match s.strip_prefix("<accord-delivery") {
+        Some(rest) => rest.split_once('\n').map_or("", |(_, body)| body),
+        None => s,
+    };
+    let first_line = body
         .lines()
-        .find(|l| !l.trim().is_empty() && !l.starts_with("<accord-delivery"))
+        .find(|l| !l.trim().is_empty())
         .or_else(|| s.lines().find(|l| !l.trim().is_empty()))
         .unwrap_or(s);
     if first_line.len() > max {
@@ -2943,6 +2948,9 @@ mod tests {
         );
         // nothing else in it: the line is all there is
         assert_eq!(preview(line, 200), line);
+        // only at the very start: a body that quotes it keeps that line
+        assert_eq!(preview(&format!("see:\n{line}"), 200), "see:");
+        assert_eq!(preview(&format!("\n{line}\nx"), 200), line);
     }
 
     #[test]
