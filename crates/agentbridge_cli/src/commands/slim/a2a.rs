@@ -29,7 +29,7 @@ use tokio::sync::Notify;
 
 use super::{SlimA2ACollaborateArgs, SlimA2AEchoPeerArgs, SlimA2ASendArgs};
 use super::node::{
-    build_server_config_for_endpoint, format_slim_error, parse_name, resolve_server_tls_material,
+    build_server_config_for_endpoint, format_slim_error, parse_name, resolve_server_tls,
     resolve_slim_auth,
 };
 
@@ -256,7 +256,7 @@ pub(crate) fn run_a2a_echo_peer(args: SlimA2AEchoPeerArgs) -> Result<(), String>
     let client_access = ClientAccess::from_env(Some(&args.agent_id))?;
 
     let node_service = if args.start_local_node {
-        let server_tls = resolve_server_tls_material()?;
+        let server_tls = resolve_server_tls()?;
         let service = Service::new(format!("agentbridge-a2a-node-{}", std::process::id()));
         service
             .run_server(build_server_config_for_endpoint(&endpoint, &server_tls))
