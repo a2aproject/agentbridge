@@ -97,6 +97,36 @@ For a full worked example — moderator + four coding-agent CLIs, DID
 admission, an A2A Collaborate roll call, and real task delegation via
 agentbridge — see the [Secure Agent Group Demo](demos/did-agent-group.md).
 
+## Node auth with SPIRE
+
+On the SLIMRPC binding, the node and its clients can take their TLS
+certificates from a SPIRE agent instead of generated files. Set it on both
+sides:
+
+```bash
+export AGENTBRIDGE_SLIM_TLS=spire
+export SPIFFE_ENDPOINT_SOCKET=unix:///tmp/spire-agent/public/api.sock
+export SLIM_ENDPOINT=localhost:47357
+```
+
+Each process then fetches its X.509 SVID and the trust bundle from the
+Workload API, and SLIM keeps them rotated. The node admits any client whose
+SVID chains to that bundle. No certificate is generated, and the
+`SLIM_TLS_*` and `SLIM_SERVER_TLS_*` variables must be unset.
+
+Every process needs a registration entry. Clients check the node's hostname,
+so the node's entry must carry the endpoint's DNS name, and the endpoint must
+use that name rather than an IP address, which an SVID cannot carry:
+
+```bash
+spire-server entry create -parentID <agent-id> \
+  -spiffeID spiffe://example.org/shadi-a/slim-node -selector unix:uid:$(id -u) -dns localhost
+```
+
+The SVID only admits a process to the node. Agents are still identified by
+the `did:key` proof on every message. SPIRE is not available on Windows, and
+the gRPC, JSON-RPC and HTTP+JSON bindings do not use it.
+
 ## Intended security properties
 
 1. SLIM session setup verifies agent identity (DID/VC), not a shared secret.

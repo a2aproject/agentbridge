@@ -1181,6 +1181,7 @@ mod transport_tests {
             identity: None,
             ca: None,
             token_file: Some("/run/token".into()),
+            spire: false,
         };
         let config = build_client_config_for_endpoint("node:47357", &access);
         assert_eq!(config.endpoint, "https://node:47357");

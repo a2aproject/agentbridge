@@ -256,6 +256,10 @@ An unset or empty `AGENTBRIDGE_TMP_DIR` defaults to `~/.agntcy/agentbridge`,
 so the bundle is `~/.agntcy/agentbridge/agentbridge-slim-mtls/`: the same directory
 clients use, and where `tools/generate_slim_mtls_certs.sh` writes by default.
 A missing-file error includes the resolved path.
+With `AGENTBRIDGE_SLIM_TLS=spire` the node instead serves its X.509 SVID and
+admits client SVIDs from the SPIRE trust bundle, both from the Workload API at
+`SPIFFE_ENDPOINT_SOCKET`; setting any `SLIM_SERVER_TLS_*` variable as well is
+an error. See [Node auth with SPIRE](slim_a2a.md#node-auth-with-spire).
 `slim a2a-echo-peer --start-local-node` starts its node the same way;
 without `--start-local-node` the echo peer reads none of these variables.
 

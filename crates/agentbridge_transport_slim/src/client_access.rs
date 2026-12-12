@@ -8,17 +8,74 @@
 //! [`slim_tls_dir`]. With it, the token is sent as a bearer on the
 //! connection, a client certificate is optional, and the node is checked
 //! against the system roots unless `SLIM_TLS_CA` names a CA.
+//!
+//! With `AGENTBRIDGE_SLIM_TLS=spire` the certificate and the CA bundle both
+//! come from the SPIRE Workload API at `SPIFFE_ENDPOINT_SOCKET`, and none of
+//! the files above are read.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use slim_bindings::{
-    CaSource, ClientAuthenticationConfig, ClientConfig, StaticJwtAuth, TlsClientConfig, TlsSource,
+    CaSource, ClientAuthenticationConfig, ClientConfig, SpireConfig, StaticJwtAuth,
+    TlsClientConfig, TlsSource,
 };
 
 /// The bindings also reload the token file whenever it changes.
 const TOKEN_REREAD: Duration = Duration::from_secs(3600);
+
+/// Selects where SLIM TLS material comes from, for clients and the node alike.
+pub const SLIM_TLS_VAR: &str = "AGENTBRIDGE_SLIM_TLS";
+
+/// The standard SPIFFE variable naming the Workload API socket. SLIM reads it
+/// itself; it is checked here so a missing socket fails before connecting.
+pub const SPIFFE_SOCKET_VAR: &str = "SPIFFE_ENDPOINT_SOCKET";
+
+/// Where SLIM TLS material comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlimTlsMode {
+    /// Certificate files: generated under [`slim_tls_dir`], or named by the `SLIM_TLS_*` and
+    /// `SLIM_SERVER_TLS_*` variables.
+    Files,
+    /// X.509 SVIDs and the trust bundle from the SPIRE Workload API.
+    Spire,
+}
+
+impl SlimTlsMode {
+    /// The mode `AGENTBRIDGE_SLIM_TLS` selects. Unset or empty is
+    /// [`SlimTlsMode::Files`]; any value other than `files` or `spire` is an
+    /// error, never a silent fallback. SPIRE also needs `SPIFFE_ENDPOINT_SOCKET`
+    /// and a platform SLIM supports SPIRE on.
+    pub fn from_env() -> Result<Self, String> {
+        Self::resolve(|name| std::env::var_os(name))
+    }
+
+    fn resolve(var: impl Fn(&str) -> Option<OsString>) -> Result<Self, String> {
+        let raw = var(SLIM_TLS_VAR).map(|value| value.to_string_lossy().trim().to_ascii_lowercase());
+        match raw.as_deref() {
+            None | Some("") | Some("files") => Ok(Self::Files),
+            Some("spire") => {
+                if cfg!(windows) {
+                    return Err(format!("{SLIM_TLS_VAR}=spire is not supported on Windows"));
+                }
+                if var(SPIFFE_SOCKET_VAR).is_none_or(|value| value.is_empty()) {
+                    return Err(format!(
+                        "{SLIM_TLS_VAR}=spire needs {SPIFFE_SOCKET_VAR} to name the SPIRE agent's Workload API socket"
+                    ));
+                }
+                Ok(Self::Spire)
+            }
+            Some(_) => Err(format!("{SLIM_TLS_VAR} must be unset, \"files\" or \"spire\"")),
+        }
+    }
+}
+
+/// The Workload API settings for SPIRE mode: the socket comes from
+/// `SPIFFE_ENDPOINT_SOCKET` and the bundle is the workload's own trust domain.
+pub fn spire_config() -> SpireConfig {
+    SpireConfig::default()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientIdentity {
@@ -34,6 +91,9 @@ pub struct ClientAccess {
     pub ca: Option<PathBuf>,
     /// File holding a bearer token sent on the connection.
     pub token_file: Option<PathBuf>,
+    /// Certificate and CA come from the SPIRE Workload API; `identity` and
+    /// `ca` are then `None`.
+    pub spire: bool,
 }
 
 impl ClientAccess {
@@ -42,12 +102,23 @@ impl ClientAccess {
             identity: Some(ClientIdentity { pem, key }),
             ca: Some(ca),
             token_file: None,
+            spire: false,
         }
     }
 
-    /// Reads `SLIM_AUTH_TOKEN_FILE`, `SLIM_TLS_CERT`, `SLIM_TLS_KEY` and
-    /// `SLIM_TLS_CA`. Without a token, the certificate defaults to the
-    /// agent's (`agent_id`, else `POLIS_AGENT_ID`) or the shared one.
+    pub fn spire() -> Self {
+        Self {
+            identity: None,
+            ca: None,
+            token_file: None,
+            spire: true,
+        }
+    }
+
+    /// Reads `AGENTBRIDGE_SLIM_TLS`, `SLIM_AUTH_TOKEN_FILE`, `SLIM_TLS_CERT`,
+    /// `SLIM_TLS_KEY` and `SLIM_TLS_CA`. Without a token, the certificate
+    /// defaults to the agent's (`agent_id`, else `POLIS_AGENT_ID`) or the
+    /// shared one.
     pub fn from_env(agent_id: Option<&str>) -> Result<Self, String> {
         Self::resolve(|name| std::env::var_os(name), agent_id)
     }
@@ -61,6 +132,21 @@ impl ClientAccess {
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         };
+        if SlimTlsMode::resolve(&var)? == SlimTlsMode::Spire {
+            // Either would replace part of what SPIRE provides, so neither
+            // may quietly win over the other.
+            let set: Vec<&str> = ["SLIM_TLS_CERT", "SLIM_TLS_KEY", "SLIM_TLS_CA", "SLIM_AUTH_TOKEN_FILE"]
+                .into_iter()
+                .filter(|name| path(name).is_some())
+                .collect();
+            if !set.is_empty() {
+                return Err(format!(
+                    "{SLIM_TLS_VAR}=spire takes the certificate and CA from SPIRE; unset {}",
+                    set.join(", ")
+                ));
+            }
+            return Ok(Self::spire());
+        }
         let identity = match (path("SLIM_TLS_CERT"), path("SLIM_TLS_KEY")) {
             (Some(pem), Some(key)) => Some(ClientIdentity { pem, key }),
             (None, None) => None,
@@ -75,6 +161,7 @@ impl ClientAccess {
                     identity,
                     ca,
                     token_file: Some(token_file),
+                    spire: false,
                 }
             }
             None => {
@@ -107,6 +194,7 @@ impl ClientAccess {
                     identity: Some(identity),
                     ca: Some(ca),
                     token_file: None,
+                    spire: false,
                 }
             }
         };
@@ -122,6 +210,20 @@ impl ClientAccess {
     }
 
     pub fn tls(&self) -> TlsClientConfig {
+        if self.spire {
+            return TlsClientConfig {
+                insecure: false,
+                insecure_skip_verify: false,
+                source: TlsSource::Spire {
+                    config: spire_config(),
+                },
+                ca_source: CaSource::Spire {
+                    config: spire_config(),
+                },
+                include_system_ca_certs_pool: false,
+                tls_version: "tls1.3".to_string(),
+            };
+        }
         TlsClientConfig {
             insecure: false,
             insecure_skip_verify: false,
@@ -400,6 +502,7 @@ mod tests {
                 identity: None,
                 ca: None,
                 token_file: Some(token.clone()),
+                spire: false,
             }
         );
         let config = access.client_config("node.example:443");
@@ -495,6 +598,104 @@ mod tests {
         match config.tls.ca_source {
             CaSource::File { path } => assert_eq!(path, "/a"),
             other => panic!("unexpected CA source: {other:?}"),
+        }
+        assert!(config.auth.is_none());
+    }
+
+    const SOCKET: &str = "unix:///tmp/spire-agent/public/api.sock";
+
+    #[test]
+    fn the_tls_mode_defaults_to_files() {
+        for value in [None, Some(""), Some("files"), Some(" Files ")] {
+            let mode = SlimTlsMode::resolve(|name| {
+                (name == SLIM_TLS_VAR).then_some(value).flatten().map(OsString::from)
+            });
+            assert_eq!(mode, Ok(SlimTlsMode::Files), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_tls_mode_is_refused() {
+        let err = SlimTlsMode::resolve(|name| (name == SLIM_TLS_VAR).then(|| "spiffe".into()))
+            .expect_err("unknown mode");
+        assert!(err.contains("\"files\" or \"spire\""), "{err}");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn spire_mode_needs_the_workload_api_socket() {
+        let dir = Dir::new("spire-no-socket");
+        let err = resolve(&[(SLIM_TLS_VAR, Path::new("spire")), ("AGENTBRIDGE_TMP_DIR", &dir.0)], None)
+            .expect_err("no socket");
+        assert!(err.contains(SPIFFE_SOCKET_VAR), "{err}");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn spire_mode_reads_no_certificate_files() {
+        let dir = Dir::new("spire-mode");
+        dir.tls("client.crt");
+        dir.tls("client.key");
+        dir.tls("ca.crt");
+
+        let access = resolve(
+            &[
+                (SLIM_TLS_VAR, Path::new("spire")),
+                (SPIFFE_SOCKET_VAR, Path::new(SOCKET)),
+                ("AGENTBRIDGE_TMP_DIR", &dir.0),
+            ],
+            Some("avatar"),
+        )
+        .expect("access");
+
+        assert_eq!(access, ClientAccess::spire());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn spire_mode_works_without_any_mtls_material() {
+        let access = resolve(
+            &[(SLIM_TLS_VAR, Path::new("spire")), (SPIFFE_SOCKET_VAR, Path::new(SOCKET))],
+            None,
+        )
+        .expect("access");
+
+        assert_eq!(access, ClientAccess::spire());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn spire_mode_refuses_explicit_files_and_tokens() {
+        let dir = Dir::new("spire-conflict");
+        let file = dir.file("material", "pem");
+        for var in ["SLIM_TLS_CERT", "SLIM_TLS_KEY", "SLIM_TLS_CA", "SLIM_AUTH_TOKEN_FILE"] {
+            let err = resolve(
+                &[
+                    (SLIM_TLS_VAR, Path::new("spire")),
+                    (SPIFFE_SOCKET_VAR, Path::new(SOCKET)),
+                    (var, &file),
+                ],
+                None,
+            )
+            .expect_err("conflict");
+            assert!(err.contains(&format!("unset {var}")), "{err}");
+        }
+    }
+
+    #[test]
+    fn spire_config_takes_both_certificate_and_ca_from_spire() {
+        let config = ClientAccess::spire().client_config("localhost:47357");
+
+        assert_eq!(config.endpoint, "https://localhost:47357");
+        assert_eq!(config.tls.tls_version, "tls1.3");
+        assert!(!config.tls.insecure && !config.tls.insecure_skip_verify);
+        assert!(!config.tls.include_system_ca_certs_pool);
+        match (config.tls.source, config.tls.ca_source) {
+            (TlsSource::Spire { config: source }, CaSource::Spire { config: ca }) => {
+                assert_eq!(source.socket_path, None);
+                assert_eq!(ca.socket_path, None);
+            }
+            other => panic!("expected SPIRE sources, got {other:?}"),
         }
         assert!(config.auth.is_none());
     }

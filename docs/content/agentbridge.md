@@ -537,6 +537,12 @@ certificate is sent unless `SLIM_TLS_CERT` and `SLIM_TLS_KEY` are set, and the
 node's certificate is checked against the system roots unless `SLIM_TLS_CA` is
 set.
 
+With `AGENTBRIDGE_SLIM_TLS=spire`, the client certificate and the CA bundle come
+from the SPIRE Workload API at `SPIFFE_ENDPOINT_SOCKET`, and none of the files
+above are read. Setting `SLIM_TLS_CERT`, `SLIM_TLS_KEY`, `SLIM_TLS_CA` or
+`SLIM_AUTH_TOKEN_FILE` as well is an error. See
+[Node auth with SPIRE](slim_a2a.md#node-auth-with-spire).
+
 ### Lifecycle
 
 ```text

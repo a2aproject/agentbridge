@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use agentbridge_transport_slim::client_access::{slim_tls_dir, ClientAccess};
+use agentbridge_transport_slim::client_access::{
+    slim_tls_dir, spire_config, ClientAccess, SlimTlsMode, SLIM_TLS_VAR,
+};
 use slim_bindings::{
     App, CaSource, ClientConfig, MlsSettings, Name, ServerConfig, Service, Session, SessionConfig,
     SessionType, TlsServerConfig, TlsSource,
@@ -66,6 +68,14 @@ pub(crate) struct TlsMaterial {
     pub(crate) crt: PathBuf,
     pub(crate) key: PathBuf,
     pub(crate) ca: PathBuf,
+}
+
+/// Where the node's certificate and its client CA come from.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ServerTls {
+    Files(TlsMaterial),
+    /// The node's X.509 SVID, and the trust bundle that admits client SVIDs.
+    Spire,
 }
 
 impl SlimShellState {
@@ -578,27 +588,63 @@ fn build_client_config() -> Result<ClientConfig, String> {
 }
 
 fn build_server_config() -> Result<ServerConfig, String> {
-    let tls = resolve_server_tls_material()?;
+    let tls = resolve_server_tls()?;
     Ok(build_server_config_for_endpoint(&resolve_endpoint(), &tls))
 }
 
-pub(crate) fn build_server_config_for_endpoint(endpoint: &str, tls: &TlsMaterial) -> ServerConfig {
+pub(crate) fn build_server_config_for_endpoint(endpoint: &str, tls: &ServerTls) -> ServerConfig {
+    let (source, client_ca) = match tls {
+        ServerTls::Files(tls) => (
+            TlsSource::File {
+                cert: tls.crt.display().to_string(),
+                key: tls.key.display().to_string(),
+            },
+            CaSource::File {
+                path: tls.ca.display().to_string(),
+            },
+        ),
+        ServerTls::Spire => (
+            TlsSource::Spire {
+                config: spire_config(),
+            },
+            CaSource::Spire {
+                config: spire_config(),
+            },
+        ),
+    };
     let mut config = ServerConfig::default();
     config.endpoint = endpoint.to_string();
     config.tls = TlsServerConfig {
         insecure: false,
-        source: TlsSource::File {
-            cert: tls.crt.display().to_string(),
-            key: tls.key.display().to_string(),
-        },
-        client_ca: CaSource::File {
-            path: tls.ca.display().to_string(),
-        },
+        source,
+        client_ca,
         include_system_ca_certs_pool: Some(false),
         tls_version: Some("tls1.3".to_string()),
         reload_client_ca_file: Some(false),
     };
     config
+}
+
+/// The node's TLS per `AGENTBRIDGE_SLIM_TLS`: SPIRE, or the files
+/// [`resolve_server_tls_material`] finds.
+pub(crate) fn resolve_server_tls() -> Result<ServerTls, String> {
+    match SlimTlsMode::from_env()? {
+        SlimTlsMode::Files => resolve_server_tls_material().map(ServerTls::Files),
+        SlimTlsMode::Spire => {
+            let set: Vec<&str> = ["SLIM_SERVER_TLS_CERT", "SLIM_SERVER_TLS_KEY", "SLIM_SERVER_TLS_CA"]
+                .into_iter()
+                .filter(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+                .collect();
+            if set.is_empty() {
+                Ok(ServerTls::Spire)
+            } else {
+                Err(format!(
+                    "{SLIM_TLS_VAR}=spire takes the node certificate and client CA from SPIRE; unset {}",
+                    set.join(", ")
+                ))
+            }
+        }
+    }
 }
 
 pub(crate) fn resolve_server_tls_material() -> Result<TlsMaterial, String> {
@@ -1526,7 +1572,7 @@ mod tests {
             ca: PathBuf::from("/tmp/ca.crt"),
         };
 
-        let config = build_server_config_for_endpoint("127.0.0.1:47357", &tls);
+        let config = build_server_config_for_endpoint("127.0.0.1:47357", &ServerTls::Files(tls));
 
         assert_eq!(config.endpoint, "127.0.0.1:47357");
         match config.tls.source {
@@ -1543,6 +1589,58 @@ mod tests {
         assert_eq!(config.tls.include_system_ca_certs_pool, Some(false));
         assert_eq!(config.tls.tls_version.as_deref(), Some("tls1.3"));
         assert_eq!(config.tls.reload_client_ca_file, Some(false));
+    }
+
+    #[test]
+    fn spire_server_config_takes_certificate_and_client_ca_from_spire() {
+        let config = build_server_config_for_endpoint("localhost:47357", &ServerTls::Spire);
+
+        match (config.tls.source, config.tls.client_ca) {
+            (TlsSource::Spire { config: source }, CaSource::Spire { config: ca }) => {
+                assert_eq!(source.socket_path, None);
+                assert_eq!(ca.socket_path, None);
+            }
+            other => panic!("expected SPIRE sources, got {other:?}"),
+        }
+        assert_eq!(config.tls.include_system_ca_certs_pool, Some(false));
+        assert_eq!(config.tls.tls_version.as_deref(), Some("tls1.3"));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn spire_mode_resolves_to_spire_and_reads_no_files() {
+        let _guard = lock_env();
+        let _mode = ScopedEnvVar::set(SLIM_TLS_VAR, "spire");
+        let _socket = ScopedEnvVar::set("SPIFFE_ENDPOINT_SOCKET", "unix:///tmp/spire-agent/public/api.sock");
+        let _server_tls = unset_server_tls();
+        let _tmp = ScopedEnvVar::set("AGENTBRIDGE_TMP_DIR", "/nonexistent/agentbridge-spire-test");
+
+        assert_eq!(resolve_server_tls(), Ok(ServerTls::Spire));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn spire_mode_refuses_server_certificate_files() {
+        let _guard = lock_env();
+        let _mode = ScopedEnvVar::set(SLIM_TLS_VAR, "spire");
+        let _socket = ScopedEnvVar::set("SPIFFE_ENDPOINT_SOCKET", "unix:///tmp/spire-agent/public/api.sock");
+        for var in ["SLIM_SERVER_TLS_CERT", "SLIM_SERVER_TLS_KEY", "SLIM_SERVER_TLS_CA"] {
+            let _server_tls = unset_server_tls();
+            let _file = ScopedEnvVar::set(var, "/tmp/node.pem");
+            let err = resolve_server_tls().expect_err("conflict");
+            assert!(err.contains(&format!("unset {var}")), "{err}");
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn spire_mode_without_a_socket_is_refused() {
+        let _guard = lock_env();
+        let _mode = ScopedEnvVar::set(SLIM_TLS_VAR, "spire");
+        let _socket = ScopedEnvVar::unset("SPIFFE_ENDPOINT_SOCKET");
+
+        let err = resolve_server_tls().expect_err("no socket");
+        assert!(err.contains("SPIFFE_ENDPOINT_SOCKET"), "{err}");
     }
 
     #[test]
