@@ -307,12 +307,17 @@ fn looks_like_lease_filename(name: &str) -> bool {
 /// Whether a process with `pid` runs (another user's included).
 #[cfg(unix)]
 pub fn pid_is_alive(pid: u32) -> bool {
-    if pid == 0 {
+    // A pid past pid_t's range would turn negative, and kill would probe a
+    // process group, or with -1 every process.
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if pid <= 0 {
         return false;
     }
     // SAFETY: signal 0 only probes existence; ESRCH means gone, EPERM means
     // the pid exists but we cannot signal it (still live).
-    let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    let rc = unsafe { libc::kill(pid, 0) };
     rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
@@ -376,6 +381,15 @@ mod tests {
         let record = sample("copilot", std::process::id());
         let _lease = registry.publish(&record).unwrap();
         assert_eq!(registry.list_live().unwrap(), vec![record]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pid_past_pid_t_is_not_alive() {
+        // As pid_t these would be -1 (every process) and a process group.
+        assert!(!pid_is_alive(u32::MAX));
+        assert!(!pid_is_alive(i32::MAX as u32 + 2));
+        assert!(pid_is_alive(std::process::id()));
     }
 
     #[test]

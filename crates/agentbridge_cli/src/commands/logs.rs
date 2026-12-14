@@ -189,20 +189,56 @@ fn safe_log_path(log_dir: &Path, raw: &str) -> Option<PathBuf> {
     Some(log_dir.join(name))
 }
 
-/// `path` opened for reading if it is a regular file: not a symlink, and
-/// not a FIFO or device, which could block or never end.
+/// `path` opened for reading if it is a regular file in a directory of
+/// ours: neither may be a symlink, and the file not a FIFO or device, which
+/// could block or never end. Checked on every open, since whoever can write
+/// the lease's folder can swap the log folder for a symlink in between.
 #[cfg(unix)]
 fn open_regular(path: &Path) -> std::io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+
+    let invalid = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, what.to_string());
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(invalid("not a file in a folder"));
+    };
+    let dir = CString::new(dir.as_os_str().as_bytes()).map_err(|_| invalid("bad folder name"))?;
+    let name = CString::new(name.as_bytes()).map_err(|_| invalid("bad file name"))?;
+    // SAFETY: `dir` is NUL-terminated; the result is checked.
+    let fd = unsafe {
+        libc::open(
+            dir.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `fd` is a fresh descriptor nothing else owns.
+    let dir_fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let owner = File::from(dir_fd.try_clone()?).metadata()?.uid();
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    if owner != unsafe { libc::geteuid() } {
+        return Err(invalid("the log folder belongs to another user"));
+    }
+    // SAFETY: `dir_fd` is an open directory and `name` a single
+    // NUL-terminated name; the result is checked.
+    let fd = unsafe {
+        libc::openat(
+            dir_fd.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `fd` is a fresh descriptor nothing else owns.
+    let file = unsafe { File::from_raw_fd(fd) };
     if !file.metadata()?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(invalid("not a regular file"));
     }
     Ok(file)
 }
@@ -449,11 +485,12 @@ fn display_width(s: &str) -> usize {
     total
 }
 
-/// Whether `s` shows nothing: escapes and zero-width characters only.
+/// Whether `s` shows nothing: escapes, spaces and zero-width characters
+/// only.
 fn blank(s: &str) -> bool {
     tokens(s).all(|(_, t)| match t {
         Token::Escape(_) => true,
-        Token::Char(c) => c.width().unwrap_or(0) == 0,
+        Token::Char(c) => c == ' ' || c.width().unwrap_or(0) == 0,
     })
 }
 
@@ -875,6 +912,34 @@ mod tests {
         let pieces = wrap_line(&styled, 20);
         assert_eq!(pieces.len(), 2, "{pieces:?}");
         assert!(!blank(&pieces[1]), "{pieces:?}");
+    }
+
+    #[test]
+    fn spaces_after_a_cut_word_or_an_escape_make_no_empty_line() {
+        let long = format!("\u{2502}  {}{}", "a".repeat(17), " ".repeat(5));
+        assert_eq!(wrap_line(&long, 20).len(), 1, "{:?}", wrap_line(&long, 20));
+        let escaped = format!("\u{2502}  hello world{}\x1b[0m   ", " ".repeat(6));
+        assert_eq!(wrap_line(&escaped, 20).len(), 1, "{:?}", wrap_line(&escaped, 20));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_log_folder_swapped_for_a_symlink_later_is_not_read() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("logs");
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("codex-1.log");
+        std::fs::write(&path, b"mine\n").unwrap();
+        let mut f = follower(&dir, &path);
+        assert!(f.read_new(&path).is_ok());
+
+        let elsewhere = root.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("codex-1.log"), b"secret\n").unwrap();
+        std::fs::rename(&dir, root.path().join("old")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
+        assert!(f.read_new(&path).is_err());
+        assert!(!String::from_utf8_lossy(&f.partial).contains("secret"));
     }
 
     #[test]
