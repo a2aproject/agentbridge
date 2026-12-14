@@ -22,7 +22,8 @@ pub use auth_required::{
 };
 use crate::adapters::{MessagingAdapter, TaskAdapter, TaskEnvelope};
 use agentbridge_a2a::{
-    insert_dest_did, message_content, A2ABinding, A2AChannel, A2AChannelBuilder, A2ALocator,
+    insert_dest_did, insert_onward, message_content, A2ABinding, A2AChannel, A2AChannelBuilder,
+    A2ALocator,
 };
 use slim_bindings::{BackoffConfig, ClientConfig, ExponentialBackoff, Name, Service};
 use tokio::runtime::Builder as TokioRuntimeBuilder;
@@ -129,6 +130,7 @@ pub struct LiveA2ATaskAdapter {
     binder: Option<Binder>,
     caller_trace_parent: Option<opentelemetry::Context>,
     context_id: Option<String>,
+    onward: Option<(Option<String>, u64)>,
 }
 
 /// Turns an opaque challenge into a `vp_token`.
@@ -148,6 +150,7 @@ impl LiveA2ATaskAdapter {
             binder: None,
             caller_trace_parent: None,
             context_id: None,
+            onward: None,
         }
     }
 
@@ -185,6 +188,13 @@ impl LiveA2ATaskAdapter {
     /// a new context per task.
     pub fn with_context_id(mut self, context_id: Option<String>) -> Self {
         self.context_id = context_id;
+        self
+    }
+
+    /// Send every task as one a listener sends for its harness, `hops` such
+    /// sends from `origin`'s task ([`insert_onward`]).
+    pub fn with_onward(mut self, origin: Option<String>, hops: u64) -> Self {
+        self.onward = Some((origin, hops));
         self
     }
 
@@ -329,6 +339,9 @@ impl LiveA2ATaskAdapter {
         let mut message = Message::new(Role::User, vec![Part::text(signed_text.to_string())]);
         message.task_id = task_id.map(str::to_string);
         message.context_id = self.context_id.clone();
+        if let Some((origin, hops)) = &self.onward {
+            message = insert_onward(message, origin.as_deref(), *hops);
+        }
         match self.config.peer_did.as_deref() {
             Some(peer_did) => insert_dest_did(message, peer_did),
             None => message,
@@ -1258,6 +1271,33 @@ mod transport_tests {
             Some("ctx-1")
         );
         assert_eq!(adapter().task_message("signed", None).context_id, None);
+    }
+
+    #[test]
+    fn task_message_marks_an_onward_send_only_when_given() {
+        let adapter = || {
+            LiveA2ATaskAdapter::new(LiveA2ATaskAdapterConfig {
+                endpoint: "node:47357".to_string(),
+                agent_id: "avatar".to_string(),
+                local_name: None,
+                peer_agent_id: "peer".to_string(),
+                destination: None,
+                a2a_url: None,
+                a2a_binding: None,
+                peer_did: Some("did:key:zPeer".to_string()),
+                pin_peer_did: true,
+            })
+        };
+        let onward = adapter()
+            .with_onward(Some("did:key:zFirst".to_string()), 1)
+            .task_message("signed", None);
+        assert_eq!(
+            agentbridge_a2a::onward_from_message(&onward),
+            (Some("did:key:zFirst"), 1)
+        );
+        assert_eq!(agentbridge_a2a::dest_did_from_message(&onward), Some("did:key:zPeer"));
+        let plain = adapter().task_message("signed", None);
+        assert_eq!(agentbridge_a2a::onward_from_message(&plain), (None, 0));
     }
 
     fn jwks_kids(auth: &agentbridge_transport_slim::auth::SlimAuth) -> Vec<String> {

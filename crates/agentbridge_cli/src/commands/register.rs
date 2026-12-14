@@ -407,7 +407,11 @@ fn start_listeners(
             let http_adapter = Arc::clone(&adapter);
             let http_tool = tool.to_string();
             let http_listen = listen.to_string();
-            let http_slim = advertised.map(str::to_string);
+            // Owned, for the thread: where this process reaches its node,
+            // and the node the card names.
+            let http_slim = slim_endpoint
+                .zip(advertised)
+                .map(|(dial, advertised)| (dial.to_string(), advertised.to_string()));
             let announced = announcement.as_ref().map(|a| a.written());
             let http_policy = admission_policy.map(Path::to_path_buf);
             std::thread::spawn(move || {
@@ -415,7 +419,9 @@ fn start_listeners(
                     &http_tool,
                     http_adapter,
                     &http_listen,
-                    http_slim.as_deref(),
+                    http_slim
+                        .as_ref()
+                        .map(|(dial, advertised)| SlimNode { dial, advertised }),
                     a2a_binding,
                     false,
                     http_policy.as_deref(),
@@ -1012,6 +1018,22 @@ impl AgentExecutor for AgentBridgeExecutor {
 
         let agent_id = self.adapter.agent_id().0.clone();
         println!("\n┌─ A2A recv [{agent_id}] task {}", ctx.task_id);
+        // What the sender says of a task a listener sent for its harness
+        // (#187): only a DID is kept as the origin.
+        let (claimed_origin, hops) = ctx
+            .message
+            .as_ref()
+            .map(agentbridge_a2a::onward_from_message)
+            .unwrap_or((None, 0));
+        let claimed_origin = claimed_origin.and_then(agentbridge::member_source::parse_peer_did);
+        if hops > 0 {
+            tracing::info!(hops, on_behalf_of = claimed_origin.as_deref(), "received an onward send");
+            println!(
+                "│  onward send {hops} for {}",
+                claimed_origin.as_deref().unwrap_or("a caller the sender doesn't name")
+            );
+        }
+        let origin = claimed_origin.or_else(|| sender_did.clone());
         print_body(&prompt, 120, self.verbose);
         println!("└─────────────────────────────────────────────────────────");
 
@@ -1037,8 +1059,37 @@ impl AgentExecutor for AgentBridgeExecutor {
                 let conversation = conversation_key(sender_did.as_deref(), &context_id);
                 // Taken here, inside the receive span: the blocking thread
                 // does not carry it, and the harness runs as its child.
-                let trace_env = agentbridge_a2a::trace_context_env();
-                match tokio::task::spawn_blocking(move || {
+                let mut trace_env = agentbridge_a2a::trace_context_env();
+                // Open while the harness runs: its `agentbridge delegate`
+                // asks this listener to send (#187).
+                let broker = super::harness_delegate::Settings::from_env(
+                    &agent_id,
+                    agent_did.as_deref(),
+                    slim_endpoint.as_deref(),
+                )
+                .filter(|_| adapter.passes_task_env())
+                .and_then(|settings| {
+                    // The caller's conversation, not its context alone: two
+                    // callers can pick the same context id.
+                    let inbound = super::harness_delegate::Inbound {
+                        task_id: task_id.clone(),
+                        conversation: conversation.clone(),
+                        origin,
+                        hops,
+                    };
+                    super::harness_delegate::Broker::start(settings, inbound)
+                        .map_err(|e| {
+                            eprintln!(
+                                "[agentbridge] the harness for task {task_id} can't send \
+                                 through this listener: {e}"
+                            )
+                        })
+                        .ok()
+                });
+                if let Some(broker) = &broker {
+                    trace_env.extend(broker.env());
+                }
+                let text = match tokio::task::spawn_blocking(move || {
                     adapter.execute_prompt_in_traced(&conversation, &prompt_for_cli, &trace_env)
                 })
                 .await
@@ -1048,7 +1099,9 @@ impl AgentExecutor for AgentBridgeExecutor {
                     Err(join_err) => {
                         format!("agentbridge error: adapter task panicked: {join_err}")
                     }
-                }
+                };
+                drop(broker);
+                text
             };
             let elapsed_ms = started.elapsed().as_millis();
 
@@ -1637,6 +1690,11 @@ fn run_slim_listener(
     // The effective admission mode, counts only (never the DIDs).
     let member_count = member_did_count();
     eprintln!("{}", admission_banner(admission, member_count));
+    if let Some(onward) =
+        super::harness_delegate::startup_line(agent_id, Some(endpoint), adapter.passes_task_env())
+    {
+        eprintln!("{onward}");
+    }
     tracing::info!(
         admission = admission.as_str(),
         member_dids = member_count,
@@ -2405,8 +2463,9 @@ fn run_unicast_listener(
     agent_id: &str,
     adapter: Arc<dyn CliAdapter>,
     listen: &str,
-    // The SLIM endpoint served next to this listener, for the card.
-    slim_endpoint: Option<&str>,
+    // The SLIM listener served next to this one: the card names its node, and
+    // a task's onward sends go through it.
+    slim: Option<SlimNode<'_>>,
     a2a_binding: A2ABinding,
     register_locally: bool,
     admission_policy: Option<&Path>,
@@ -2434,6 +2493,14 @@ fn run_unicast_listener(
          Only expose this listener to trusted peers. Agent identity is the DID proof on the message, not TLS.",
         a2a_binding.as_protocol_binding()
     );
+    // Next to a SLIM listener, that one says it.
+    if slim.is_none() {
+        if let Some(onward) =
+            super::harness_delegate::startup_line(agent_id, None, adapter.passes_task_env())
+        {
+            eprintln!("{onward}");
+        }
+    }
 
     let _local_lease = if register_locally && !super::announce::enabled() {
         match LocalAdapterRegistry::from_env().publish(&LocalAdapterRecord {
@@ -2465,7 +2532,7 @@ fn run_unicast_listener(
         adapter,
         agent_id,
         Some(did.as_str()),
-        None,
+        slim,
         Some(listen),
         a2a_binding,
         ready,
@@ -2523,7 +2590,7 @@ fn run_unicast_listener(
                     router,
                     agent_id,
                     Some(did.as_str()),
-                    slim_endpoint,
+                    slim.map(|slim| slim.advertised),
                     listen,
                     a2a_binding,
                 );
