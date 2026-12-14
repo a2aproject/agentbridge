@@ -5,6 +5,7 @@ agentbridge <COMMAND>
 
   register        Register and start a CLI tool adapter
   list            List running agents (on this machine or in dir-runtime)
+  logs            Follow the logs of running agents on this host
   handoff         Hand off context from one CLI tool to another
   delegate        Delegate a single task to a remote agentbridge adapter over A2A/SLIM
   request-invite  Ask a channel's owner over A2A to let someone into the channel
@@ -78,6 +79,30 @@ agentbridge list --skill code-generation
 | `--skill <OASF_SKILL>` | Only agents with this skill (repeatable). Listeners that aren't announced carry no skills and are left out |
 | `--label <KEY=VALUE>` | Only agents with this `register --label` (repeatable: all must match). Works with `--local` too |
 | `--runtime <ADDR>` | dir-runtime to ask for running agents (repeatable, default `localhost:8888`). One that can't be reached is reported and skipped |
+
+## `agentbridge logs`
+
+Follows the logs of running agents on this host in one stream, each line
+prefixed with its agent's name in the agent's own color. Each log is shown
+from its start, then followed; agents that start later and match are picked
+up, and one that stops is marked as stopped. Agents are found through their
+local leases, so run it with the `AGENTBRIDGE_TMP_DIR` the agents had; one
+started with `--dir-announce` writes neither a lease nor a log.
+
+```bash
+agentbridge logs --label swarm=review-42
+agentbridge logs --name codex --no-follow
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--name <NAME>` | An agent's name or DID, as `list --local` shows it (repeatable: any of them) |
+| `--label <KEY=VALUE>` | Only agents started with this `register --label` (repeatable: all of them). With `--name` too, an agent has to match both |
+| `--no-follow` | Print the logs so far and exit |
+| `--wrap <COLS>` | Wrap lines at this many columns, the agent's name included. Default: the terminal's width, or no wrapping when piped; `0` turns it off |
+
+Colors are used only on a terminal, and not when `NO_COLOR` is set to a
+non-empty value.
 
 ## `agentbridge handoff`
 

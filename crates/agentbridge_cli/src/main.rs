@@ -659,8 +659,6 @@ fn main() {
             record_oidc_issuer,
             record_oidc_subject,
         } => {
-            // First, so the log has everything register prints.
-            commands::log::start(&tool);
             let admission_policy = admission_policy.or_else(|| {
                 agentbridge_transport_slim::env::var_os(&agentbridge_transport_slim::env::ADMISSION_POLICY)
                     .map(PathBuf::from)
@@ -732,6 +730,14 @@ fn main() {
                     card_opts.advertise_url.as_deref(),
                     dir_announce.then_some("--dir-announce"),
                 )
+            })
+            // After the checks above, which print nothing, so the log has
+            // everything register prints. Only a run with a local lease
+            // gets one: `logs` finds the log through it.
+            .map(|()| {
+                if !dir_announce && (slim_endpoint.is_some() || a2a_listen.is_some()) {
+                    commands::log::start(&tool);
+                }
             })
             // A bad tool or a missing sandbox fails before DIR or the OASF
             // server is asked.
@@ -810,12 +816,17 @@ fn main() {
             labels,
             no_follow,
             wrap,
-        } => commands::logs::run(&commands::logs::LogsOptions {
-            names: &names,
-            labels: &labels,
-            follow: !no_follow,
-            wrap,
-        }),
+        } => agentbridge::labels::collect(&labels)
+            .map_err(anyhow::Error::msg)
+            .and_then(|labels| {
+                let labels: Vec<(String, String)> = labels.into_iter().collect();
+                commands::logs::run(&commands::logs::LogsOptions {
+                    names: &names,
+                    labels: &labels,
+                    follow: !no_follow,
+                    wrap,
+                })
+            }),
         Cmd::Handoff {
             from,
             to,

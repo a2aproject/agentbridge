@@ -16,10 +16,11 @@
 //! next agent's prefix; a continuation repeats the line's box border and list
 //! indent. `--wrap` sets the width, or turns wrapping off with 0.
 
+use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{IsTerminal, Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use agentbridge::local_registry::{LocalAdapterRecord, LocalAdapterRegistry};
@@ -43,9 +44,24 @@ const RESCAN: Duration = Duration::from_secs(1);
 const COLORS: &[&str] = &["32", "36", "35", "33", "34", "31", "92", "96", "95", "93"];
 
 pub fn run(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
+    match follow(opts) {
+        // A reader that went away (`logs | head`) ends it quietly.
+        Err(e)
+            if e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::BrokenPipe) =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
     let registry = LocalAdapterRegistry::from_env();
+    let log_dir = super::log::dir(registry.dir());
     let terminal = std::io::stdout().is_terminal();
-    let color = terminal && std::env::var_os("NO_COLOR").is_none();
+    // An empty NO_COLOR counts as unset (https://no-color.org).
+    let color = terminal && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
     let mut out = std::io::stdout().lock();
     let mut followed: BTreeMap<(String, u32), Follower> = BTreeMap::new();
     let mut seen = 0usize;
@@ -62,20 +78,22 @@ pub fn run(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
                 opts.names,
                 opts.labels,
             );
+            // One width for the whole batch, so the bars line up.
+            let w = live
+                .iter()
+                .map(|r| r.name.len())
+                .max()
+                .unwrap_or(0)
+                .max(width_of(&followed));
             for record in &live {
                 let key = (record.name.clone(), record.pid);
-                if !followed.contains_key(&key) {
-                    let follower = Follower::new(record, COLORS[seen % COLORS.len()]);
+                if let Entry::Vacant(slot) = followed.entry(key) {
+                    let follower = Follower::new(record, COLORS[seen % COLORS.len()], &log_dir);
                     seen += 1;
-                    if follower.path.is_none() {
-                        let prefix = follower.prefix(color, width(&followed, record));
-                        writeln!(
-                            out,
-                            "{prefix} (no log: it was started by an agentbridge that doesn't \
-                             write one, or not on Unix)"
-                        )?;
+                    if let Some(note) = &follower.note {
+                        writeln!(out, "{} {note}", follower.prefix(color, w))?;
                     }
-                    followed.insert(key, follower);
+                    slot.insert(follower);
                 }
             }
             // An agent whose lease went away stopped: show the rest of its
@@ -86,7 +104,6 @@ pub fn run(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
                 .cloned()
                 .collect();
             for key in gone {
-                let w = width_of(&followed);
                 if let Some(mut f) = followed.remove(&key) {
                     f.drain(&mut out, color, w, columns(opts.wrap, terminal), true)?;
                     writeln!(out, "{} stopped", f.prefix(color, w))?;
@@ -152,12 +169,53 @@ fn select(
         .collect()
 }
 
-fn width(followed: &BTreeMap<(String, u32), Follower>, adding: &LocalAdapterRecord) -> usize {
-    width_of(followed).max(adding.name.len())
-}
-
 fn width_of(followed: &BTreeMap<(String, u32), Follower>) -> usize {
     followed.keys().map(|(name, _)| name.len()).max().unwrap_or(0)
+}
+
+/// The log a lease names, if it is a file directly in `log_dir`, where
+/// `register` writes them. A lease is written by the agent's side, so its
+/// path isn't taken on trust.
+fn safe_log_path(log_dir: &Path, raw: &str) -> Option<PathBuf> {
+    let path = Path::new(raw);
+    if path.parent() != Some(log_dir) || path.extension().is_none_or(|e| e != "log") {
+        return None;
+    }
+    let name = path.file_name()?;
+    if name == "." || name == ".." {
+        return None;
+    }
+    std::fs::symlink_metadata(log_dir).ok().filter(|m| m.is_dir())?;
+    Some(log_dir.join(name))
+}
+
+/// `path` opened for reading if it is a regular file: not a symlink, and
+/// not a FIFO or device, which could block or never end.
+#[cfg(unix)]
+fn open_regular(path: &Path) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+fn open_regular(path: &Path) -> std::io::Result<File> {
+    if !std::fs::symlink_metadata(path)?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    File::open(path)
 }
 
 /// One agent's log and how far it has been read.
@@ -165,19 +223,40 @@ struct Follower {
     name: String,
     color: &'static str,
     path: Option<PathBuf>,
+    /// Said once when the agent is picked up: why there is no log to read.
+    note: Option<String>,
     offset: u64,
     /// The end of the log that isn't a whole line yet.
     partial: Vec<u8>,
+    /// The log couldn't be read, and that was said.
+    failing: bool,
 }
 
 impl Follower {
-    fn new(record: &LocalAdapterRecord, color: &'static str) -> Self {
+    fn new(record: &LocalAdapterRecord, color: &'static str, log_dir: &Path) -> Self {
+        let path = safe_log_path(log_dir, &record.log);
+        let note = if record.log.is_empty() {
+            Some(
+                "(no log: it was started by an agentbridge that doesn't write one, or not on Unix)"
+                    .to_string(),
+            )
+        } else if path.is_none() {
+            Some(format!(
+                "(not reading the log at {}: it isn't a file in {})",
+                record.log,
+                log_dir.display()
+            ))
+        } else {
+            None
+        };
         Self {
             name: record.name.clone(),
             color,
-            path: (!record.log.is_empty()).then(|| PathBuf::from(&record.log)),
+            path,
+            note,
             offset: 0,
             partial: Vec::new(),
+            failing: false,
         }
     }
 
@@ -185,9 +264,28 @@ impl Follower {
         prefix(&self.name, self.color, color, width)
     }
 
+    /// Append what was written to the log since the last read to `partial`.
+    /// A log that got shorter was started over, and is read from its start.
+    fn read_new(&mut self, path: &Path) -> std::io::Result<()> {
+        let mut file = open_regular(path)?;
+        let len = file.metadata()?.len();
+        if len < self.offset {
+            self.offset = 0;
+            self.partial.clear();
+        }
+        file.seek(SeekFrom::Start(self.offset))?;
+        // No further than the length seen, for a log that keeps growing.
+        let mut new = Vec::new();
+        file.take(len - self.offset).read_to_end(&mut new)?;
+        self.offset += new.len() as u64;
+        self.partial.extend_from_slice(&new);
+        Ok(())
+    }
+
     /// Print the whole lines written since the last read, wrapped to `cols`
     /// with the prefix (0: unwrapped); with `last`, also what's left after
-    /// the final newline.
+    /// the final newline. A log that can't be read is said once, and the
+    /// other agents' logs are followed on.
     fn drain(
         &mut self,
         out: &mut impl Write,
@@ -196,18 +294,17 @@ impl Follower {
         cols: usize,
         last: bool,
     ) -> std::io::Result<()> {
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
-        let Ok(mut file) = File::open(path) else {
-            return Ok(());
-        };
-        file.seek(SeekFrom::Start(self.offset))?;
-        let mut new = Vec::new();
-        file.read_to_end(&mut new)?;
-        self.offset += new.len() as u64;
-        self.partial.extend_from_slice(&new);
         let prefix = self.prefix(color, width);
+        if let Some(path) = self.path.clone() {
+            match self.read_new(&path) {
+                Ok(()) => self.failing = false,
+                Err(e) if !self.failing => {
+                    writeln!(out, "{prefix} (cannot read the log {}: {e})", path.display())?;
+                    self.failing = true;
+                }
+                Err(_) => {}
+            }
+        }
         // The prefix is the name, a space, the bar and a space.
         let room = cols.saturating_sub(width + 3);
         for line in take_lines(&mut self.partial, last) {
@@ -232,14 +329,16 @@ fn prefix(name: &str, code: &str, color: bool, width: usize) -> String {
 /// there unless `all`.
 fn take_lines(buf: &mut Vec<u8>, all: bool) -> Vec<Vec<u8>> {
     let mut lines = Vec::new();
-    while let Some(end) = buf.iter().position(|&b| b == b'\n') {
-        let mut line: Vec<u8> = buf.drain(..=end).collect();
-        line.pop();
-        if line.last() == Some(&b'\r') {
-            line.pop();
+    let mut start = 0;
+    while let Some(at) = buf[start..].iter().position(|&b| b == b'\n') {
+        let mut end = start + at;
+        if end > start && buf[end - 1] == b'\r' {
+            end -= 1;
         }
-        lines.push(line);
+        lines.push(buf[start..end].to_vec());
+        start += at + 1;
     }
+    buf.drain(..start);
     if all && !buf.is_empty() {
         lines.push(std::mem::take(buf));
     }
@@ -287,12 +386,25 @@ enum Token<'a> {
     Char(char),
 }
 
-/// The tokens of `s` with their byte offsets.
-fn tokens(s: &str) -> Vec<(usize, Token<'_>)> {
-    let bytes = s.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < s.len() {
+/// The tokens of `s` with their byte offsets, read as they're asked for.
+struct Tokens<'a> {
+    s: &'a str,
+    i: usize,
+}
+
+fn tokens(s: &str) -> Tokens<'_> {
+    Tokens { s, i: 0 }
+}
+
+impl<'a> Iterator for Tokens<'a> {
+    type Item = (usize, Token<'a>);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (s, i) = (self.s, self.i);
+        let bytes = s.as_bytes();
+        if i >= s.len() {
+            return None;
+        }
         if bytes[i] == 0x1b {
             let mut end = i + 1;
             if bytes.get(end) == Some(&b'[') {
@@ -305,15 +417,14 @@ fn tokens(s: &str) -> Vec<(usize, Token<'_>)> {
             } else if let Some(c) = s[end..].chars().next() {
                 end += c.len_utf8();
             }
-            out.push((i, Token::Escape(&s[i..end])));
-            i = end;
+            self.i = end;
+            Some((i, Token::Escape(&s[i..end])))
         } else {
             let c = s[i..].chars().next().unwrap_or_default();
-            out.push((i, Token::Char(c)));
-            i += c.len_utf8();
+            self.i = i + c.len_utf8();
+            Some((i, Token::Char(c)))
         }
     }
-    out
 }
 
 /// The columns `c` takes after a character that took `prev`. A variation
@@ -338,6 +449,14 @@ fn display_width(s: &str) -> usize {
     total
 }
 
+/// Whether `s` shows nothing: escapes and zero-width characters only.
+fn blank(s: &str) -> bool {
+    tokens(s).all(|(_, t)| match t {
+        Token::Escape(_) => true,
+        Token::Char(c) => c.width().unwrap_or(0) == 0,
+    })
+}
+
 /// Applies `seq` to the colors and styles in effect.
 fn track_style(style: &mut String, seq: &str) {
     if seq == "\x1b[0m" || seq == "\x1b[m" {
@@ -357,13 +476,14 @@ struct Cut {
 
 /// Where `s` has to be cut to fit in `room` columns, `style` being in effect
 /// at its start; `None` if it fits. Cuts at the last space when there is one
-/// past the first third, else mid-word.
+/// past the first third, else mid-word. A character and the variation
+/// selector after it stay together.
 fn cut(s: &str, room: usize, style: &str) -> Option<Cut> {
     let mut style = style.to_string();
     let mut cols = 0;
-    let mut prev = 0;
     let mut space: Option<(usize, String)> = None;
-    for (i, t) in tokens(s) {
+    let mut tokens = tokens(s).peekable();
+    while let Some((i, t)) = tokens.next() {
         let c = match t {
             Token::Escape(seq) => {
                 track_style(&mut style, seq);
@@ -371,7 +491,11 @@ fn cut(s: &str, room: usize, style: &str) -> Option<Cut> {
             }
             Token::Char(c) => c,
         };
-        let w = char_width(c, prev);
+        let mut w = char_width(c, 0);
+        if let Some((_, Token::Char('\u{fe0f}'))) = tokens.peek() {
+            w += char_width('\u{fe0f}', w);
+            tokens.next();
+        }
         if cols + w > room && i > 0 {
             if let Some((at, style)) = space {
                 let next = at + s[at..].len() - s[at..].trim_start_matches(' ').len();
@@ -391,7 +515,6 @@ fn cut(s: &str, room: usize, style: &str) -> Option<Cut> {
             space = Some((i, style.clone()));
         }
         cols += w;
-        prev = w;
     }
     None
 }
@@ -444,6 +567,10 @@ fn wrap_line(line: &str, room: usize) -> Vec<String> {
                 pieces.push(format!("{start}{style}{}{reset}", &rest[..c.end]));
                 rest = &rest[c.next..];
                 style = c.style;
+                // Only trailing spaces or escapes were left: no line for them.
+                if blank(rest) {
+                    return pieces;
+                }
             }
         }
     }
@@ -522,7 +649,7 @@ mod tests {
         std::fs::write(&path, b"[agentbridge] ready\npart").unwrap();
         let mut rec = record("codex", "did:key:zA", 1, &[]);
         rec.log = path.display().to_string();
-        let mut f = Follower::new(&rec, "32");
+        let mut f = Follower::new(&rec, "32", dir.path());
         let mut out = Vec::new();
         f.drain(&mut out, false, 5, 0, false).unwrap();
         assert_eq!(String::from_utf8_lossy(&out), "codex │ [agentbridge] ready\n");
@@ -635,5 +762,134 @@ mod tests {
                 assert!(p.ends_with("\x1b[0m"), "{p:?} leaves its color on");
             }
         }
+    }
+
+    /// A follower of `codex`'s log at `path` in `dir`.
+    fn follower(dir: &Path, path: &Path) -> Follower {
+        let mut rec = record("codex", "did:key:zA", 1, &[]);
+        rec.log = path.display().to_string();
+        Follower::new(&rec, "32", dir)
+    }
+
+    fn drained(f: &mut Follower, last: bool) -> String {
+        let mut out = Vec::new();
+        f.drain(&mut out, false, 5, 0, last).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn only_a_log_file_in_the_log_dir_is_read() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("logs");
+        std::fs::create_dir(&dir).unwrap();
+        let ok = dir.join("codex-1.log");
+        assert_eq!(safe_log_path(&dir, &ok.display().to_string()), Some(ok));
+        for raw in [
+            String::new(),
+            "/etc/passwd".to_string(),
+            root.path().join("codex-1.log").display().to_string(),
+            dir.join("codex-1.txt").display().to_string(),
+            dir.join("sub/codex-1.log").display().to_string(),
+            format!("{}/../codex-1.log", dir.display()),
+            "codex-1.log".to_string(),
+        ] {
+            assert_eq!(safe_log_path(&dir, &raw), None, "{raw}");
+        }
+
+        // Nor when the log dir is a symlink.
+        let link = root.path().join("link");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&dir, &link).unwrap();
+            let raw = link.join("codex-1.log").display().to_string();
+            assert_eq!(safe_log_path(&link, &raw), None);
+        }
+    }
+
+    #[test]
+    fn a_log_path_outside_the_log_dir_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let secret = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(secret.path(), b"secret\n").unwrap();
+        let mut f = follower(dir.path(), secret.path());
+        assert!(f.path.is_none());
+        assert!(f.note.as_deref().unwrap().starts_with("(not reading the log at"));
+        assert_eq!(drained(&mut f, true), "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_and_fifos_are_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        std::fs::write(&target, b"secret\n").unwrap();
+        let link = dir.path().join("codex-1.log");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let mut f = follower(dir.path(), &link);
+        let out = drained(&mut f, false);
+        assert!(out.starts_with("codex │ (cannot read the log"), "{out}");
+        assert!(!out.contains("secret"), "{out}");
+
+        let fifo = dir.path().join("codex-2.log");
+        let c = std::ffi::CString::new(fifo.display().to_string()).unwrap();
+        // SAFETY: `c` is a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let mut f = follower(dir.path(), &fifo);
+        let out = drained(&mut f, false);
+        assert!(out.contains("not a regular file"), "{out}");
+    }
+
+    #[test]
+    fn a_missing_log_is_said_once_and_the_rest_still_printed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("codex-1.log");
+        std::fs::write(&path, b"done\npart").unwrap();
+        let mut f = follower(dir.path(), &path);
+        assert_eq!(drained(&mut f, false), "codex │ done\n");
+
+        std::fs::remove_file(&path).unwrap();
+        assert!(drained(&mut f, false).starts_with("codex │ (cannot read the log"));
+        assert_eq!(drained(&mut f, false), "", "said once");
+        // The agent stopped: the line it left unfinished still shows.
+        assert!(drained(&mut f, true).ends_with("codex │ part\n"));
+    }
+
+    #[test]
+    fn a_log_that_got_shorter_is_read_from_its_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("codex-1.log");
+        std::fs::write(&path, b"a long first run\n").unwrap();
+        let mut f = follower(dir.path(), &path);
+        assert_eq!(drained(&mut f, false), "codex │ a long first run\n");
+        std::fs::write(&path, b"again\n").unwrap();
+        assert_eq!(drained(&mut f, false), "codex │ again\n");
+    }
+
+    #[test]
+    fn trailing_spaces_at_the_cut_make_no_empty_line() {
+        let line = format!("\u{2502}  hello world{}", " ".repeat(30));
+        let pieces = wrap_line(&line, 20);
+        assert_eq!(pieces.len(), 1, "{pieces:?}");
+        assert_eq!(pieces[0].trim_end(), "\u{2502}  hello world");
+        let styled = format!("\x1b[33m{}   \x1b[0m", "word ".repeat(5).trim_end());
+        let pieces = wrap_line(&styled, 20);
+        assert_eq!(pieces.len(), 2, "{pieces:?}");
+        assert!(!blank(&pieces[1]), "{pieces:?}");
+    }
+
+    #[test]
+    fn an_emoji_keeps_its_variation_selector() {
+        let line = format!("{}\u{26a0}\u{fe0f}x", "a".repeat(19));
+        let pieces = wrap_line(&line, 20);
+        assert_eq!(pieces, ["a".repeat(19), "\u{26a0}\u{fe0f}x".to_string()]);
+    }
+
+    #[test]
+    fn many_lines_are_split_in_one_pass() {
+        let mut buf = "line\n".repeat(100_000).into_bytes();
+        buf.extend_from_slice(b"tail");
+        let lines = take_lines(&mut buf, false);
+        assert_eq!(lines.len(), 100_000);
+        assert_eq!(buf, b"tail");
     }
 }

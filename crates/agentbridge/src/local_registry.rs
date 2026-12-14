@@ -304,8 +304,9 @@ fn looks_like_lease_filename(name: &str) -> bool {
     is_safe_agent_name(agent) && pid.chars().all(|c| c.is_ascii_digit())
 }
 
+/// Whether a process with `pid` runs (another user's included).
 #[cfg(unix)]
-fn pid_is_alive(pid: u32) -> bool {
+pub fn pid_is_alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
@@ -315,8 +316,9 @@ fn pid_is_alive(pid: u32) -> bool {
     rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// Whether a process with `pid` runs (another user's included).
 #[cfg(windows)]
-fn pid_is_alive(pid: u32) -> bool {
+pub fn pid_is_alive(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, ERROR_ACCESS_DENIED, STILL_ACTIVE,
     };

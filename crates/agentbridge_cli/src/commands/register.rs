@@ -1736,7 +1736,8 @@ fn run_slim_listener(
                 log: super::log::lease_value(),
             },
         ) {
-            Ok(lease) => Some(lease),
+            // Held until the log is complete, when there is one.
+            Ok(lease) => super::log::hold_lease(lease),
             Err(err) => {
                 eprintln!("[agentbridge] local registry: {err}");
                 None
@@ -2532,7 +2533,8 @@ fn run_unicast_listener(
             labels: agent_labels(),
             log: super::log::lease_value(),
         }) {
-            Ok(lease) => Some(lease),
+            // Held until the log is complete, when there is one.
+            Ok(lease) => super::log::hold_lease(lease),
             Err(err) => {
                 eprintln!("[agentbridge] local registry: {err}");
                 None

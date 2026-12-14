@@ -141,11 +141,13 @@ match are picked up, and an agent that stops is marked as stopped. With
 
 Everything `register` prints still goes where its caller sends it. On Unix it
 also goes to `$AGENTBRIDGE_TMP_DIR/agentbridge-local/logs/<tool>-<pid>.log`, which
-only the owner can read, and the lease records that path. Logs older than a
-week are removed when the next agent starts. Prompts and replies are in the
-log in full with `register --verbose`. `logs` finds agents through their
-leases, so run it with the `AGENTBRIDGE_TMP_DIR` the agents had. An agent started
-with `--dir-announce` writes no lease, so `logs` can't find it.
+only the owner can read, and the lease records that path. When the next agent
+starts, it removes logs older than a week whose agent no longer runs. Prompts
+and replies are in the log in full with `register --verbose`. `logs` finds
+agents through their leases, so run it with the `AGENTBRIDGE_TMP_DIR` the
+agents had. An agent started with `--dir-announce` writes no lease, and so no
+log either. `logs` reads only files in that `logs` directory, whatever path a
+lease names.
 
 `goose` and `opencode` keep their own provider config (`~/.config/goose`,
 `~/.config/opencode`). Agentbridge does not set a base URL or API key.
