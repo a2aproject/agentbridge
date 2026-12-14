@@ -149,6 +149,10 @@ agents had. An agent started with `--dir-announce` writes no lease, and so no
 log either. `logs` reads only files in that `logs` directory, whatever path a
 lease names.
 
+`register` writes the log from inside the same sandbox as its harness, so the
+harness can read the log and change it. Don't rely on it as an audit record of
+what the harness did.
+
 `goose` and `opencode` keep their own provider config (`~/.config/goose`,
 `~/.config/opencode`). Agentbridge does not set a base URL or API key.
 When `GOOSE_PROVIDER` / `GOOSE_MODEL` are set in the host environment,

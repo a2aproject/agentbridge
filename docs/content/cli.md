@@ -87,7 +87,8 @@ prefixed with its agent's name in the agent's own color. Each log is shown
 from its start, then followed; agents that start later and match are picked
 up, and one that stops is marked as stopped. Agents are found through their
 local leases, so run it with the `AGENTBRIDGE_TMP_DIR` the agents had; one
-started with `--dir-announce` writes neither a lease nor a log.
+started with `--dir-announce` writes neither a lease nor a log. The log is
+written from inside the agent's sandbox, so its harness can read and change it.
 
 ```bash
 agentbridge logs --label swarm=review-42

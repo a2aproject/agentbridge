@@ -238,6 +238,8 @@ enum Cmd {
     /// agents that start later and match are picked up, and one that stops is
     /// marked as stopped. Only agents with a local lease are found (not those
     /// started with --dir-announce). Set AGENTBRIDGE_TMP_DIR as the agents had it.
+    /// The log is written from inside the agent's sandbox, so its harness can
+    /// read and change it.
     Logs {
         /// An agent's name or DID, as `list --local` shows it (repeatable:
         /// any of them).
