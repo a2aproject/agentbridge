@@ -113,7 +113,10 @@ by it. `list --label` shows only agents that have every given label.
 `delegate --label` sends to the one running agent that has all of them,
 looking at this host's listeners and the agents announced to `--runtime`
 together. When several agents match, it refuses and names them, so a label
-never broadcasts a task by accident. In a harness that sends through its
+never broadcasts a task by accident. Runs of one tool on one SLIM node share
+a SLIM name, so a match with no A2A address is refused when another running
+listener has its name: start such runs with `--a2a-listen` to tell them apart.
+In a harness that sends through its
 listener (`AGENTBRIDGE_DELEGATE_SOCKET` is set), `--label` isn't available:
 pass `--to <did>`. Labels read from dir-runtime are what the
 agent announced about itself, as its skills are.

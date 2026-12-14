@@ -145,8 +145,16 @@ pub struct RunningAgentSource {
 }
 
 impl MemberSource for RunningAgentSource {
+    /// One candidate per address: listeners at the same locators are one
+    /// destination to a send by name or DID, whatever their labels.
     fn resolve(&self) -> Result<Vec<CandidateMember>, String> {
-        Ok(self.resolve_labelled()?.into_iter().map(|(c, _)| c).collect())
+        let mut seen = HashSet::new();
+        Ok(self
+            .resolve_labelled()?
+            .into_iter()
+            .map(|(c, _)| c)
+            .filter(|c| seen.insert(c.identity_key()))
+            .collect())
     }
 }
 
@@ -187,21 +195,38 @@ impl RunningAgentSource {
         }
         // Deduplicate before the limit, not after it: an agent that
         // announces itself repeatedly would otherwise fill the page and
-        // push the other agents off it. The runtime decides how long this
-        // list is, so the pass is keyed rather than quadratic.
-        // dirctl ORs a repeated --label, so every label is checked here too.
-        let mut seen = HashSet::new();
-        let mut candidates: Vec<(CandidateMember, Labels)> = Vec::new();
-        for (c, labels) in labelled_running_candidates(&output.stdout)? {
-            if crate::labels::matches(&labels, &self.labels) && seen.insert(c.identity_key()) {
-                candidates.push((c, labels));
-            }
-        }
+        // push the other agents off it.
+        let mut candidates =
+            distinct_instances(labelled_running_candidates(&output.stdout)?, &self.labels);
         if self.runtime.limit > 0 {
             candidates.truncate(self.runtime.limit);
         }
         Ok(candidates)
     }
+}
+
+/// The reports carrying every label of `selector`, one per listener. A
+/// report is the same listener as another only with the same workload id:
+/// runs of one tool on one SLIM node share every locator, and may differ only
+/// in their labels. Without an id, the locators and labels key it. The
+/// runtime decides how long the list is, so the pass is keyed rather than
+/// quadratic. dirctl ORs a repeated --label, so every label is checked here.
+fn distinct_instances(
+    reports: Vec<(CandidateMember, Labels, Option<String>)>,
+    selector: &[(String, String)],
+) -> Vec<(CandidateMember, Labels)> {
+    let mut seen = HashSet::new();
+    reports
+        .into_iter()
+        .filter(|(c, labels, id)| {
+            let key = match id {
+                Some(id) => (Some(id.clone()), None),
+                None => (None, Some((c.identity_key(), labels.clone()))),
+            };
+            crate::labels::matches(labels, selector) && seen.insert(key)
+        })
+        .map(|(c, labels, _)| (c, labels))
+        .collect()
 }
 
 /// How long a dir-runtime may take to answer, and how much it may print: a
@@ -305,19 +330,24 @@ pub fn runtime_not_running(error: &str) -> bool {
 fn running_candidates(stdout: &[u8]) -> Result<Vec<CandidateMember>, String> {
     Ok(labelled_running_candidates(stdout)?
         .into_iter()
-        .map(|(c, _)| c)
+        .map(|(c, _, _)| c)
         .collect())
 }
 
 /// [`running_candidates`] with each workload's own labels (see
 /// [`workload_labels`]).
-fn labelled_running_candidates(stdout: &[u8]) -> Result<Vec<(CandidateMember, Labels)>, String> {
+fn labelled_running_candidates(
+    stdout: &[u8],
+) -> Result<Vec<(CandidateMember, Labels, Option<String>)>, String> {
     let workloads: Vec<Value> = serde_json::from_slice(stdout)
         .map_err(|e| format!("dirctl runtime list printed no workload list: {e}"))?;
     Ok(workloads
         .iter()
         .map(|w| w.get("workload").filter(|w| w.is_object()).unwrap_or(w))
-        .filter_map(|w| candidate_from_workload(w).map(|c| (c, workload_labels(w))))
+        .filter_map(|w| {
+            let id = w.get("id").and_then(Value::as_str).filter(|id| !id.is_empty());
+            candidate_from_workload(w).map(|c| (c, workload_labels(w), id.map(str::to_string)))
+        })
         .collect())
 }
 
@@ -2443,5 +2473,33 @@ esac
         };
         assert!(http_at("http://127.0.0.1:9").same_agent(&http_at("http://127.0.0.1:9/")));
         assert!(!http_at("http://127.0.0.1:9").same_agent(&http_at("http://127.0.0.1:8")));
+    }
+
+    #[test]
+    fn runtime_reports_are_one_per_workload_instance() {
+        let node = |name: &str| CandidateMember {
+            name: name.to_string(),
+            did: "did:key:zA".to_string(),
+            slim_endpoint: Some("https://node:47357".to_string()),
+            a2a_url: None,
+            a2a_binding: None,
+            slim_name: Some("agntcy/agentbridge/zA-a2a".to_string()),
+        };
+        let labels = |run: &str| -> Labels {
+            [("run".to_string(), run.to_string())].into_iter().collect()
+        };
+        let reports = vec![
+            (node("codex"), labels("a"), Some("codex-1".to_string())),
+            (node("codex"), labels("a"), Some("codex-1".to_string())),
+            (node("codex"), labels("a"), Some("codex-2".to_string())),
+            (node("codex"), labels("b"), None),
+            (node("codex"), labels("c"), None),
+            (node("codex"), labels("c"), None),
+        ];
+        let all = distinct_instances(reports.clone(), &[]);
+        assert_eq!(all.len(), 4, "a repeated report is one, a second instance another");
+        let b = distinct_instances(reports, &[("run".to_string(), "b".to_string())]);
+        assert_eq!(b.len(), 1);
+        assert_eq!(b[0].1, labels("b"), "an unidentified report keeps its own labels");
     }
 }
