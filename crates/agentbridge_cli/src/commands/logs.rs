@@ -61,8 +61,12 @@ const RESCAN: Duration = Duration::from_secs(1);
 const COLORS: &[&str] = &["32", "36", "35", "33", "34", "31", "92", "96", "95", "93"];
 
 pub fn run(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
-    match follow(opts) {
-        // A reader that went away (`logs | head`) ends it quietly.
+    quiet_broken_pipe(follow(opts))
+}
+
+/// A reader that went away (`logs | head`) ends it quietly.
+fn quiet_broken_pipe(result: anyhow::Result<()>) -> anyhow::Result<()> {
+    match result {
         Err(e)
             if e.downcast_ref::<std::io::Error>()
                 .is_some_and(|e| e.kind() == std::io::ErrorKind::BrokenPipe) =>
@@ -74,27 +78,63 @@ pub fn run(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
 }
 
 fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
-    let registry = LocalAdapterRegistry::from_env();
-    let log_dir = super::log::dir(registry.dir());
     let terminal = std::io::stdout().is_terminal();
     // An empty NO_COLOR counts as unset (https://no-color.org).
-    let color =
-        !opts.jsonl && terminal && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let color = terminal && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let mut pace = Pace {
+        rescan: RESCAN,
+        between: &mut || {
+            std::thread::sleep(POLL);
+            true
+        },
+    };
+    follow_in(
+        opts,
+        &LocalAdapterRegistry::from_env(),
+        &mut std::io::stdout().lock(),
+        Screen { terminal, color },
+        &mut pace,
+    )
+}
+
+/// Where the output goes: a terminal or not, and whether color is wanted.
+#[derive(Clone, Copy)]
+struct Screen {
+    terminal: bool,
+    color: bool,
+}
+
+/// How often the leases are looked at again, and what happens between two
+/// reads of the logs (a pause; `false` ends following).
+struct Pace<'a> {
+    rescan: Duration,
+    between: &'a mut dyn FnMut() -> bool,
+}
+
+/// [`follow`] on `registry`'s leases, printing to `out`.
+fn follow_in(
+    opts: &LogsOptions<'_>,
+    registry: &LocalAdapterRegistry,
+    out: &mut impl Write,
+    screen: Screen,
+    pace: &mut Pace<'_>,
+) -> anyhow::Result<()> {
+    let log_dir = super::log::dir(registry.dir());
+    let color = !opts.jsonl && screen.color;
     let cols = || {
         if opts.jsonl {
             0
         } else {
-            columns(opts.wrap, terminal)
+            columns(opts.wrap, screen.terminal)
         }
     };
-    let mut out = std::io::stdout().lock();
     let mut followed: BTreeMap<(String, u32), Follower> = BTreeMap::new();
     let mut seen = 0usize;
     let mut waiting_said = false;
     let mut last_scan: Option<Instant> = None;
 
     loop {
-        if last_scan.is_none_or(|t| t.elapsed() >= RESCAN) {
+        if last_scan.is_none_or(|t| t.elapsed() >= pace.rescan) {
             last_scan = Some(Instant::now());
             let live = select(
                 registry
@@ -122,7 +162,7 @@ fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
                             width: w,
                             cols: 0,
                         };
-                        follower.note(&mut out, view, note)?;
+                        follower.note(out, view, note)?;
                     }
                     slot.insert(follower);
                 }
@@ -142,8 +182,8 @@ fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
                         width: w,
                         cols: cols(),
                     };
-                    f.drain(&mut out, view, true)?;
-                    f.stopped(&mut out, view)?;
+                    f.drain(out, view, true)?;
+                    f.stopped(out, view)?;
                 }
             }
             if followed.is_empty() && !waiting_said {
@@ -163,13 +203,12 @@ fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
             cols: cols(),
         };
         for f in followed.values_mut() {
-            f.drain(&mut out, view, !opts.follow)?;
+            f.drain(out, view, !opts.follow)?;
         }
         out.flush()?;
-        if !opts.follow {
+        if !opts.follow || !(pace.between)() {
             return Ok(());
         }
-        std::thread::sleep(POLL);
     }
 }
 
@@ -781,12 +820,12 @@ mod tests {
 
     #[test]
     fn only_whole_lines_are_printed_until_the_end() {
-        let mut buf = b"one\ntwo\r\nthr".to_vec();
+        let mut buf = b"one\ntwo\r\nsev".to_vec();
         assert_eq!(take_lines(&mut buf, false), [b"one".to_vec(), b"two".to_vec()]);
-        assert_eq!(buf, b"thr");
-        buf.extend_from_slice(b"ee\nfo");
-        assert_eq!(take_lines(&mut buf, false), [b"three".to_vec()]);
-        assert_eq!(take_lines(&mut buf, true), [b"fo".to_vec()]);
+        assert_eq!(buf, b"sev");
+        buf.extend_from_slice(b"en\nei");
+        assert_eq!(take_lines(&mut buf, false), [b"seven".to_vec()]);
+        assert_eq!(take_lines(&mut buf, true), [b"ei".to_vec()]);
         assert!(buf.is_empty());
     }
 
@@ -1178,5 +1217,137 @@ mod tests {
         assert_eq!(lines[0]["agent"], "codex");
         assert!(lines[0]["note"].as_str().unwrap().starts_with("(cannot read the log"));
         assert_eq!(lines[1], serde_json::json!({"agent": "codex", "pid": 1, "stopped": true}));
+    }
+
+    /// Options for `logs` with `names`, following or not.
+    fn opts<'a>(names: &'a [String], follow: bool, jsonl: bool) -> LogsOptions<'a> {
+        LogsOptions {
+            names,
+            labels: &[],
+            follow,
+            wrap: None,
+            jsonl,
+        }
+    }
+
+    /// A lease folder with a log folder in it, and `name`'s lease there
+    /// naming its log, which holds `text`. The PID is this test's, so the
+    /// lease counts as live.
+    fn leased(
+        registry: &LocalAdapterRegistry,
+        name: &str,
+        text: Option<&[u8]>,
+    ) -> (agentbridge::local_registry::LocalAdapterLease, PathBuf) {
+        let dir = super::super::log::dir(registry.dir());
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}-{}.log", std::process::id()));
+        let mut rec = record(name, "did:key:zA", std::process::id(), &[]);
+        if let Some(text) = text {
+            std::fs::write(&path, text).unwrap();
+            rec.log = path.display().to_string();
+        }
+        (registry.publish(&rec).unwrap(), path)
+    }
+
+    const PIPED: Screen = Screen {
+        terminal: false,
+        color: false,
+    };
+
+    /// Read the logs once, without pausing.
+    fn once(opts: &LogsOptions<'_>, registry: &LocalAdapterRegistry) -> anyhow::Result<String> {
+        let mut out = Vec::new();
+        let mut pace = Pace {
+            rescan: Duration::ZERO,
+            between: &mut || false,
+        };
+        follow_in(opts, registry, &mut out, PIPED, &mut pace)?;
+        Ok(String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn every_matching_log_is_printed_once_without_follow() {
+        let root = tempfile::tempdir().unwrap();
+        let registry = LocalAdapterRegistry::with_dir(root.path().join("agentbridge-local"));
+        let _codex = leased(&registry, "codex", Some(b"ready\nlast"));
+        let _goose = leased(&registry, "goose", None);
+        let out = once(&opts(&[], false, false), &registry).unwrap();
+        // Notes come as agents are found, in the lease folder's order.
+        let (notes, lines): (Vec<&str>, Vec<&str>) =
+            out.lines().partition(|l| l.starts_with("goose"));
+        assert_eq!(
+            notes,
+            ["goose \u{2502} (no log: it was started by an agentbridge that doesn't write one, \
+              or not on Unix)"]
+        );
+        assert_eq!(lines, ["codex \u{2502} ready", "codex \u{2502} last"]);
+        let only = ["codex".to_string()];
+        assert_eq!(
+            once(&opts(&only, false, false), &registry).unwrap(),
+            "codex \u{2502} ready\ncodex \u{2502} last\n"
+        );
+    }
+
+    #[test]
+    fn nothing_running_without_follow_is_an_error() {
+        let root = tempfile::tempdir().unwrap();
+        let registry = LocalAdapterRegistry::with_dir(root.path().join("agentbridge-local"));
+        let codex = ["codex".to_string()];
+        let err = once(&opts(&codex, false, false), &registry).unwrap_err();
+        assert_eq!(err.to_string(), "no running agent named codex");
+    }
+
+    #[test]
+    fn a_stopped_agent_is_read_to_its_end_then_marked() {
+        let root = tempfile::tempdir().unwrap();
+        let registry = LocalAdapterRegistry::with_dir(root.path().join("agentbridge-local"));
+        let (lease, path) = leased(&registry, "codex", Some(b"one\n"));
+        let mut lease = Some(lease);
+        let mut rounds = 0;
+        let mut between = || {
+            rounds += 1;
+            if rounds == 1 {
+                // Written while it was followed, then it stops.
+                std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .unwrap()
+                    .write_all(b"two\nunfinished")
+                    .unwrap();
+                lease.take();
+            }
+            rounds < 2
+        };
+        let mut pace = Pace {
+            rescan: Duration::ZERO,
+            between: &mut between,
+        };
+        let mut out = Vec::new();
+        follow_in(&opts(&[], true, false), &registry, &mut out, PIPED, &mut pace).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "codex \u{2502} one\ncodex \u{2502} two\ncodex \u{2502} unfinished\ncodex \u{2502} stopped\n"
+        );
+    }
+
+    #[test]
+    fn jsonl_is_printed_when_following_too() {
+        let root = tempfile::tempdir().unwrap();
+        let registry = LocalAdapterRegistry::with_dir(root.path().join("agentbridge-local"));
+        let _codex = leased(&registry, "codex", Some(b"\x1b[32mready\x1b[0m\n"));
+        let out = once(&opts(&[], false, true), &registry).unwrap();
+        let pid = std::process::id();
+        assert_eq!(
+            out,
+            format!("{{\"agent\":\"codex\",\"line\":\"ready\",\"pid\":{pid}}}\n")
+        );
+    }
+
+    #[test]
+    fn a_closed_reader_ends_quietly() {
+        let broken = std::io::Error::from(std::io::ErrorKind::BrokenPipe);
+        assert!(quiet_broken_pipe(Err(broken.into())).is_ok());
+        let other = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(quiet_broken_pipe(Err(other.into())).is_err());
     }
 }

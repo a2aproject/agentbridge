@@ -478,5 +478,72 @@ mod tests {
                 .unwrap();
             assert_eq!(logged, "still logged\n");
         }
+
+        /// Set in the child of [`register_output_is_logged_until_exit`].
+        const CHILD: &str = "AGENTBRIDGE_TEST_LOG_CHILD";
+
+        /// The child's side: start the log as `register` does, hold a lease
+        /// until exit, and print to both streams. Does nothing in a normal run.
+        #[test]
+        fn log_child() {
+            if std::env::var_os(CHILD).is_none() {
+                return;
+            }
+            super::super::start("codex");
+            let registry = agentbridge::local_registry::LocalAdapterRegistry::from_env();
+            let rec = agentbridge::local_registry::LocalAdapterRecord {
+                name: "codex".to_string(),
+                did: "did:key:zA".to_string(),
+                slim_endpoint: String::new(),
+                a2a_url: "http://127.0.0.1:1".to_string(),
+                a2a_binding: Default::default(),
+                pid: std::process::id(),
+                slim_name: String::new(),
+                labels: Default::default(),
+                log: super::super::lease_value(),
+            };
+            let lease = registry.publish(&rec).unwrap();
+            assert!(super::super::hold_lease(lease).is_none(), "the log keeps the lease");
+            println!("\nlog={}", rec.log);
+            eprintln!("to stderr");
+            print!("last words, no newline");
+        }
+
+        #[test]
+        fn register_output_is_logged_until_exit() {
+            let tmp = tempfile::tempdir().unwrap();
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "commands::log::tests::unix::log_child", "--nocapture"])
+                .args(["--test-threads", "1"])
+                .env(CHILD, "1")
+                .env("AGENTBRIDGE_TMP_DIR", tmp.path())
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&child.stdout);
+            let stderr = String::from_utf8_lossy(&child.stderr);
+            assert!(child.status.success(), "{stdout}\n{stderr}");
+            let log = stdout
+                .lines()
+                .find_map(|l| l.strip_prefix("log="))
+                .unwrap_or_else(|| panic!("the child names its log:\n{stdout}\n{stderr}"));
+            assert!(log.starts_with(tmp.path().to_str().unwrap()), "{log}");
+            assert!(stderr.contains("to stderr"), "the caller still gets stderr");
+
+            let logged = std::fs::read_to_string(log).unwrap();
+            assert!(logged.contains(&format!("log={log}")), "{logged}");
+            assert!(logged.contains("to stderr"), "{logged}");
+            assert!(
+                logged.contains("last words, no newline"),
+                "output flushed at exit reaches the log: {logged}"
+            );
+            assert_eq!(mode(std::path::Path::new(log)), 0o600);
+
+            let left: Vec<_> = std::fs::read_dir(tmp.path().join("agentbridge-local"))
+                .unwrap()
+                .flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+                .collect();
+            assert!(left.is_empty(), "the lease went at exit: {left:?}");
+        }
     }
 }
