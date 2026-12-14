@@ -29,6 +29,11 @@ ignore:
   - "crates/agentbridge_cli/src/commands/request_invite.rs"
   - "crates/agentbridge_cli/src/commands/handoff.rs"
   - "crates/agentbridge_cli/src/commands/list.rs"
+  # `register`/`coordinate --protocol concord`: join or open a run over a live
+  # SLIM node and wait for signals. What they decide — the schema, the agent
+  # ids, how an event is written, the report — is unit-tested in
+  # commands/concord.rs, which is measured.
+  - "crates/agentbridge_cli/src/commands/concord_run.rs"
   # dir-runtime announcement — the SIGTERM handler, the card listener's thread
   # and the exits when either fails run only in a live `register`; descriptors,
   # locators and the private directory are unit-tested.

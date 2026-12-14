@@ -487,9 +487,6 @@ mod tests {
                         .map(|c| serde_json::json!({"id": c.id, "raw": 80, "reasoning": why}))
                         .collect::<Vec<_>>(),
                 }),
-                Task::Repair(_) => serde_json::json!({
-                    "candidate": "a better option", "rationale": why, "raw": 90, "reasoning": why,
-                }),
                 _ => serde_json::json!({}),
             }
             .to_string())
@@ -627,13 +624,15 @@ mod tests {
             ("a", Mode::NotAnAnswer, quick()),
             ("b", Mode::Good, patient),
         ]);
-        match &members[0] {
-            Err(NodeError::Refused { kind, attempts, .. }) => {
-                assert_eq!(*kind, "init-reply");
-                assert_eq!(*attempts, 2, "max_attempts of quick()");
-            }
-            other => panic!("expected a refusal, got {other:?}"),
-        }
+        // `attempts` is the `max_attempts` of `quick()`
+        assert!(
+            matches!(
+                &members[0],
+                Err(NodeError::Refused { kind: "init-reply", attempts: 2, .. })
+            ),
+            "{:?}",
+            members[0]
+        );
     }
 
     #[test]
@@ -666,5 +665,231 @@ mod tests {
             config,
         );
         assert!(matches!(node.run(), Err(NodeError::Deadline(_))));
+    }
+
+    /// Fails after setting a flag: a harness that is stopped while it works.
+    struct StopsThenFails(Arc<AtomicBool>);
+
+    impl Responder for StopsThenFails {
+        fn respond(&mut self, _task: &Task, _prompt: &str) -> Result<String, String> {
+            self.0.store(true, Ordering::SeqCst);
+            Err("the harness was stopped".to_string())
+        }
+    }
+
+    /// A harness that remembers the conversation it was asked in.
+    struct Recording {
+        id: agentbridge_mas::AgentId,
+        asked: std::sync::Mutex<Vec<(String, String)>>,
+        fail: bool,
+    }
+
+    impl CliAdapter for Recording {
+        fn agent_id(&self) -> &agentbridge_mas::AgentId {
+            &self.id
+        }
+        fn snapshot_context(
+            &self,
+        ) -> Result<crate::context::ContextPacket, crate::adapter::CliAdapterError> {
+            Ok(crate::context::ContextPacket::new(self.id.0.clone()))
+        }
+        fn inject_context(
+            &self,
+            _: &crate::context::ContextPacket,
+        ) -> Result<(), crate::adapter::CliAdapterError> {
+            Ok(())
+        }
+        fn execute_prompt(&self, prompt: &str) -> Result<String, crate::adapter::CliAdapterError> {
+            self.execute_prompt_in("", prompt)
+        }
+        fn execute_prompt_in(
+            &self,
+            conversation: &str,
+            prompt: &str,
+        ) -> Result<String, crate::adapter::CliAdapterError> {
+            self.asked
+                .lock()
+                .unwrap()
+                .push((conversation.to_string(), prompt.to_string()));
+            if self.fail {
+                Err(crate::adapter::CliAdapterError::Subprocess(
+                    "no harness".to_string(),
+                ))
+            } else {
+                Ok("an answer".to_string())
+            }
+        }
+    }
+
+    /// `a` has read the init of a run that `coordinator` opened, and owes its
+    /// init reply.
+    fn a_node_that_owes_its_init_reply<R: Responder>(
+        responder: R,
+        config: NodeConfig,
+    ) -> (Node<Mesh, R>, Task) {
+        let mut channels = group(2);
+        let mut initiator = Node::new(
+            Agent::new("coordinator").unwrap(),
+            channels.pop().unwrap(),
+            NoModel,
+            quick(),
+        );
+        initiator.start(&init(&["a", "b"])).unwrap();
+        let mut node = Node::new(
+            Agent::new("a").unwrap(),
+            channels.pop().unwrap(),
+            responder,
+            config,
+        );
+        let text = node.channel.recv(Duration::from_secs(1)).unwrap().unwrap();
+        let step = node.agent.receive(&text, None).unwrap();
+        node.apply(step).unwrap();
+        let task = node.agent.due().into_iter().next().unwrap();
+        (node, task)
+    }
+
+    #[test]
+    fn the_harness_is_asked_in_the_conversation_of_the_run() {
+        let adapter = |fail| {
+            Arc::new(Recording {
+                id: agentbridge_mas::AgentId("harness".to_string()),
+                asked: Default::default(),
+                fail,
+            })
+        };
+        let (mut node, task) = a_node_that_owes_its_init_reply(NoModel, quick());
+        let working = adapter(false);
+        assert_eq!(working.agent_id().0, "harness");
+        working.snapshot_context().unwrap();
+        working.inject_context(&crate::context::ContextPacket::new("harness")).unwrap();
+        assert_eq!(working.execute_prompt("unscoped").unwrap(), "an answer");
+        working.asked.lock().unwrap().clear();
+        let mut responder = HarnessResponder::new(working.clone());
+        assert_eq!(responder.respond(&task, "write it").unwrap(), "an answer");
+        assert_eq!(
+            *working.asked.lock().unwrap(),
+            [(task.run_id().to_string(), "write it".to_string())]
+        );
+        let mut responder = HarnessResponder::new(adapter(true));
+        let error = responder.respond(&task, "write it").unwrap_err();
+        assert!(error.contains("no harness"), "{error}");
+        // and a node takes the failure as the error of its harness
+        assert!(matches!(node.ask(&task, "x"), Err(NodeError::Harness(_))));
+    }
+
+    #[test]
+    fn a_node_tells_its_observer_what_happens_and_sends_the_init_to_the_group() {
+        let mut channels = group(2);
+        let mut initiator = Node::new(
+            Agent::new("coordinator").unwrap(),
+            channels.remove(0),
+            NoModel,
+            quick(),
+        );
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        initiator.observe(move |event| log.lock().unwrap().push(event.event.to_string()));
+        initiator.start(&init(&["a", "b"])).unwrap();
+        assert_eq!(initiator.agent().me(), "coordinator");
+        assert!(!seen.lock().unwrap().is_empty());
+        let sent = channels[0].recv(Duration::from_secs(1)).unwrap().unwrap();
+        assert!(sent.contains("concord-init"), "{sent}");
+        // a run is opened once
+        let again = initiator.start(&init(&["a", "b"]));
+        assert!(matches!(again, Err(NodeError::Concord(_))), "{again:?}");
+    }
+
+    #[test]
+    fn a_message_that_does_not_fit_the_run_is_skipped() {
+        let mut channels = group(2);
+        let (responder, _) = Scripted::new(Mode::Good);
+        let config = NodeConfig {
+            deadline: Some(Duration::from_millis(100)),
+            ..quick()
+        };
+        let mut node = Node::new(
+            Agent::new("a").unwrap(),
+            channels.remove(0),
+            responder,
+            config,
+        );
+        channels[0].broadcast("this is not a CONCORD message").unwrap();
+        // it is not the end of the run: the node goes on until its deadline
+        assert!(matches!(node.run(), Err(NodeError::Deadline(_))));
+    }
+
+    #[test]
+    fn a_group_that_is_gone_before_the_run_ends_is_an_error_of_the_channel() {
+        let mut channels = group(2);
+        let (responder, _) = Scripted::new(Mode::Good);
+        let mut node = Node::new(
+            Agent::new("a").unwrap(),
+            channels.remove(0),
+            responder,
+            quick(),
+        );
+        drop(channels);
+        let done = node.run();
+        assert!(
+            matches!(&done, Err(NodeError::Channel(error)) if error.contains("gone")),
+            "{done:?}"
+        );
+    }
+
+    #[test]
+    fn a_node_that_is_stopped_while_its_harness_fails_does_not_try_again() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let (mut node, _) =
+            a_node_that_owes_its_init_reply(StopsThenFails(Arc::clone(&flag)), quick());
+        node.stop = flag;
+        assert!(matches!(node.run(), Err(NodeError::Stopped)));
+    }
+
+    #[test]
+    fn what_the_others_sent_is_read_with_the_task_and_the_form_of_the_answer() {
+        let (mut node, task) = a_node_that_owes_its_init_reply(NoModel, quick());
+        node.inbox
+            .push("<concord-message>from b</concord-message>".to_string());
+        let prompt = node.prompt(&task).unwrap();
+        assert!(prompt.contains("from b"), "{prompt}");
+        assert!(prompt.contains("HOW TO ANSWER"), "{prompt}");
+        assert!(prompt.contains(&*RUN_DESCRIPTION), "{prompt}");
+        // how a run goes is told once
+        node.described = true;
+        assert!(!node.prompt(&task).unwrap().contains(&*RUN_DESCRIPTION));
+    }
+
+    #[test]
+    fn a_node_is_paced_by_default_and_its_errors_say_what_happened() {
+        let config = NodeConfig::default();
+        assert_eq!((config.max_attempts, config.harness_retries), (3, 2));
+        assert_eq!(config.deadline, None);
+        let errors = [
+            (NodeError::Channel("down".into()), "channel: down"),
+            (NodeError::Harness("busy".into()), "harness: busy"),
+            (
+                NodeError::Refused {
+                    kind: "score",
+                    attempts: 3,
+                    last: "no".into(),
+                },
+                "the answer to a score task was refused 3 times: no",
+            ),
+            (
+                NodeError::Unsupported("vote"),
+                "a vote task is not supported by this version of the node",
+            ),
+            (
+                NodeError::Deadline(Duration::from_secs(5)),
+                "the run did not end within 5s",
+            ),
+            (
+                NodeError::Stopped,
+                "the node was stopped before the run ended",
+            ),
+        ];
+        for (error, text) in errors {
+            assert_eq!(error.to_string(), text);
+        }
     }
 }
