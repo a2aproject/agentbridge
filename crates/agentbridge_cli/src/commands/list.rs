@@ -5,10 +5,9 @@
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
+use agentbridge::labels::Labels;
 use agentbridge::local_registry::{LocalAdapterRecord, LocalAdapterRegistry};
-use agentbridge::member_source::{
-    CandidateMember, DirLookupOptions, MemberSource, RunningAgentSource,
-};
+use agentbridge::member_source::{CandidateMember, DirLookupOptions, RunningAgentSource};
 use agentbridge_a2a::A2ALocator;
 
 /// Where `agentbridge list` looks.
@@ -35,17 +34,21 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
     }
 
     let mut found = Vec::new();
+    // What each agent is labelled: as its lease says, or as it announced.
+    let mut labels: HashMap<_, Labels> = HashMap::new();
     // Local records carry no skills to filter on, so a skill filter only
     // applies to what runtime discovery reports.
     if opts.skills.is_empty() {
         let leases = LocalAdapterRegistry::from_env()
             .find_live_labelled(opts.labels)
             .map_err(|e| anyhow::anyhow!("local discovery failed: {e}"))?;
-        found.extend(
-            leases
-                .iter()
-                .map(|r| (r.to_candidate(), LOCAL_SOURCE.to_string())),
-        );
+        for lease in &leases {
+            let candidate = lease.to_candidate();
+            labels
+                .entry(candidate.identity_key())
+                .or_insert_with(|| lease.labels.clone());
+            found.push((candidate, LOCAL_SOURCE.to_string()));
+        }
     }
     let mut unavailable = Vec::new();
     for runtime in opts.runtimes {
@@ -59,10 +62,13 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
                 limit: 0,
             },
         };
-        match source.resolve() {
+        match source.resolve_labelled() {
             Ok(candidates) => {
                 let label = format!("{RUNTIME_SOURCE} ({runtime})");
-                found.extend(candidates.into_iter().map(|c| (c, label.clone())));
+                for (c, announced) in candidates {
+                    labels.entry(c.identity_key()).or_insert(announced);
+                    found.push((c, label.clone()));
+                }
             }
             // Runtime discovery is optional: say so after the listing
             // instead of failing or printing the transport error.
@@ -76,7 +82,7 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
         println!("Start one with: agentbridge register --tool <name> --a2a-listen <host:port> [--dir-announce]");
     } else {
         for (c, sources) in &merged {
-            println!("{}  [{}]", render_candidate(c), sources.join(", "));
+            println!("{}", render_listed(c, labels.get(&c.identity_key()), sources));
         }
     }
     for note in &unavailable {
@@ -139,6 +145,16 @@ fn list_local(registry: &LocalAdapterRegistry, labels: &[(String, String)]) -> a
     Ok(())
 }
 
+/// One line of `list`: the agent, its labels, and who reported it.
+fn render_listed(candidate: &CandidateMember, labels: Option<&Labels>, sources: &[String]) -> String {
+    let mut line = render_candidate(candidate);
+    if let Some(labels) = labels.filter(|l| !l.is_empty()) {
+        line.push_str(&format!("  labels={}", agentbridge::labels::render(labels)));
+    }
+    line.push_str(&format!("  [{}]", sources.join(", ")));
+    line
+}
+
 fn render_candidate(candidate: &CandidateMember) -> String {
     render_candidate_line(&candidate.name, &candidate.did, &candidate.locators())
 }
@@ -189,6 +205,21 @@ mod tests {
             a2a_binding: Some(agentbridge_a2a::A2ABinding::HttpJson),
             slim_name: None,
         }
+    }
+
+    #[test]
+    fn a_listed_agent_shows_its_labels() {
+        let c = candidate("codex", "did:key:zA", "http://127.0.0.1:1");
+        let labels = agentbridge::labels::collect(&[("swarm".into(), "s1".into())]).unwrap();
+        let sources = vec!["local".to_string()];
+        assert_eq!(
+            render_listed(&c, Some(&labels), &sources),
+            "codex  did=did:key:zA  http+json://127.0.0.1:1  labels=swarm=s1  [local]"
+        );
+        assert_eq!(
+            render_listed(&c, Some(&Labels::new()), &sources),
+            "codex  did=did:key:zA  http+json://127.0.0.1:1  [local]"
+        );
     }
 
     #[test]

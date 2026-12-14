@@ -18,6 +18,7 @@ use serde_json::Value;
 use agentbridge_a2a::{A2ABinding, A2ALocator};
 
 use crate::dir_registry::dirctl_binary;
+use crate::labels::Labels;
 
 /// A directory-resolved (or manually-named) agent, ready to be admitted into
 /// a group's DID trust set and/or invited into a live session.
@@ -145,6 +146,15 @@ pub struct RunningAgentSource {
 
 impl MemberSource for RunningAgentSource {
     fn resolve(&self) -> Result<Vec<CandidateMember>, String> {
+        Ok(self.resolve_labelled()?.into_iter().map(|(c, _)| c).collect())
+    }
+}
+
+impl RunningAgentSource {
+    /// The running agents, each with the labels it announced. Those are
+    /// claims the workload makes about itself: only well-formed labels
+    /// outside the reserved prefixes are kept.
+    pub fn resolve_labelled(&self) -> Result<Vec<(CandidateMember, Labels)>, String> {
         let mut cmd = Command::new(dirctl_binary());
         cmd.args(["runtime", "list", "--output", "json"]);
         for skill in &self.skills {
@@ -179,11 +189,12 @@ impl MemberSource for RunningAgentSource {
         // announces itself repeatedly would otherwise fill the page and
         // push the other agents off it. The runtime decides how long this
         // list is, so the pass is keyed rather than quadratic.
+        // dirctl ORs a repeated --label, so every label is checked here too.
         let mut seen = HashSet::new();
-        let mut candidates: Vec<CandidateMember> = Vec::new();
-        for c in running_candidates(&output.stdout)? {
-            if seen.insert(c.identity_key()) {
-                candidates.push(c);
+        let mut candidates: Vec<(CandidateMember, Labels)> = Vec::new();
+        for (c, labels) in labelled_running_candidates(&output.stdout)? {
+            if crate::labels::matches(&labels, &self.labels) && seen.insert(c.identity_key()) {
+                candidates.push((c, labels));
             }
         }
         if self.runtime.limit > 0 {
@@ -290,14 +301,38 @@ pub fn runtime_not_running(error: &str) -> bool {
 
 /// Candidates in `dirctl runtime list --output json` output: the workloads
 /// themselves, or (dirctl 1.8.0) summaries carrying each in `workload`.
+#[cfg(test)]
 fn running_candidates(stdout: &[u8]) -> Result<Vec<CandidateMember>, String> {
+    Ok(labelled_running_candidates(stdout)?
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect())
+}
+
+/// [`running_candidates`] with each workload's own labels (see
+/// [`workload_labels`]).
+fn labelled_running_candidates(stdout: &[u8]) -> Result<Vec<(CandidateMember, Labels)>, String> {
     let workloads: Vec<Value> = serde_json::from_slice(stdout)
         .map_err(|e| format!("dirctl runtime list printed no workload list: {e}"))?;
     Ok(workloads
         .iter()
         .map(|w| w.get("workload").filter(|w| w.is_object()).unwrap_or(w))
-        .filter_map(candidate_from_workload)
+        .filter_map(|w| candidate_from_workload(w).map(|c| (c, workload_labels(w))))
         .collect())
+}
+
+/// A workload's `register --label` labels: the ones `labels::parse` takes,
+/// which leaves out reserved keys and anything that could break a line of
+/// `list`.
+fn workload_labels(workload: &Value) -> Labels {
+    let Some(map) = workload.get("labels").and_then(Value::as_object) else {
+        return Labels::new();
+    };
+    map.iter()
+        .filter_map(|(key, value)| {
+            crate::labels::parse(&format!("{key}={}", value.as_str()?)).ok()
+        })
+        .collect()
 }
 
 const AGENT_TYPE_LABEL: &str = "org.agntcy/agent-type";
@@ -1612,6 +1647,74 @@ mod tests {
             ["noisy", "wanted"],
             "an agent takes one slot however often it announces"
         );
+    }
+
+    /// dirctl ORs a repeated `--label`: a workload must carry every label
+    /// asked for, and only its well-formed, unreserved labels are kept.
+    #[test]
+    #[cfg(unix)]
+    fn running_agents_carry_every_label_asked_for() {
+        let _guard = crate::dir_registry::dirctl_env_lock().lock().expect("lock");
+        let workload = |name: &str, did: &str, labels: serde_json::Value| {
+            let mut all = serde_json::json!({ "org.agntcy/agent-type": "a2a" });
+            for (k, v) in labels.as_object().unwrap() {
+                all[k] = v.clone();
+            }
+            serde_json::json!({
+                "name": name,
+                "labels": all,
+                "annotations": {
+                    "agntcy.dir/identity": did,
+                    "org.agntcy/slim-endpoint": "node:47357"
+                },
+                "locators": []
+            })
+        };
+        let workloads = serde_json::json!([
+            workload(
+                "both",
+                "did:key:zBoth",
+                serde_json::json!({ "swarm": "r.1", "tool": "codex", "bad": "a\nb" })
+            ),
+            workload("swarm-only", "did:key:zSwarm", serde_json::json!({ "swarm": "r.1" })),
+        ]);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let log = dir.path().join("argv.log");
+        let path = dir.path().join("fake_dirctl.sh");
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\necho \"$@\" > '{}'\ncat <<'JSON'\n{workloads}\nJSON\n",
+                log.display()
+            ),
+        )
+        .expect("write script");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        wait_until_executable(&path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
+
+        let resolved = RunningAgentSource {
+            skills: Vec::new(),
+            labels: vec![
+                ("swarm".to_string(), "r.1".to_string()),
+                ("tool".to_string(), "codex".to_string()),
+            ],
+            runtime: test_dir(),
+        }
+        .resolve_labelled();
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
+
+        let argv = std::fs::read_to_string(&log).expect("dirctl was called");
+        assert!(
+            argv.contains("--label swarm=^r\\.1$ --label tool=^codex$"),
+            "{argv}"
+        );
+        let resolved = resolved.expect("resolve");
+        assert_eq!(resolved.len(), 1, "{resolved:?}");
+        let (candidate, labels) = &resolved[0];
+        assert_eq!(candidate.name, "both");
+        assert_eq!(crate::labels::render(labels), "swarm=r.1,tool=codex");
     }
 
     fn test_dir() -> DirLookupOptions {

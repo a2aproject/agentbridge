@@ -614,6 +614,15 @@ mod tests {
             record.to_candidate().unicast_locator().unwrap().display_uri(),
             "grpc://127.0.0.1:50051"
         );
+        // Nor labels: none, and an unlabelled lease is written as before.
+        assert!(record.labels.is_empty());
+        assert!(serde_json::to_value(&record).unwrap().get("labels").is_none());
+        let mut labelled = record;
+        labelled.labels.insert("swarm".to_string(), "s1".to_string());
+        let written = serde_json::to_value(&labelled).unwrap();
+        assert_eq!(written["labels"], serde_json::json!({ "swarm": "s1" }));
+        let read: LocalAdapterRecord = serde_json::from_value(written).unwrap();
+        assert_eq!(read, labelled);
     }
 
     #[test]

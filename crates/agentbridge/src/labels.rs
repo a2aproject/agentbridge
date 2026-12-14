@@ -68,9 +68,16 @@ pub fn matches(labels: &Labels, selector: &[(String, String)]) -> bool {
 /// The `dirctl runtime list --label` filter that matches exactly this pair:
 /// dir-runtime takes a regular expression for the value.
 pub fn runtime_filter(key: &str, value: &str) -> String {
-    // A valid value holds letters, digits, '-', '_' and '.'; only '.' means
-    // something in a regular expression.
-    format!("{key}=^{}$", value.replace('.', "\\."))
+    // A valid value only needs its '.' escaped, but this is public: escape
+    // every metacharacter, so any value matches only itself.
+    let mut escaped = String::with_capacity(value.len());
+    for c in value.chars() {
+        if "\\.+*?()[]{}|^$".contains(c) {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    format!("{key}=^{escaped}$")
 }
 
 /// `key, value` as `key=value`, for messages and listings.
@@ -220,5 +227,9 @@ mod tests {
         assert_eq!(runtime_filter("swarm", "s1"), "swarm=^s1$");
         assert_eq!(runtime_filter("v", "1.2"), "v=^1\\.2$");
         assert_eq!(runtime_filter("empty", ""), "empty=^$");
+        assert_eq!(
+            runtime_filter("k", "a+b*(c)|[d]{e}?^$\\"),
+            "k=^a\\+b\\*\\(c\\)\\|\\[d\\]\\{e\\}\\?\\^\\$\\\\$"
+        );
     }
 }

@@ -95,7 +95,8 @@ After a listener starts, `agentbridge list --local` shows it (name, DID,
 your own agents later without announcing them to anyone:
 
 ```bash
-agentbridge register --tool codex --a2a-listen 127.0.0.1:48721 --label swarm=review-42
+agentbridge register --tool codex --a2a-listen 127.0.0.1:48721 \
+  --label swarm=review-42 --label tool=codex
 agentbridge list --local --label swarm=review-42
 agentbridge delegate --label swarm=review-42 --label tool=codex "review the diff in ./ev"
 ```
@@ -107,10 +108,15 @@ and don't go into the A2A card. They're kept in the agent's local lease. With
 `dirctl runtime list --label` can filter on them. The `org.agntcy/` and
 `agntcy.dir/` prefixes are reserved for agentbridge and DIR.
 
-`list --label` shows only agents that have every given label.
-`delegate --label` sends to the one running agent that has all of them. When
-several agents match, it refuses and names them, so a label never broadcasts
-a task by accident.
+`register` adds no labels of its own: tag the tool too if you want to select
+by it. `list --label` shows only agents that have every given label.
+`delegate --label` sends to the one running agent that has all of them,
+looking at this host's listeners and the agents announced to `--runtime`
+together. When several agents match, it refuses and names them, so a label
+never broadcasts a task by accident. In a harness that sends through its
+listener (`AGENTBRIDGE_DELEGATE_SOCKET` is set), `--label` isn't available:
+pass `--to <did>`. Labels read from dir-runtime are what the
+agent announced about itself, as its skills are.
 
 `goose` and `opencode` keep their own provider config (`~/.config/goose`,
 `~/.config/opencode`). Agentbridge does not set a base URL or API key.

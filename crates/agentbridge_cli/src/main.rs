@@ -271,9 +271,10 @@ enum Cmd {
         to: Option<String>,
 
         /// Send to the one running agent with this `register --label`
-        /// (repeatable: all of them) instead of naming it with --to: a
-        /// listener on this host, else one announced to --runtime. Several
-        /// matches are refused, not broadcast to
+        /// (repeatable: all of them) instead of naming it with --to, among
+        /// this host's listeners and those announced to --runtime. Several
+        /// matches are refused, not broadcast to. Not available in a harness
+        /// that sends through its listener
         #[arg(long = "label", value_name = "KEY=VALUE", value_parser = agentbridge::labels::parse)]
         labels: Vec<(String, String)>,
 
@@ -676,6 +677,12 @@ fn main() {
                 Err(anyhow::anyhow!(
                     "{listener_flag} needs an A2A listener: pass --slim-endpoint or --a2a-listen"
                 ))
+            } else if !labels.is_empty() && slim_endpoint.is_none() && a2a_listen.is_none() {
+                // Labels are kept with a running listener: its lease, or what
+                // it announces.
+                Err(anyhow::anyhow!(
+                    "--label needs an A2A listener: pass --slim-endpoint or --a2a-listen"
+                ))
             } else {
                 Ok(())
             }
@@ -756,12 +763,17 @@ fn main() {
             skills,
             labels,
             runtimes,
-        } => commands::list::run(&commands::list::ListOptions {
-            local,
-            skills: &skills,
-            labels: &labels,
-            runtimes: &runtimes,
-        }),
+        } => agentbridge::labels::collect(&labels)
+            .map_err(anyhow::Error::msg)
+            .and_then(|labels| {
+                let labels: Vec<(String, String)> = labels.into_iter().collect();
+                commands::list::run(&commands::list::ListOptions {
+                    local,
+                    skills: &skills,
+                    labels: &labels,
+                    runtimes: &runtimes,
+                })
+            }),
         Cmd::Handoff {
             from,
             to,
@@ -788,40 +800,37 @@ fn main() {
             human_key,
             binding,
         } => {
-            // A label selector names one listener: delegate to it, not to
-            // whichever listener of that DID resolves first.
-            let target = match to {
-                Some(to) => Ok(commands::delegate::Labelled {
-                    did: to,
-                    a2a_url: None,
-                    a2a_binding: None,
-                }),
-                None => commands::delegate::resolve_labelled(&labels, &runtime),
-            };
-            target.and_then(|t| {
-                commands::delegate::run(
-                    &prompt,
-                    &t.did,
-                    &agent_id,
-                    &endpoint,
-                    a2a_url.as_deref().or(t.a2a_url.as_deref()),
-                    a2a_binding.or(t.a2a_binding),
-                    &runtime,
-                    context_id.as_deref(),
-                    binding,
-                    human_key,
-                    // A harness's listener decides these instead.
-                    &given_flags(
-                        &matches,
-                        "delegate",
-                        &[
-                            ("agent_id", "--agent-id"),
-                            ("endpoint", "--endpoint"),
-                            ("runtime", "--runtime"),
-                        ],
-                    ),
-                )
-            })
+            agentbridge::labels::collect(&labels)
+                .map_err(anyhow::Error::msg)
+                .and_then(|labels| {
+                    let labels: Vec<(String, String)> = labels.into_iter().collect();
+                    let target = match to.as_deref() {
+                        Some(to) => commands::delegate::DelegateTarget::Name(to),
+                        None => commands::delegate::DelegateTarget::Labels(&labels),
+                    };
+                    commands::delegate::run(
+                        &prompt,
+                        target,
+                        &agent_id,
+                        &endpoint,
+                        a2a_url.as_deref(),
+                        a2a_binding,
+                        &runtime,
+                        context_id.as_deref(),
+                        binding,
+                        human_key,
+                        // A harness's listener decides these instead.
+                        &given_flags(
+                            &matches,
+                            "delegate",
+                            &[
+                                ("agent_id", "--agent-id"),
+                                ("endpoint", "--endpoint"),
+                                ("runtime", "--runtime"),
+                            ],
+                        ),
+                    )
+                })
         }
         Cmd::RequestInvite {
             owner,

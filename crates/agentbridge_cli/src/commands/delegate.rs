@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use agentbridge::adapters::profile::DELEGATE_SESSION_ENV;
-use agentbridge::local_registry::LocalAdapterRegistry;
+use agentbridge::local_registry::{LocalAdapterRecord, LocalAdapterRegistry};
 use agentbridge::member_source::{
     find_running_peer_at, has_locator, not_in_directory, parse_peer_did, runtime_not_running, resolve_adapter_peer, unreadable_in_directory, CandidateMember, DirLookupOptions,
     MemberSource, RunningAgentSource,
@@ -18,72 +18,101 @@ use agentbridge_mas::{
 /// What selects the agent `delegate` sends as, for a skipped certificate's note.
 const AGENT_HINT: &str = " (the agent comes from --agent-id, with POLIS_HUMAN_SEED or POLIS_AGENT_KEY)";
 
-/// The running agent a `--label` selector picked: its DID, and the listener
-/// it was found at. Delegating goes to that listener, because others can
-/// share the DID: it comes from the human and the tool, so every run of the
-/// same tool by the same person has it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Labelled {
-    pub did: String,
-    pub a2a_url: Option<String>,
-    pub a2a_binding: Option<A2ABinding>,
+/// Who `delegate` sends to: `--to`, or the one running agent `--label` picks.
+#[derive(Debug, Clone, Copy)]
+pub enum DelegateTarget<'a> {
+    Name(&'a str),
+    Labels(&'a [(String, String)]),
 }
 
-/// The one running agent carrying every `--label` of `selector`: a listener
-/// on this host first, else one announced to `runtime`. Several matches are
-/// an error that names them, not a broadcast.
-pub fn resolve_labelled(selector: &[(String, String)], runtime: &str) -> anyhow::Result<Labelled> {
-    let local: Vec<(String, Labelled)> = LocalAdapterRegistry::from_env()
-        .find_live_labelled(selector)
-        .map_err(|e| anyhow::anyhow!("local discovery failed: {e}"))?
-        .into_iter()
-        .map(|r| {
-            let found = Labelled {
-                did: r.did,
-                a2a_url: Some(r.a2a_url),
-                a2a_binding: Some(r.a2a_binding),
-            };
-            (r.name, found)
-        })
-        .collect();
-    if !local.is_empty() {
-        return pick_one(local, selector);
-    }
-    let running = RunningAgentSource {
-        skills: Vec::new(),
-        labels: selector.to_vec(),
-        runtime: DirLookupOptions {
-            server_addr: runtime.to_string(),
-            gh_token: None,
-            limit: 0,
-        },
-    };
-    let announced = match running.resolve() {
-        Ok(found) => found
-            .into_iter()
-            .map(|c| {
-                let found = Labelled {
-                    did: c.did,
-                    a2a_url: c.a2a_url,
-                    a2a_binding: c.a2a_binding,
-                };
-                (c.name, found)
-            })
-            .collect(),
-        Err(e) if runtime_not_running(&e) => Vec::new(),
-        Err(e) => anyhow::bail!("couldn't ask dir-runtime {runtime}: {e}"),
-    };
-    pick_one(announced, selector)
-}
-
-/// The one agent of `matches`; the same listener reported twice counts once.
-fn pick_one(
-    mut matches: Vec<(String, Labelled)>,
+/// The one running agent carrying every `--label` of `selector`, among this
+/// host's listeners and the agents announced to `runtime` together. Several
+/// matches are an error that names them, not a broadcast.
+///
+/// The send goes to the listener the labels picked, not to its DID: others
+/// can share the DID, which comes from the human and the tool, so every run
+/// of the same tool by the same person has it.
+pub(crate) fn resolve_labelled(
     selector: &[(String, String)],
-) -> anyhow::Result<Labelled> {
-    let key = |m: &(String, Labelled)| (m.1.did.clone(), m.1.a2a_url.clone());
-    matches.sort_by_key(key);
-    matches.dedup_by(|a, b| key(a) == key(b));
+    runtime: &str,
+) -> anyhow::Result<(CandidateMember, Found)> {
+    let local = LocalAdapterRegistry::from_env()
+        .find_live_labelled(selector)
+        .map_err(|e| anyhow::anyhow!("local discovery failed: {e}"))?;
+    let running = || {
+        RunningAgentSource {
+            skills: Vec::new(),
+            labels: selector.to_vec(),
+            runtime: DirLookupOptions {
+                server_addr: runtime.to_string(),
+                gh_token: None,
+                limit: 0,
+            },
+        }
+        .resolve()
+    };
+    resolve_labelled_with(selector, local, running, runtime)
+}
+
+/// [`resolve_labelled`] given the matching leases and a way to ask
+/// dir-runtime.
+fn resolve_labelled_with(
+    selector: &[(String, String)],
+    local: Vec<LocalAdapterRecord>,
+    running: impl FnOnce() -> Result<Vec<CandidateMember>, String>,
+    runtime: &str,
+) -> anyhow::Result<(CandidateMember, Found)> {
+    // Each lease is its own process, even when two share every locator.
+    let mut matches: Vec<(CandidateMember, Option<u32>)> = local
+        .iter()
+        .map(|r| (r.to_candidate(), Some(r.pid)))
+        .collect();
+    let announced = match running() {
+        Ok(found) => found,
+        // dir-runtime is optional: when none runs, only this host's listeners
+        // count, silently, as for `--to`.
+        Err(e) if runtime_not_running(&e) => Vec::new(),
+        Err(e) => {
+            eprintln!(
+                "[agentbridge] couldn't ask dir-runtime {runtime} ({e}): only this host's \
+                 listeners were checked for the labels"
+            );
+            Vec::new()
+        }
+    };
+    // A listener both leased and announced, at the same locators, is one.
+    let same = |a: &CandidateMember, b: &CandidateMember| {
+        a.did == b.did && a.locators() == b.locators()
+    };
+    for c in announced {
+        if !matches.iter().any(|(l, _)| same(l, &c)) {
+            matches.push((c, None));
+        }
+    }
+    let (peer, pid) = pick_one(matches, selector)?;
+    // A match with no lease is what the agent announced to dir-runtime.
+    let found = if pid.is_some() { Found::Local } else { Found::Runtime };
+    Ok((peer, found))
+}
+
+/// The one agent of `matches`, each with its lease's pid when it has one,
+/// and that pid; the same listener reported twice counts once.
+fn pick_one(
+    mut matches: Vec<(CandidateMember, Option<u32>)>,
+    selector: &[(String, String)],
+) -> anyhow::Result<(CandidateMember, Option<u32>)> {
+    let mut seen = std::collections::HashSet::new();
+    matches.retain(|(c, pid)| {
+        seen.insert((
+            c.name.clone(),
+            c.did.clone(),
+            c.a2a_url.clone(),
+            c.a2a_binding,
+            c.slim_endpoint.clone(),
+            c.slim_name.clone(),
+            *pid,
+        ))
+    });
     let wanted = selector
         .iter()
         .map(|(k, v)| format!("{k}={v}"))
@@ -91,17 +120,24 @@ fn pick_one(
         .join(",");
     match matches.len() {
         0 => anyhow::bail!(
-            "no running agent has the labels {wanted}; see `agentbridge list --label`"
+            "no running agent has the labels {wanted}; see `agentbridge list` \
+             (or `agentbridge list --local`)"
         ),
-        1 => Ok(matches.remove(0).1),
+        1 => Ok(matches.remove(0)),
         n => anyhow::bail!(
             "{n} running agents have the labels {wanted}: {}. Add a --label that tells them \
              apart, or pass --to <did> with --a2a-url",
             matches
                 .iter()
-                .map(|(name, m)| match &m.a2a_url {
-                    Some(url) => format!("{name} ({} at {url})", m.did),
-                    None => format!("{name} ({})", m.did),
+                .map(|(c, pid)| {
+                    let mut at = c.did.clone();
+                    if let Some(locator) = c.preferred_locator() {
+                        at.push_str(&format!(" at {}", locator.display_uri()));
+                    }
+                    if let Some(pid) = pid {
+                        at.push_str(&format!(", pid {pid}"));
+                    }
+                    format!("{} ({at})", c.name)
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -129,7 +165,7 @@ fn pick_one(
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     prompt: &str,
-    to_agent_id: &str,
+    target: DelegateTarget<'_>,
     local_agent_id: &str,
     endpoint: &str,
     a2a_url: Option<&str>,
@@ -146,6 +182,15 @@ pub fn run(
     // In a harness a listener started with onward sends on: the listener
     // sends, as its agent (#187), and decides these flags.
     if let Some((socket, token)) = super::harness_delegate::from_harness_env() {
+        let to_agent_id = match target {
+            DelegateTarget::Name(to) => to,
+            // The listener decides where its harness sends; it takes a DID.
+            DelegateTarget::Labels(_) => anyhow::bail!(
+                "--label isn't supported in a harness that sends through its listener \
+                 ({}): pass --to <did> instead",
+                agentbridge::adapters::profile::LISTENER_DELEGATE_SOCKET_ENV
+            ),
+        };
         let decided: Vec<&str> = given
             .iter()
             .copied()
@@ -181,7 +226,18 @@ pub fn run(
         .check(local_agent_id)
         .map_err(anyhow::Error::msg)
         .map_err(no_key_hint)?;
-    let (peer, found) = resolve_delegate_peer(to_agent_id, a2a_url, a2a_binding, runtime)?;
+    let (peer, found) = match target {
+        DelegateTarget::Name(to) => resolve_delegate_peer(to, a2a_url, a2a_binding, runtime)?,
+        // Only the caller's own --a2a-url and --a2a-binding go on top of the
+        // listener the labels picked.
+        DelegateTarget::Labels(selector) => {
+            let (peer, found) = resolve_labelled(selector, runtime)?;
+            let did = peer.did.clone();
+            let peer = apply_locator_override(&did, Ok(peer), a2a_url, a2a_binding)
+                .map_err(anyhow::Error::msg)?;
+            (peer, found)
+        }
+    };
     match found {
         Found::Runtime => eprintln!(
             "[agentbridge] '{}' ({}) was found through dir-runtime {runtime}: its DID and \
@@ -687,39 +743,236 @@ fn apply_locator_override(
 
 #[cfg(test)]
 mod tests {
+    fn lease(name: &str, did: &str, pid: u32) -> LocalAdapterRecord {
+        LocalAdapterRecord {
+            name: name.to_string(),
+            did: did.to_string(),
+            slim_endpoint: String::new(),
+            a2a_url: String::new(),
+            a2a_binding: A2ABinding::Grpc,
+            pid,
+            slim_name: String::new(),
+            labels: Default::default(),
+        }
+    }
+
+    fn unicast(name: &str, did: &str, pid: u32, url: &str) -> LocalAdapterRecord {
+        LocalAdapterRecord {
+            a2a_url: url.to_string(),
+            a2a_binding: A2ABinding::Jsonrpc,
+            ..lease(name, did, pid)
+        }
+    }
+
+    fn slim_only(name: &str, did: &str, pid: u32) -> LocalAdapterRecord {
+        LocalAdapterRecord {
+            slim_endpoint: "127.0.0.1:47357".to_string(),
+            ..lease(name, did, pid)
+        }
+    }
+
+    fn swarm() -> Vec<(String, String)> {
+        vec![("swarm".to_string(), "s1".to_string())]
+    }
+
+    fn nothing_announced() -> Result<Vec<CandidateMember>, String> {
+        Ok(Vec::new())
+    }
+
     #[test]
     fn a_label_selector_must_name_one_listener() {
-        let sel = vec![("swarm".to_string(), "s1".to_string())];
-        let m = |name: &str, did: &str, url: &str| {
-            let found = Labelled {
-                did: did.to_string(),
-                a2a_url: Some(url.to_string()),
-                a2a_binding: Some(A2ABinding::Jsonrpc),
-            };
-            (name.to_string(), found)
-        };
-        let one = pick_one(vec![m("codex", "did:key:zA", "http://127.0.0.1:1")], &sel).unwrap();
-        assert_eq!(one.did, "did:key:zA");
+        let sel = swarm();
+        let (one, found) = resolve_labelled_with(
+            &sel,
+            vec![unicast("codex", "did:key:zA", 1, "http://127.0.0.1:1")],
+            nothing_announced,
+            "localhost:8888",
+        )
+        .unwrap();
+        assert_eq!(found, Found::Local);
         assert_eq!(one.a2a_url.as_deref(), Some("http://127.0.0.1:1"), "pinned to its listener");
+        assert_eq!(one.a2a_binding, Some(A2ABinding::Jsonrpc));
         // The same listener reported twice is one agent.
-        let twice = vec![
-            m("codex", "did:key:zA", "http://127.0.0.1:1"),
-            m("codex", "did:key:zA", "http://127.0.0.1:1"),
-        ];
-        assert_eq!(pick_one(twice, &sel).unwrap().did, "did:key:zA");
-        let none = pick_one(Vec::new(), &sel).unwrap_err().to_string();
-        assert!(
-            none.contains("no running agent has the labels swarm=s1"),
-            "{none}"
-        );
+        let c = one.clone();
+        assert_eq!(pick_one(vec![(c.clone(), None), (c, None)], &sel).unwrap().0, one);
+        let none = resolve_labelled_with(&sel, Vec::new(), || Ok(Vec::new()), "localhost:8888")
+            .unwrap_err()
+            .to_string();
+        assert!(none.contains("no running agent has the labels swarm=s1"), "{none}");
+        assert!(none.contains("`agentbridge list`"), "{none}");
         // Two listeners with one DID (two runs of one tool) are two agents.
-        let same_did = vec![
-            m("codex", "did:key:zA", "http://127.0.0.1:1"),
-            m("codex", "did:key:zA", "http://127.0.0.1:2"),
-        ];
-        let err = pick_one(same_did, &sel).unwrap_err().to_string();
+        let err = resolve_labelled_with(
+            &sel,
+            vec![
+                unicast("codex", "did:key:zA", 1, "http://127.0.0.1:1"),
+                unicast("codex", "did:key:zA", 2, "http://127.0.0.1:2"),
+            ],
+            nothing_announced,
+            "localhost:8888",
+        )
+        .unwrap_err()
+        .to_string();
         assert!(err.starts_with("2 running agents have the labels swarm=s1"), "{err}");
-        assert!(err.contains("at http://127.0.0.1:2"), "{err}");
+        assert!(err.contains("at jsonrpc://127.0.0.1:2"), "{err}");
+    }
+
+    #[test]
+    fn a_slim_only_lease_is_picked_with_its_slim_locator() {
+        let (peer, found) = resolve_labelled_with(
+            &swarm(),
+            vec![slim_only("codex", "did:key:zA", 1)],
+            nothing_announced,
+            "localhost:8888",
+        )
+        .unwrap();
+        assert_eq!(found, Found::Local);
+        assert_eq!(peer.a2a_url, None, "no empty URL to dial");
+        assert_eq!(peer.a2a_binding, None);
+        assert_eq!(peer.slim_endpoint.as_deref(), Some("127.0.0.1:47357"));
+        assert!(peer.slim_name.is_some());
+        // No --a2a-url: the lease's locator stands.
+        let kept = apply_locator_override(&peer.did, Ok(peer.clone()), None, None).unwrap();
+        assert_eq!(kept, peer);
+    }
+
+    #[test]
+    fn two_slim_only_leases_sharing_a_did_are_two_agents() {
+        let err = resolve_labelled_with(
+            &swarm(),
+            vec![slim_only("codex", "did:key:zA", 1), slim_only("codex", "did:key:zA", 2)],
+            nothing_announced,
+            "localhost:8888",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.starts_with("2 running agents"), "{err}");
+        assert!(
+            err.contains("codex (did:key:zA at slim://127.0.0.1:47357, pid 1)"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn an_announced_agent_is_found_through_dir_runtime() {
+        let announced = CandidateMember {
+            name: "codex".to_string(),
+            did: "did:key:zA".to_string(),
+            slim_endpoint: Some("https://node:47357".to_string()),
+            a2a_url: None,
+            a2a_binding: None,
+            slim_name: Some("agntcy/agentbridge/zA".to_string()),
+        };
+        let reported = announced.clone();
+        let (peer, found) =
+            resolve_labelled_with(&swarm(), Vec::new(), || Ok(vec![reported]), "localhost:8888")
+                .unwrap();
+        assert_eq!(found, Found::Runtime, "its claims are said to be unverified");
+        assert_eq!(peer, announced, "as announced, SLIM locator included");
+        // A dirctl that can't ask is a note, not a failure.
+        let err = resolve_labelled_with(
+            &swarm(),
+            Vec::new(),
+            || Err("dirctl not found in PATH".to_string()),
+            "localhost:8888",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.starts_with("no running agent has the labels"), "{err}");
+    }
+
+    #[test]
+    fn a_local_and_an_announced_match_are_ambiguous() {
+        let announced = CandidateMember {
+            name: "codex".to_string(),
+            did: "did:key:zB".to_string(),
+            slim_endpoint: None,
+            a2a_url: Some("http://10.0.0.2:1".to_string()),
+            a2a_binding: Some(A2ABinding::Grpc),
+            slim_name: None,
+        };
+        let reported = announced.clone();
+        let err = resolve_labelled_with(
+            &swarm(),
+            vec![unicast("codex", "did:key:zA", 1, "http://127.0.0.1:1")],
+            || Ok(vec![reported]),
+            "localhost:8888",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.starts_with("2 running agents"), "{err}");
+        assert!(err.contains("did:key:zA") && err.contains("did:key:zB"), "{err}");
+        // The same listener in both, leased and announced, is one agent.
+        let leased = unicast("codex", "did:key:zA", 1, "http://127.0.0.1:1");
+        let also_announced = leased.to_candidate();
+        let (peer, found) = resolve_labelled_with(
+            &swarm(),
+            vec![leased],
+            || Ok(vec![also_announced]),
+            "localhost:8888",
+        )
+        .unwrap();
+        assert_eq!(found, Found::Local);
+        assert_eq!(peer.did, "did:key:zA");
+    }
+
+    #[test]
+    fn a_url_given_with_labels_keeps_its_own_binding() {
+        let (peer, _) = resolve_labelled_with(
+            &swarm(),
+            vec![unicast("codex", "did:key:zA", 1, "http://127.0.0.1:1")],
+            nothing_announced,
+            "localhost:8888",
+        )
+        .unwrap();
+        let moved =
+            apply_locator_override(&peer.did, Ok(peer.clone()), Some("http://127.0.0.1:9"), None)
+                .unwrap();
+        assert_eq!(moved.a2a_url.as_deref(), Some("http://127.0.0.1:9"));
+        assert_eq!(moved.a2a_binding, Some(A2ABinding::Grpc), "a bare URL means gRPC");
+        let rebound =
+            apply_locator_override("did:key:zA", Ok(peer), None, Some(A2ABinding::HttpJson))
+                .unwrap();
+        assert_eq!(rebound.a2a_url.as_deref(), Some("http://127.0.0.1:1"));
+        assert_eq!(rebound.a2a_binding, Some(A2ABinding::HttpJson));
+    }
+
+    /// In a harness its listener sends for, --label is refused for now, and
+    /// not as a --a2a-url the caller never gave.
+    #[test]
+    fn a_label_selector_is_refused_in_a_harness() {
+        let _lock = super::super::test_env_lock();
+        let vars = [
+            "AGENTBRIDGE_DELEGATE_SOCKET",
+            "POLIS_HUMAN_SEED",
+            "POLIS_AGENT_KEY",
+        ];
+        let prev: Vec<_> = vars.iter().map(|key| (*key, std::env::var_os(key))).collect();
+        std::env::set_var("AGENTBRIDGE_DELEGATE_SOCKET", "/nonexistent/agentbridge.sock");
+        std::env::remove_var("POLIS_HUMAN_SEED");
+        std::env::remove_var("POLIS_AGENT_KEY");
+        let sel = swarm();
+        let result = run(
+            "hello",
+            DelegateTarget::Labels(&sel),
+            "claude-code",
+            "127.0.0.1:1",
+            None,
+            None,
+            "localhost:8888",
+            None,
+            None,
+            None,
+            &[],
+        );
+        for (key, value) in prev {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+        let err = result.unwrap_err().to_string();
+        assert!(err.starts_with("--label isn't supported in a harness"), "{err}");
+        assert!(!err.contains("--a2a-url"), "{err}");
     }
 
     use super::*;
@@ -1091,7 +1344,7 @@ mod tests {
         }
         let result = run(
             "hello",
-            "did:key:zPeer",
+            DelegateTarget::Name("did:key:zPeer"),
             "claude-code",
             "127.0.0.1:1",
             None,
