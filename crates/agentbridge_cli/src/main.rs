@@ -534,6 +534,16 @@ fn parse_slim_advertise(raw: &str) -> Result<String, String> {
     }
 }
 
+/// Whether `logs --output` asks for JSON lines; `--wrap` doesn't go with
+/// them, since they're never wrapped.
+fn logs_jsonl(output: Option<&str>, wrap: Option<usize>) -> anyhow::Result<bool> {
+    let jsonl = output == Some("jsonl");
+    if jsonl && wrap.is_some() {
+        anyhow::bail!("--wrap doesn't apply to --output jsonl, which never wraps");
+    }
+    Ok(jsonl)
+}
+
 /// `--slim-advertise` renames the node others dial for a SLIM listener, so it
 /// says nothing without one.
 fn slim_advertisable(
@@ -740,16 +750,8 @@ fn main() {
                     dir_announce.then_some("--dir-announce"),
                 )
             })
-            // After the checks above, which print nothing, so the log has
-            // everything register prints. Only a run with a local lease
-            // gets one: `logs` finds the log through it.
-            .map(|()| {
-                if !dir_announce && (slim_endpoint.is_some() || a2a_listen.is_some()) {
-                    commands::log::start(&tool);
-                }
-            })
-            // A bad tool or a missing sandbox fails before DIR or the OASF
-            // server is asked.
+            // A bad tool or a missing sandbox fails before DIR, the OASF
+            // server or the log folder is touched.
             .and_then(|()| {
                 commands::register::preflight(
                     &tool,
@@ -757,6 +759,14 @@ fn main() {
                     slim_endpoint.as_deref(),
                     a2a_listen.as_deref(),
                 )
+            })
+            // After the checks above, which print nothing, so the log has
+            // everything register prints. Only a run with a local lease
+            // gets one: `logs` finds the log through it.
+            .map(|()| {
+                if !dir_announce && (slim_endpoint.is_some() || a2a_listen.is_some()) {
+                    commands::log::start(&tool);
+                }
             })
             .and_then(|()| {
                 commands::record::prepare(
@@ -829,16 +839,14 @@ fn main() {
         } => agentbridge::labels::collect(&labels)
             .map_err(anyhow::Error::msg)
             .and_then(|labels| {
-                if output.as_deref() == Some("jsonl") && wrap.is_some() {
-                    anyhow::bail!("--wrap doesn't apply to --output jsonl, which never wraps");
-                }
+                let jsonl = logs_jsonl(output.as_deref(), wrap)?;
                 let labels: Vec<(String, String)> = labels.into_iter().collect();
                 commands::logs::run(&commands::logs::LogsOptions {
                     names: &names,
                     labels: &labels,
                     follow: !no_follow,
                     wrap,
-                    jsonl: output.as_deref() == Some("jsonl"),
+                    jsonl,
                 })
             }),
         Cmd::Handoff {
@@ -1451,5 +1459,16 @@ mod tests {
             parse_http_url("https://agent.example:8443/a2a").as_deref(),
             Ok("https://agent.example:8443/a2a")
         );
+    }
+
+    #[test]
+    fn logs_output_is_text_or_jsonl_without_wrap() {
+        assert!(!logs_jsonl(None, Some(80)).unwrap());
+        assert!(!logs_jsonl(Some("text"), Some(80)).unwrap());
+        assert!(logs_jsonl(Some("jsonl"), None).unwrap());
+        assert!(logs_jsonl(Some("jsonl"), Some(80)).is_err());
+        let cli = Cli::try_parse_from(["agentbridge", "logs", "--output", "jsonl"]).unwrap();
+        assert!(matches!(cli.command, Cmd::Logs { output: Some(ref o), .. } if o == "jsonl"));
+        assert!(Cli::try_parse_from(["agentbridge", "logs", "--output", "xml"]).is_err());
     }
 }

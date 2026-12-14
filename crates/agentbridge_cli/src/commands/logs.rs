@@ -143,13 +143,7 @@ fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
                         cols: cols(),
                     };
                     f.drain(&mut out, view, true)?;
-                    if opts.jsonl {
-                        let stopped =
-                            serde_json::json!({"agent": f.name, "pid": f.pid, "stopped": true});
-                        writeln!(out, "{stopped}")?;
-                    } else {
-                        writeln!(out, "{} stopped", f.prefix(color, w))?;
-                    }
+                    f.stopped(&mut out, view)?;
                 }
             }
             if followed.is_empty() && !waiting_said {
@@ -365,6 +359,16 @@ impl Follower {
         }
     }
 
+    /// Say that this agent stopped.
+    fn stopped(&self, out: &mut impl Write, view: View) -> std::io::Result<()> {
+        if view.jsonl {
+            let stopped = serde_json::json!({"agent": self.name, "pid": self.pid, "stopped": true});
+            writeln!(out, "{stopped}")
+        } else {
+            writeln!(out, "{} stopped", self.prefix(view.color, view.width))
+        }
+    }
+
     /// Append what was written to the log since the last read to `partial`.
     /// A log that got shorter was started over, and is read from its start.
     fn read_new(&mut self, path: &Path) -> std::io::Result<()> {
@@ -507,17 +511,7 @@ impl<'a> Iterator for Tokens<'a> {
             return None;
         }
         if bytes[i] == 0x1b {
-            let mut end = i + 1;
-            if bytes.get(end) == Some(&b'[') {
-                // CSI: parameters, then a final byte in 0x40..=0x7e.
-                end += 1;
-                while end < bytes.len() && !(0x40..=0x7e).contains(&bytes[end]) {
-                    end += 1;
-                }
-                end = (end + 1).min(bytes.len());
-            } else if let Some(c) = s[end..].chars().next() {
-                end += c.len_utf8();
-            }
+            let end = escape_end(s, i);
             self.i = end;
             Some((i, Token::Escape(&s[i..end])))
         } else {
@@ -525,6 +519,53 @@ impl<'a> Iterator for Tokens<'a> {
             self.i = i + c.len_utf8();
             Some((i, Token::Char(c)))
         }
+    }
+}
+
+/// Where the escape sequence starting at `s[i]` (an ESC) ends: CSI up to
+/// its final byte, OSC up to BEL or ST, DCS/SOS/PM/APC up to ST, an nF
+/// sequence such as `ESC ( B` up to its final byte, else ESC and one
+/// character. One that isn't terminated runs to the end of `s`.
+fn escape_end(s: &str, i: usize) -> usize {
+    let bytes = s.as_bytes();
+    let n = bytes.len();
+    // The end of a string terminated by ST (`ESC \`), or with `bel` by BEL.
+    let until_st = |mut end: usize, bel: bool| {
+        while end < n {
+            if bel && bytes[end] == 0x07 {
+                return end + 1;
+            }
+            if bytes[end] == 0x1b && bytes.get(end + 1) == Some(&b'\\') {
+                return end + 2;
+            }
+            end += 1;
+        }
+        n
+    };
+    let end = i + 1;
+    match bytes.get(end).copied() {
+        Some(b'[') => {
+            // CSI: parameters, then a final byte in 0x40..=0x7e.
+            let mut end = end + 1;
+            while end < n && !(0x40..=0x7e).contains(&bytes[end]) {
+                end += 1;
+            }
+            (end + 1).min(n)
+        }
+        Some(b']') => until_st(end + 1, true),
+        Some(b'P' | b'X' | b'^' | b'_') => until_st(end + 1, false),
+        Some(0x20..=0x2f) => {
+            // nF: intermediates in 0x20..=0x2f, then a final byte.
+            let mut end = end;
+            while end < n && (0x20..=0x2f).contains(&bytes[end]) {
+                end += 1;
+            }
+            if end < n && (0x30..=0x7e).contains(&bytes[end]) {
+                end += 1;
+            }
+            end
+        }
+        _ => s[end..].chars().next().map_or(end, |c| end + c.len_utf8()),
     }
 }
 
@@ -879,8 +920,6 @@ mod tests {
         }
     }
 
-    /// A log folder in a lease folder of ours, as `register` makes it: on
-    /// Linux a bare temp dir's parent is the root-owned /tmp.
     /// Plain text, a 5-column prefix, no wrapping.
     const TEXT: View = View {
         jsonl: false,
@@ -889,6 +928,8 @@ mod tests {
         cols: 0,
     };
 
+    /// A log folder in a lease folder of ours, as `register` makes it: on
+    /// Linux a bare temp dir's parent is the root-owned /tmp.
     fn temp_log_dir() -> (tempfile::TempDir, PathBuf) {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("logs");
@@ -1101,5 +1142,41 @@ mod tests {
                 serde_json::json!({"agent": "codex", "pid": 1, "line": "second \"line\""}),
             ]
         );
+    }
+
+    const JSONL: View = View {
+        jsonl: true,
+        color: false,
+        width: 5,
+        cols: 0,
+    };
+
+    #[test]
+    fn plain_removes_osc_dcs_and_charset_escapes_whole() {
+        let link = "\x1b]8;;https://example.com\x1b\\docs\x1b]8;;\x1b\\";
+        assert_eq!(plain(link), "docs");
+        assert_eq!(plain("\x1b]0;codex\x07ready"), "ready");
+        assert_eq!(plain("\x1b(Bhello\x1b[0m"), "hello");
+        assert_eq!(plain("a\x1bPq#0\x1b\\b"), "ab");
+        assert_eq!(display_width("\x1b]8;;https://example.com\x1b\\docs"), 4);
+    }
+
+    #[test]
+    fn jsonl_notes_and_stops_are_objects_too() {
+        let (_root, dir) = temp_log_dir();
+        let path = dir.join("codex-1.log");
+        let mut f = follower(&dir, &path);
+        let mut out = Vec::new();
+        f.drain(&mut out, JSONL, true).unwrap();
+        f.stopped(&mut out, JSONL).unwrap();
+        let lines: Vec<serde_json::Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["agent"], "codex");
+        assert!(lines[0]["note"].as_str().unwrap().starts_with("(cannot read the log"));
+        assert_eq!(lines[1], serde_json::json!({"agent": "codex", "pid": 1, "stopped": true}));
     }
 }

@@ -142,7 +142,7 @@ terminal escapes removed, `{"agent":...,"pid":...,"note":"..."}` for a note
 such as an unreadable log, and `{"agent":...,"pid":...,"stopped":true}` when
 an agent stops. Lines carry no timestamp, because `register` doesn't write one.
 For example, `agentbridge logs --label swarm=review-42 --output jsonl | jq -r
-'select(.agent == "codex") | .line'`.
+'select(.agent == "codex" and has("line")) | .line'`.
 
 A log is shown from its start and then followed. Agents that start later and
 match are picked up, and an agent that stops is marked as stopped. With
