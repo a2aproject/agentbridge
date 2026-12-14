@@ -266,6 +266,69 @@ transcripts under its own Codex home. The plain `codex` profile runs with
 Implemented via `LiveA2ATaskAdapter::dispatch()` from `agentbridge_mas`. The result
 is an A2A artifact containing the generated code.
 
+#### Delegating from a listener's harness
+
+A harness that `agentbridge register` starts for a task doesn't get the agent's
+key (`POLIS_HUMAN_SEED`, `POLIS_AGENT_KEY` and the other secrets are withheld,
+since any admitted caller can ask a harness to print its environment), so it
+can't sign a task of its own. Start the listener with
+`AGENTBRIDGE_HARNESS_DELEGATE=1` and it sends for the harness instead:
+
+- For each task it runs a harness for, the listener opens a Unix domain socket
+  (Windows 10 1803 and later have them too) in a directory of its own under
+  `AGENTBRIDGE_TMP_DIR`, else the system temp directory. The directory is mode
+  `0700`; on Windows it takes the permissions of the directory it's in, which
+  under `%TEMP%` only you, SYSTEM and administrators can open. The listener
+  passes the socket's path and a token to the harness as
+  `AGENTBRIDGE_DELEGATE_SOCKET` (an absolute path) and
+  `AGENTBRIDGE_DELEGATE_TOKEN`. A request must arrive whole within 30 seconds.
+  When the task ends, the socket goes away and a request that is still
+  arriving is refused.
+- `agentbridge delegate --to <peer> "<prompt>"` run by the harness, with no key
+  of its own, sends the request over that socket. The listener sends the task
+  signed as its agent and the harness gets the peer's reply, so skills that call
+  `agentbridge delegate` work unchanged. `--a2a-url`, `--a2a-binding`,
+  `--binding` and `--human-key` are refused there, and so are `--agent-id`,
+  `--endpoint` and `--runtime` given on the command line: the listener picks
+  the agent, its SLIM node, the address and the human binding. The listener
+  logs a send that goes without a human binding, and escapes what the harness
+  or a lease gives before printing it.
+- The listener sends only to the DIDs in `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
+  (comma-separated); unset, it sends to no one. `--to` may name a listener on
+  this host, whose lease gives the DID, but the list holds DIDs only: the
+  harness can write the leases, and the listener's startup line says when it
+  skipped an entry that isn't one. Under closed admission a peer must be in
+  `SLIM_MEMBER_DIDS` too, and the startup line says how many on the list
+  aren't. It sends over SLIM only,
+  through its own SLIM node, whatever node a lease or dir-runtime names: the
+  node sees the listener's SLIM credentials, and the harness can write leases.
+  A peer with only a unicast address is refused. The verifier is pinned to the
+  peer's DID, under closed admission too, so only that DID can take the task.
+  A task has at most 8 onward sends under way, and the harness can't send its
+  own listener a task.
+- The onward task carries `a2a-on-behalf-of`, the DID whose task the chain of
+  onward sends started from, and `a2a-hops`, how many led to it. The listener
+  that receives it prints both and keeps the origin for its own onward sends.
+  A task 3 hops from the first caller's gets no onward sends, so a chain
+  through listeners that send for each other ends. Both are what the sender
+  says: the sender's own DID is the one proven.
+- The context is one per inbound caller, context and peer, so the rounds of one
+  conversation with a peer stay in one context there. A `--context-id` or the
+  harness's session variable, as above, picks another, still kept apart per
+  inbound caller and context: every onward send comes from the listener's DID,
+  so two callers whose harnesses name the same context don't share it at the
+  peer. An empty `--context-id` sends an independent task.
+- The listener logs each onward send with the inbound task that caused it.
+
+A tool whose harness runs for every task, such as `generic-stdio`, can't be
+given a task's socket: its listener says so at startup and sends nothing for
+it. Nor does a listener started with `--a2a-listen` alone, which has no SLIM
+node to send through, and it says so too. Under shadictl
+on macOS and Linux the socket needs the sandbox to allow local Unix sockets,
+which it does whenever it has a `--net-allow` list, as a listener needs for its
+SLIM node. A socket path is limited to about 100 bytes (104 on macOS, 108 on
+Linux and Windows), so keep `AGENTBRIDGE_TMP_DIR` short.
+
 ### 3. Autonomous multi-round coordination
 
 ```bash
@@ -551,6 +614,10 @@ Controls:
   cert directory with `pwd -P` remains valid.
 - The listener prints a warning on start-up naming the tool that will execute
   incoming tasks.
+- The harness never gets the agent's key. With `AGENTBRIDGE_HARNESS_DELEGATE=1`
+  it can still have the listener send tasks as its agent while a task runs,
+  but only to the peers `AGENTBRIDGE_HARNESS_DELEGATE_PEERS` lists
+  ([Delegating from a listener's harness](#delegating-from-a-listeners-harness)).
 - Only expose the listener to trusted SLIM peers (`SLIM_MEMBER_DIDS` decides
   *who* may send a task; the sandbox decides *what* it can do once it runs).
 - Keep the SLIM node on loopback (`127.0.0.1`) for local demos; only bind a

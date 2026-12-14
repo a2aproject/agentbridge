@@ -300,6 +300,89 @@ pub(crate) mod tests {
         assert_eq!(member_name("org/ns/app"), "org/ns/app");
     }
 
+    /// A channel that is not connected to anything: `inbound` and `drained`
+    /// are the ends the group thread would hold.
+    fn unconnected() -> (
+        CollaborateChannel,
+        mpsc::Sender<String>,
+        mpsc::Sender<()>,
+        async_mpsc::UnboundedReceiver<Message>,
+    ) {
+        let (inbound_tx, inbound) = mpsc::channel();
+        let (outbound, outbound_rx) = async_mpsc::unbounded();
+        let (drained_tx, drained) = mpsc::channel();
+        let channel = CollaborateChannel {
+            inbound,
+            outbound: Some(outbound),
+            drained,
+        };
+        (channel, inbound_tx, drained_tx, outbound_rx)
+    }
+
+    #[test]
+    fn a_group_without_peers_does_not_come_up() {
+        let config = CollaborateConfig::new(
+            ClientConfig::default(),
+            SlimAuth::SharedSecret(SECRET.to_string()),
+            "alone",
+            &[],
+        );
+        assert_eq!(config.timeout, None);
+        let error = CollaborateChannel::connect(config).err().expect("no group");
+        assert!(error.contains("at least one peer"), "{error}");
+    }
+
+    #[test]
+    fn a_broadcast_is_queued_as_a_concord_message_until_the_channel_closes() {
+        let (mut channel, _inbound, drained, mut queued) = unconnected();
+        channel.broadcast("<concord-score/>").unwrap();
+        let message = queued.try_recv().expect("a message is queued");
+        assert_eq!(binding::texts(&message), ["<concord-score/>".to_string()]);
+        // flush closes the queue and waits for the thread to say it is empty
+        drained.send(()).unwrap();
+        assert!(channel.flush());
+        let error = channel.broadcast("<concord-score/>").unwrap_err();
+        assert_eq!(error, "the group channel is closed");
+    }
+
+    #[test]
+    fn a_broadcast_to_a_thread_that_is_gone_is_an_error() {
+        let (mut channel, _inbound, _drained, queue) = unconnected();
+        drop(queue);
+        assert_eq!(
+            channel.broadcast("<concord-score/>").unwrap_err(),
+            "the group channel is closed"
+        );
+    }
+
+    #[test]
+    fn a_member_reads_what_arrives_and_learns_when_the_group_is_gone() {
+        let (mut channel, inbound, _drained, _queue) = unconnected();
+        assert_eq!(channel.recv(Duration::from_millis(1)).unwrap(), None);
+        inbound.send("<concord-init/>".to_string()).unwrap();
+        assert_eq!(
+            channel.recv(Duration::from_secs(1)).unwrap().as_deref(),
+            Some("<concord-init/>")
+        );
+        drop(inbound);
+        assert_eq!(
+            channel.recv(Duration::from_secs(1)).unwrap_err(),
+            "the group channel is closed"
+        );
+    }
+
+    #[test]
+    fn a_flush_that_nobody_answers_says_so() {
+        let (mut channel, _inbound, drained, _queue) = unconnected();
+        // the thread is gone without having said the queue is empty
+        drop(drained);
+        assert!(!channel.flush());
+        // dropping a channel that was not flushed does not panic either
+        let (channel, _inbound, drained, _queue) = unconnected();
+        drop(drained);
+        drop(channel);
+    }
+
     // Starting a SLIM service installs a process-wide tracing subscriber, and
     // the span tests of `register` in this binary install theirs once too, so
     // the two cannot share a process: each of these runs in a child of its own.

@@ -501,6 +501,184 @@ mod tests {
         );
     }
 
+    const WHY: &str = "this is the reason for the number, in more than twenty characters";
+
+    fn init_answer() -> Value {
+        json!({
+            "raw_reject": 5, "raw_ideal": 95, "candidate": "one option, in plain words",
+            "rationale": WHY, "raw": 90, "reasoning": WHY,
+        })
+    }
+
+    /// Two agents of a run that `coordinator` opened, each having read the init.
+    fn two_agents() -> (Agent, Agent) {
+        let mut coordinator = Agent::new("coordinator").unwrap();
+        let step = coordinator
+            .start(
+                &["a", "b"],
+                "pick one",
+                "nothing is decided",
+                "everyone is satisfied",
+                &json!({"type": "string", "description": "one option"}),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        let [a, b] = ["a", "b"].map(|name| {
+            let mut agent = Agent::new(name).unwrap();
+            let _ = agent.receive(&step.send[0], None).unwrap();
+            agent
+        });
+        (a, b)
+    }
+
+    fn first_task(agent: &Agent) -> Task {
+        agent.due().into_iter().next().expect("a task is due")
+    }
+
+    fn sent(submitted: Submitted) -> Step {
+        assert!(matches!(submitted, Submitted::Sent { .. }), "{submitted:?}");
+        let Submitted::Sent { step, .. } = submitted else { unreachable!() };
+        step
+    }
+
+    /// `a` and its first score task, once both agents have sent their init reply.
+    fn at_scoring() -> (Agent, Task) {
+        let (mut a, mut b) = two_agents();
+        let refusals = Refusals::default();
+        let (task_a, task_b) = (first_task(&a), first_task(&b));
+        let from_a = sent(submit(&mut a, &task_a, &init_answer(), None, &refusals));
+        let from_b = sent(submit(&mut b, &task_b, &init_answer(), None, &refusals));
+        for text in &from_b.send {
+            let _ = a.receive(text, None).unwrap();
+        }
+        for text in &from_a.send {
+            let _ = b.receive(text, None).unwrap();
+        }
+        let task = a
+            .due()
+            .into_iter()
+            .find(|task| matches!(task, Task::Score(_)))
+            .expect("a score task is due");
+        (a, task)
+    }
+
+    fn refusal_of(submitted: Submitted) -> (String, String) {
+        assert!(matches!(submitted, Submitted::Refused { .. }), "{submitted:?}");
+        let Submitted::Refused { problem, text } = submitted else { unreachable!() };
+        (problem, text)
+    }
+
+    #[test]
+    fn the_answer_format_names_the_fields_of_each_task() {
+        let (_, score) = at_scoring();
+        let init = first_task(&two_agents().0);
+        assert!(answer_format(&init).contains("\"raw_reject\": number"));
+        assert!(answer_format(&score).contains("\"scores\": [{\"id\": text"));
+        assert!(answer_format(&score).contains("as it is printed above"));
+    }
+
+    #[test]
+    fn an_init_reply_is_sent_with_the_anchors_it_set() {
+        let (mut a, _) = two_agents();
+        let task = first_task(&a);
+        let submitted = submit(&mut a, &task, &init_answer(), None, &Refusals::default());
+        assert!(matches!(submitted, Submitted::Sent { .. }), "{submitted:?}");
+        let Submitted::Sent { step, anchors } = submitted else { unreachable!() };
+        assert!(!step.send.is_empty());
+        assert_eq!(anchors, Some(RawAnchors { raw_reject: 5.0, raw_ideal: 95.0 }));
+    }
+
+    #[test]
+    fn an_init_reply_without_its_fields_is_refused_with_what_to_fix() {
+        let (mut a, _) = two_agents();
+        let task = first_task(&a);
+        let (problem, text) = refusal_of(submit(
+            &mut a,
+            &task,
+            &json!({"candidate": "one", "rationale": WHY, "reasoning": WHY}),
+            None,
+            &Refusals::default(),
+        ));
+        assert!(problem.contains("your answer lacks"), "{problem}");
+        assert!(text.contains(&problem), "{text}");
+    }
+
+    #[test]
+    fn an_answer_the_checks_do_not_pass_is_refused_before_it_is_sent() {
+        let (mut a, _) = two_agents();
+        let task = first_task(&a);
+        let mut answer = init_answer();
+        answer["rationale"] = json!("short");
+        let (problem, _) = refusal_of(submit(&mut a, &task, &answer, None, &Refusals::default()));
+        assert!(problem.contains("rationale"), "{problem}");
+    }
+
+    #[test]
+    fn an_init_reply_that_is_already_sent_is_settled_and_not_refused() {
+        let (mut a, _) = two_agents();
+        let task = first_task(&a);
+        let _ = sent(submit(
+            &mut a,
+            &task,
+            &init_answer(),
+            None,
+            &Refusals::default(),
+        ));
+        let again = submit(&mut a, &task, &init_answer(), None, &Refusals::default());
+        assert!(matches!(again, Submitted::Settled(_)), "{again:?}");
+    }
+
+    #[test]
+    fn scores_are_sent_for_the_candidates_that_were_listed() {
+        let (mut a, task) = at_scoring();
+        let Task::Score(score) = &task else { unreachable!() };
+        let scores: Vec<_> = score
+            .candidates
+            .iter()
+            .map(|c| json!({"id": c.id, "raw": 80, "reasoning": WHY}))
+            .collect();
+        let step = sent(submit(
+            &mut a,
+            &task,
+            &json!({ "scores": scores }),
+            None,
+            &Refusals::default(),
+        ));
+        assert!(!step.send.is_empty());
+    }
+
+    #[test]
+    fn a_score_answer_that_is_not_what_was_asked_is_refused_with_what_to_fix() {
+        let (mut a, task) = at_scoring();
+        let mut refuse = |answer: Value| {
+            refusal_of(submit(&mut a, &task, &answer, None, &Refusals::default())).0
+        };
+        assert!(refuse(json!({})).contains("your answer lacks scores"));
+        assert!(refuse(json!({"scores": "all of them"})).contains("`scores` must be a list"));
+        let problem = refuse(json!({"scores": [{"raw": 80, "reasoning": WHY}]}));
+        assert!(
+            problem.contains("an id and a reasoning for every score"),
+            "{problem}"
+        );
+        assert!(refuse(json!({"scores": [{"id": "x", "reasoning": WHY}]})).contains("raw"));
+        assert!(
+            refuse(json!({"scores": [{"id": "x", "raw": {}, "reasoning": WHY}]}))
+                .contains("`raw` must be a number")
+        );
+    }
+
+    #[test]
+    fn scores_for_candidates_that_were_not_listed_are_refused_by_the_library() {
+        let (mut a, task) = at_scoring();
+        let answer = json!({"scores": [{"id": "not-a-candidate", "raw": 80, "reasoning": WHY}]});
+        let (problem, text) =
+            refusal_of(submit(&mut a, &task, &answer, None, &Refusals::default()));
+        assert!(!problem.is_empty());
+        assert!(text.contains(&problem), "{text}");
+    }
+
     #[test]
     fn the_constants_split_into_the_texts_and_numbers_that_are_read() {
         // an answer made of exactly the fields of a constant is read whole,

@@ -54,6 +54,11 @@ docker run --network=none ... agentbridge register \
 Each distinct `--name` is its own identity, which is what lets one host run
 several agents that peers can tell apart.
 
+With `AGENTBRIDGE_HARNESS_DELEGATE=1`, the harness running a task can have the
+listener send tasks as its agent, to the peers in
+`AGENTBRIDGE_HARNESS_DELEGATE_PEERS`, while the key stays with the listener; see
+[Delegating from a listener's harness](agentbridge.md#delegating-from-a-listeners-harness).
+
 A listener also needs a gate on who may send it tasks. `--slim-endpoint` under
 the default closed admission is gated by the `SLIM_MEMBER_DIDS` allow-list.
 `--a2a-listen`, and SLIM under open admission (`AGENTBRIDGE_SLIM_ADMISSION=open`),
@@ -110,6 +115,10 @@ agentbridge delegate --to did:key:z6Mk... "write the parser tests"
 | `--context-id <ID>` | A2A context to send in. Tasks in one context continue a single harness session on the peer. Omitted, it derives one from `IOC_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_SESSION_ID`; pass empty for an independent task |
 | `--human-key <PATH>` | Your OpenSSH Ed25519 private key. Each task carries a binding it signs for your agent DID, valid for five minutes, which a listener with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` requires. An encrypted key is opened with `POLIS_SSH_PASSPHRASE` |
 | `--binding <PATH>` | A binding certificate issued for your agent DID elsewhere (agntcy/shadi#354), attached to each task as it is. When it names your agent it is used instead of `--human-key`. The send fails if it has expired, doesn't verify, or names another agent |
+
+Run in a harness that a listener with `AGENTBRIDGE_HARNESS_DELEGATE=1` started
+(`AGENTBRIDGE_DELEGATE_SOCKET` is set) and holding no agent key, `delegate` asks
+that listener to send the task as its agent and prints the reply the same way.
 
 Without either flag, `delegate` uses `AGENTBRIDGE_HUMAN_BINDING`, else
 `AGENTBRIDGE_HUMAN_KEY`: a flag on the command line always wins over the

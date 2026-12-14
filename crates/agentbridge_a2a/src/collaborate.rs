@@ -175,3 +175,73 @@ fn parse_name(raw: &str) -> Result<Name, String> {
         format!("invalid SLIM name {raw}: {e} (expected organization/namespace/application)")
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use polis_secrets::SecretResult;
+
+    struct AllowAll;
+
+    impl AgentVerifier for AllowAll {
+        fn verify(&self, _session: &SessionContext) -> SecretResult<()> {
+            Ok(())
+        }
+    }
+
+    fn config(local_name: &str, peers: &[&str]) -> CollaborateGroupConfig {
+        CollaborateGroupConfig {
+            client: ClientConfig::default(),
+            auth: SlimAuth::SharedSecret("a secret that is long enough to be a secret".into()),
+            service_name: "agentbridge-collaborate-test".to_string(),
+            agent_id: "member".to_string(),
+            session_id: "test".to_string(),
+            local_name: local_name.to_string(),
+            peers: peers.iter().map(ToString::to_string).collect(),
+            verifier: Arc::new(AllowAll),
+        }
+    }
+
+    /// What joining says when the names are not usable, before any SLIM
+    /// service is started.
+    fn join_error(config: CollaborateGroupConfig) -> String {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        match CollaborateGroup::join(runtime.handle(), config, |_| {}) {
+            Ok(_) => panic!("joined with unusable names"),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn a_member_whose_own_name_is_not_a_slim_name_does_not_join() {
+        let error = join_error(config("member", &["org/ns/peer"]));
+        assert!(error.contains("invalid SLIM name member"), "{error}");
+        assert!(
+            error.contains("organization/namespace/application"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_peer_whose_name_is_not_a_slim_name_does_not_join() {
+        let error = join_error(config("org/ns/member", &["org/ns/peer", "peer"]));
+        assert!(error.contains("invalid SLIM name peer"), "{error}");
+    }
+
+    #[test]
+    fn a_group_needs_a_peer() {
+        let error = join_error(config("org/ns/member", &[]));
+        assert_eq!(error, "a Collaborate group needs at least one peer");
+    }
+
+    #[test]
+    fn a_started_service_is_handed_over_once_and_shut_down_otherwise() {
+        let kept = Started::new(Service::new("agentbridge-collaborate-kept".to_string()));
+        let service = kept.keep();
+        let _ = service.shutdown();
+        // dropped without being kept: shuts the service down, and does not panic
+        drop(Started::new(Service::new(
+            "agentbridge-collaborate-dropped".to_string(),
+        )));
+    }
+}
