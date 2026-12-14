@@ -260,6 +260,13 @@ enum Cmd {
         /// wrapping off.
         #[arg(long, value_name = "COLS")]
         wrap: Option<usize>,
+
+        /// `text` (default): colored lines behind each agent's name. `jsonl`:
+        /// one JSON object per line, {"agent","pid","line"} for a log line
+        /// (terminal escapes removed), {"agent","pid","note"} for a note, and
+        /// {"agent","pid","stopped":true} when an agent stops.
+        #[arg(long, value_name = "FORMAT", value_parser = ["text", "jsonl"])]
+        output: Option<String>,
     },
 
     /// Hand off context from one CLI tool to another.
@@ -818,15 +825,20 @@ fn main() {
             labels,
             no_follow,
             wrap,
+            output,
         } => agentbridge::labels::collect(&labels)
             .map_err(anyhow::Error::msg)
             .and_then(|labels| {
+                if output.as_deref() == Some("jsonl") && wrap.is_some() {
+                    anyhow::bail!("--wrap doesn't apply to --output jsonl, which never wraps");
+                }
                 let labels: Vec<(String, String)> = labels.into_iter().collect();
                 commands::logs::run(&commands::logs::LogsOptions {
                     names: &names,
                     labels: &labels,
                     follow: !no_follow,
                     wrap,
+                    jsonl: output.as_deref() == Some("jsonl"),
                 })
             }),
         Cmd::Handoff {

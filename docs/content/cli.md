@@ -101,6 +101,7 @@ agentbridge logs --name codex --no-follow
 | `--label <KEY=VALUE>` | Only agents started with this `register --label` (repeatable: all of them). With `--name` too, an agent has to match both |
 | `--no-follow` | Print the logs so far and exit |
 | `--wrap <COLS>` | Wrap lines at this many columns, the agent's name included. Default: the terminal's width, or no wrapping when piped; `0` turns it off |
+| `--output <FORMAT>` | `text` (default) or `jsonl`: one JSON object per line, `{"agent","pid","line"}` for a log line (escapes removed), `{"agent","pid","note"}` for a note, `{"agent","pid","stopped":true}` when an agent stops. Not with `--wrap` |
 
 Colors are used only on a terminal, and not when `NO_COLOR` is set to a
 non-empty value.

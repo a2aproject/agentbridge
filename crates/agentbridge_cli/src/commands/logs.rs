@@ -15,6 +15,11 @@
 //! Lines wider than the terminal are wrapped, so they don't run under the
 //! next agent's prefix; a continuation repeats the line's box border and list
 //! indent. `--wrap` sets the width, or turns wrapping off with 0.
+//!
+//! `--output jsonl` prints one JSON object per line instead, for scripts:
+//! `{"agent","pid","line"}` for a log line (terminal escapes removed),
+//! `{"agent","pid","note"}` for a note, and `{"agent","pid","stopped":true}`
+//! when an agent stops.
 
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
@@ -34,6 +39,18 @@ pub struct LogsOptions<'a> {
     /// Columns to wrap lines at, prefix included (0: don't wrap). Unset, the
     /// terminal's width when printing to one, else no wrapping.
     pub wrap: Option<usize>,
+    /// One JSON object per line instead of colored, prefixed text.
+    pub jsonl: bool,
+}
+
+/// How lines are printed: as JSON objects, or as text behind a prefix
+/// `width` wide, colored or not, wrapped at `cols` (0: not wrapped).
+#[derive(Clone, Copy)]
+struct View {
+    jsonl: bool,
+    color: bool,
+    width: usize,
+    cols: usize,
 }
 
 /// How often the logs are read, and the leases looked at again.
@@ -61,7 +78,15 @@ fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
     let log_dir = super::log::dir(registry.dir());
     let terminal = std::io::stdout().is_terminal();
     // An empty NO_COLOR counts as unset (https://no-color.org).
-    let color = terminal && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let color =
+        !opts.jsonl && terminal && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let cols = || {
+        if opts.jsonl {
+            0
+        } else {
+            columns(opts.wrap, terminal)
+        }
+    };
     let mut out = std::io::stdout().lock();
     let mut followed: BTreeMap<(String, u32), Follower> = BTreeMap::new();
     let mut seen = 0usize;
@@ -91,7 +116,13 @@ fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
                     let follower = Follower::new(record, COLORS[seen % COLORS.len()], &log_dir);
                     seen += 1;
                     if let Some(note) = &follower.note {
-                        writeln!(out, "{} {note}", follower.prefix(color, w))?;
+                        let view = View {
+                            jsonl: opts.jsonl,
+                            color,
+                            width: w,
+                            cols: 0,
+                        };
+                        follower.note(&mut out, view, note)?;
                     }
                     slot.insert(follower);
                 }
@@ -105,8 +136,20 @@ fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
                 .collect();
             for key in gone {
                 if let Some(mut f) = followed.remove(&key) {
-                    f.drain(&mut out, color, w, columns(opts.wrap, terminal), true)?;
-                    writeln!(out, "{} stopped", f.prefix(color, w))?;
+                    let view = View {
+                        jsonl: opts.jsonl,
+                        color,
+                        width: w,
+                        cols: cols(),
+                    };
+                    f.drain(&mut out, view, true)?;
+                    if opts.jsonl {
+                        let stopped =
+                            serde_json::json!({"agent": f.name, "pid": f.pid, "stopped": true});
+                        writeln!(out, "{stopped}")?;
+                    } else {
+                        writeln!(out, "{} stopped", f.prefix(color, w))?;
+                    }
                 }
             }
             if followed.is_empty() && !waiting_said {
@@ -118,11 +161,15 @@ fn follow(opts: &LogsOptions<'_>) -> anyhow::Result<()> {
             }
         }
 
-        let w = width_of(&followed);
         // Read each round, so a resized terminal is followed.
-        let cols = columns(opts.wrap, terminal);
+        let view = View {
+            jsonl: opts.jsonl,
+            color,
+            width: width_of(&followed),
+            cols: cols(),
+        };
         for f in followed.values_mut() {
-            f.drain(&mut out, color, w, cols, !opts.follow)?;
+            f.drain(&mut out, view, !opts.follow)?;
         }
         out.flush()?;
         if !opts.follow {
@@ -263,6 +310,7 @@ fn open_regular(path: &Path) -> std::io::Result<File> {
 /// One agent's log and how far it has been read.
 struct Follower {
     name: String,
+    pid: u32,
     color: &'static str,
     path: Option<PathBuf>,
     /// Said once when the agent is picked up: why there is no log to read.
@@ -293,6 +341,7 @@ impl Follower {
         };
         Self {
             name: record.name.clone(),
+            pid: record.pid,
             color,
             path,
             note,
@@ -304,6 +353,16 @@ impl Follower {
 
     fn prefix(&self, color: bool, width: usize) -> String {
         prefix(&self.name, self.color, color, width)
+    }
+
+    /// Print a note about this agent rather than a line of its log.
+    fn note(&self, out: &mut impl Write, view: View, note: &str) -> std::io::Result<()> {
+        if view.jsonl {
+            let note = serde_json::json!({"agent": self.name, "pid": self.pid, "note": note});
+            writeln!(out, "{note}")
+        } else {
+            writeln!(out, "{} {note}", self.prefix(view.color, view.width))
+        }
     }
 
     /// Append what was written to the log since the last read to `partial`.
@@ -324,33 +383,33 @@ impl Follower {
         Ok(())
     }
 
-    /// Print the whole lines written since the last read, wrapped to `cols`
-    /// with the prefix (0: unwrapped); with `last`, also what's left after
-    /// the final newline. A log that can't be read is said once, and the
-    /// other agents' logs are followed on.
-    fn drain(
-        &mut self,
-        out: &mut impl Write,
-        color: bool,
-        width: usize,
-        cols: usize,
-        last: bool,
-    ) -> std::io::Result<()> {
-        let prefix = self.prefix(color, width);
+    /// Print the whole lines written since the last read, as `view` says;
+    /// with `last`, also what's left after the final newline. A log that
+    /// can't be read is said once, and the other agents' logs are followed on.
+    fn drain(&mut self, out: &mut impl Write, view: View, last: bool) -> std::io::Result<()> {
         if let Some(path) = self.path.clone() {
             match self.read_new(&path) {
                 Ok(()) => self.failing = false,
                 Err(e) if !self.failing => {
-                    writeln!(out, "{prefix} (cannot read the log {}: {e})", path.display())?;
+                    let note = format!("(cannot read the log {}: {e})", path.display());
+                    self.note(out, view, &note)?;
                     self.failing = true;
                 }
                 Err(_) => {}
             }
         }
+        let prefix = self.prefix(view.color, view.width);
         // The prefix is the name, a space, the bar and a space.
-        let room = cols.saturating_sub(width + 3);
+        let room = view.cols.saturating_sub(view.width + 3);
         for line in take_lines(&mut self.partial, last) {
-            for piece in wrap_line(&String::from_utf8_lossy(&line), room) {
+            let line = String::from_utf8_lossy(&line);
+            if view.jsonl {
+                let line =
+                    serde_json::json!({"agent": self.name, "pid": self.pid, "line": plain(&line)});
+                writeln!(out, "{line}")?;
+                continue;
+            }
+            for piece in wrap_line(&line, room) {
                 writeln!(out, "{prefix} {piece}")?;
             }
         }
@@ -489,6 +548,17 @@ fn display_width(s: &str) -> usize {
         }
     }
     total
+}
+
+/// `s` without its terminal escapes, and without a trailing `\r`.
+fn plain(s: &str) -> String {
+    let s: String = tokens(s)
+        .filter_map(|(_, t)| match t {
+            Token::Char(c) => Some(c),
+            Token::Escape(_) => None,
+        })
+        .collect();
+    s.strip_suffix('\r').map(str::to_string).unwrap_or(s)
 }
 
 /// Whether `s` shows nothing: escapes, spaces and zero-width characters
@@ -694,7 +764,7 @@ mod tests {
         rec.log = path.display().to_string();
         let mut f = Follower::new(&rec, "32", &dir);
         let mut out = Vec::new();
-        f.drain(&mut out, false, 5, 0, false).unwrap();
+        f.drain(&mut out, TEXT, false).unwrap();
         assert_eq!(String::from_utf8_lossy(&out), "codex │ [agentbridge] ready\n");
 
         std::fs::OpenOptions::new()
@@ -704,7 +774,7 @@ mod tests {
             .write_all(b"ial line\nlast")
             .unwrap();
         out.clear();
-        f.drain(&mut out, false, 5, 0, true).unwrap();
+        f.drain(&mut out, TEXT, true).unwrap();
         assert_eq!(
             String::from_utf8_lossy(&out),
             "codex │ partial line\ncodex │ last\n"
@@ -718,6 +788,7 @@ mod tests {
             labels: &[],
             follow: false,
             wrap: None,
+            jsonl: false,
         };
         assert_eq!(nothing_matches(&none), "no agentbridge agent is running on this host");
         let labels = [("swarm".to_string(), "s1".to_string())];
@@ -726,6 +797,7 @@ mod tests {
             labels: &labels,
             follow: false,
             wrap: None,
+            jsonl: false,
         };
         assert_eq!(
             nothing_matches(&some),
@@ -809,6 +881,14 @@ mod tests {
 
     /// A log folder in a lease folder of ours, as `register` makes it: on
     /// Linux a bare temp dir's parent is the root-owned /tmp.
+    /// Plain text, a 5-column prefix, no wrapping.
+    const TEXT: View = View {
+        jsonl: false,
+        color: false,
+        width: 5,
+        cols: 0,
+    };
+
     fn temp_log_dir() -> (tempfile::TempDir, PathBuf) {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("logs");
@@ -825,7 +905,7 @@ mod tests {
 
     fn drained(f: &mut Follower, last: bool) -> String {
         let mut out = Vec::new();
-        f.drain(&mut out, false, 5, 0, last).unwrap();
+        f.drain(&mut out, TEXT, last).unwrap();
         String::from_utf8(out).unwrap()
     }
 
@@ -993,5 +1073,33 @@ mod tests {
         let lines = take_lines(&mut buf, false);
         assert_eq!(lines.len(), 100_000);
         assert_eq!(buf, b"tail");
+    }
+
+    #[test]
+    fn jsonl_prints_one_object_per_line_without_escapes() {
+        let (_root, dir) = temp_log_dir();
+        let path = dir.join("codex-1.log");
+        std::fs::write(&path, "\x1b[32mok\x1b[0m done\r\nsecond \"line\"\n").unwrap();
+        let mut f = follower(&dir, &path);
+        let mut out = Vec::new();
+        let view = View {
+            jsonl: true,
+            color: false,
+            width: 5,
+            cols: 0,
+        };
+        f.drain(&mut out, view, true).unwrap();
+        let lines: Vec<serde_json::Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(
+            lines,
+            vec![
+                serde_json::json!({"agent": "codex", "pid": 1, "line": "ok done"}),
+                serde_json::json!({"agent": "codex", "pid": 1, "line": "second \"line\""}),
+            ]
+        );
     }
 }

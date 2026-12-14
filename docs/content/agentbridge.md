@@ -128,12 +128,21 @@ agentbridge logs --label swarm=review-42     # every agent with that label
 agentbridge logs --name codex                # one agent, by name or DID
 agentbridge logs --no-follow                 # every local agent's log so far, then exit
 agentbridge logs --wrap 120                  # wrap lines at 120 columns
+agentbridge logs --output jsonl             # one JSON object per line, for scripts
 ```
 
 Lines wider than the terminal are wrapped, so they don't run under the next
 agent's name. A wrapped line's continuations repeat its box border and list
 indent. `--wrap` sets the width, the agent's name included, and `--wrap 0`
 turns wrapping off. Piped output is not wrapped unless `--wrap` is given.
+
+`--output jsonl` prints one JSON object per line instead, never colored or
+wrapped: `{"agent":"codex","pid":4242,"line":"..."}` for a log line, with
+terminal escapes removed, `{"agent":...,"pid":...,"note":"..."}` for a note
+such as an unreadable log, and `{"agent":...,"pid":...,"stopped":true}` when
+an agent stops. Lines carry no timestamp, because `register` doesn't write one.
+For example, `agentbridge logs --label swarm=review-42 --output jsonl | jq -r
+'select(.agent == "codex") | .line'`.
 
 A log is shown from its start and then followed. Agents that start later and
 match are picked up, and an agent that stops is marked as stopped. With
