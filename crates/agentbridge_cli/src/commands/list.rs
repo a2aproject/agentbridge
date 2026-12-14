@@ -33,9 +33,8 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
         return list_local(&LocalAdapterRegistry::from_env(), opts.labels);
     }
 
+    // Each agent with its labels: as its lease says, or as it announced.
     let mut found = Vec::new();
-    // What each agent is labelled: as its lease says, or as it announced.
-    let mut labels: HashMap<_, Labels> = HashMap::new();
     // Local records carry no skills to filter on, so a skill filter only
     // applies to what runtime discovery reports.
     if opts.skills.is_empty() {
@@ -43,11 +42,7 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
             .find_live_labelled(opts.labels)
             .map_err(|e| anyhow::anyhow!("local discovery failed: {e}"))?;
         for lease in &leases {
-            let candidate = lease.to_candidate();
-            labels
-                .entry(candidate.identity_key())
-                .or_insert_with(|| lease.labels.clone());
-            found.push((candidate, LOCAL_SOURCE.to_string()));
+            found.push((lease.to_candidate(), lease.labels.clone(), LOCAL_SOURCE.to_string()));
         }
     }
     let mut unavailable = Vec::new();
@@ -66,8 +61,7 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
             Ok(candidates) => {
                 let label = format!("{RUNTIME_SOURCE} ({runtime})");
                 for (c, announced) in candidates {
-                    labels.entry(c.identity_key()).or_insert(announced);
-                    found.push((c, label.clone()));
+                    found.push((c, announced, label.clone()));
                 }
             }
             // Runtime discovery is optional: say so after the listing
@@ -81,8 +75,8 @@ pub fn run(opts: &ListOptions<'_>) -> anyhow::Result<()> {
         println!("No running agentbridge agents found.");
         println!("Start one with: agentbridge register --tool <name> --a2a-listen <host:port> [--dir-announce]");
     } else {
-        for (c, sources) in &merged {
-            println!("{}", render_listed(c, labels.get(&c.identity_key()), sources));
+        for (c, labels, sources) in &merged {
+            println!("{}", render_listed(c, labels, sources));
         }
     }
     for note in &unavailable {
@@ -113,27 +107,33 @@ const LOCAL_SOURCE: &str = "local";
 /// An agent a dir-runtime reported, followed by that runtime's address.
 const RUNTIME_SOURCE: &str = "runtime";
 
-/// One entry per agent DID and locator, with the sources that reported it. A
-/// listener is either leased (`local`) or announced, and then labelled by the
-/// dir-runtimes that reported it.
-fn merge(found: Vec<(CandidateMember, String)>) -> Vec<(CandidateMember, Vec<String>)> {
-    let mut out: Vec<(CandidateMember, Vec<String>)> = Vec::new();
+/// One entry per agent DID, locator and labels, with the sources that
+/// reported it. A listener is either leased (`local`) or announced, and then
+/// labelled by the dir-runtimes that reported it. Two listeners at the same
+/// locators with different labels (two runs of one tool on one SLIM node)
+/// stay two entries.
+fn merge(
+    found: Vec<(CandidateMember, Labels, String)>,
+) -> Vec<(CandidateMember, Labels, Vec<String>)> {
+    let mut out: Vec<(CandidateMember, Labels, Vec<String>)> = Vec::new();
     let mut at: HashMap<_, usize> = HashMap::new();
-    for (candidate, source) in found {
-        match at.entry(candidate.identity_key()) {
+    for (candidate, labels, source) in found {
+        match at.entry((candidate.identity_key(), labels.clone())) {
             Entry::Occupied(slot) => {
-                let sources = &mut out[*slot.get()].1;
+                let sources = &mut out[*slot.get()].2;
                 if !sources.contains(&source) {
                     sources.push(source);
                 }
             }
             Entry::Vacant(slot) => {
                 slot.insert(out.len());
-                out.push((candidate, vec![source]));
+                out.push((candidate, labels, vec![source]));
             }
         }
     }
-    out.sort_by(|(a, _), (b, _)| a.name.cmp(&b.name).then(a.did.cmp(&b.did)));
+    out.sort_by(|(a, al, _), (b, bl, _)| {
+        a.name.cmp(&b.name).then(a.did.cmp(&b.did)).then(al.cmp(bl))
+    });
     out
 }
 
@@ -146,9 +146,9 @@ fn list_local(registry: &LocalAdapterRegistry, labels: &[(String, String)]) -> a
 }
 
 /// One line of `list`: the agent, its labels, and who reported it.
-fn render_listed(candidate: &CandidateMember, labels: Option<&Labels>, sources: &[String]) -> String {
+fn render_listed(candidate: &CandidateMember, labels: &Labels, sources: &[String]) -> String {
     let mut line = render_candidate(candidate);
-    if let Some(labels) = labels.filter(|l| !l.is_empty()) {
+    if !labels.is_empty() {
         line.push_str(&format!("  labels={}", agentbridge::labels::render(labels)));
     }
     line.push_str(&format!("  [{}]", sources.join(", ")));
@@ -208,16 +208,41 @@ mod tests {
     }
 
     #[test]
+    fn listeners_at_one_locator_with_different_labels_stay_apart() {
+        let slim = || CandidateMember {
+            name: "codex".into(),
+            did: "did:key:zA".into(),
+            slim_endpoint: Some("127.0.0.1:47357".into()),
+            a2a_url: None,
+            a2a_binding: None,
+            slim_name: None,
+        };
+        let labelled = |pairs: &[(&str, &str)]| -> Labels {
+            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        let merged = merge(vec![
+            (slim(), Labels::new(), LOCAL_SOURCE.to_string()),
+            (slim(), labelled(&[("swarm", "s1"), ("role", "a")]), LOCAL_SOURCE.to_string()),
+            (slim(), labelled(&[("swarm", "s1"), ("role", "b")]), LOCAL_SOURCE.to_string()),
+        ]);
+        let shown: Vec<String> = merged
+            .iter()
+            .map(|(_, labels, _)| agentbridge::labels::render(labels))
+            .collect();
+        assert_eq!(shown, ["", "role=a,swarm=s1", "role=b,swarm=s1"]);
+    }
+
+    #[test]
     fn a_listed_agent_shows_its_labels() {
         let c = candidate("codex", "did:key:zA", "http://127.0.0.1:1");
         let labels = agentbridge::labels::collect(&[("swarm".into(), "s1".into())]).unwrap();
         let sources = vec!["local".to_string()];
         assert_eq!(
-            render_listed(&c, Some(&labels), &sources),
+            render_listed(&c, &labels, &sources),
             "codex  did=did:key:zA  http+json://127.0.0.1:1  labels=swarm=s1  [local]"
         );
         assert_eq!(
-            render_listed(&c, Some(&Labels::new()), &sources),
+            render_listed(&c, &Labels::new(), &sources),
             "codex  did=did:key:zA  http+json://127.0.0.1:1  [local]"
         );
     }
@@ -246,30 +271,35 @@ mod tests {
             // Leased: only on this host.
             (
                 candidate("codex", "did:key:zB", "http://127.0.0.1:2"),
+                Labels::new(),
                 local(),
             ),
             // Announced, reported by two dir-runtimes.
             (
                 candidate("copilot", "did:key:zA", "http://127.0.0.1:1"),
+                Labels::new(),
                 runtime("localhost:8888"),
             ),
             (
                 candidate("copilot", "did:key:zA", "http://127.0.0.1:1"),
+                Labels::new(),
                 runtime("lab:8888"),
             ),
             // Reported twice by the same runtime: listed once.
             (
                 candidate("copilot", "did:key:zA", "http://127.0.0.1:3"),
+                Labels::new(),
                 runtime("localhost:8888"),
             ),
             (
                 candidate("copilot", "did:key:zA", "http://127.0.0.1:3"),
+                Labels::new(),
                 runtime("localhost:8888"),
             ),
         ]);
         let rows: Vec<(&str, String)> = merged
             .iter()
-            .map(|(c, s)| (c.a2a_url.as_deref().unwrap(), s.join(", ")))
+            .map(|(c, _, s)| (c.a2a_url.as_deref().unwrap(), s.join(", ")))
             .collect();
         assert_eq!(
             rows,
