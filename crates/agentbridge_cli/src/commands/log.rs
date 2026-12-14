@@ -145,6 +145,11 @@ mod imp {
     static TEE: Mutex<Option<Tee>> = Mutex::new(None);
 
     pub(super) fn start(dir: &Path, path: &Path) -> Result<PathBuf, String> {
+        // The lease folder first: `logs` trusts the log folder only inside
+        // a real lease folder of ours.
+        if let Some(parent) = dir.parent() {
+            private_dir(parent)?;
+        }
         private_dir(dir)?;
         let file = Arc::new(Mutex::new(create_log(path)?));
 

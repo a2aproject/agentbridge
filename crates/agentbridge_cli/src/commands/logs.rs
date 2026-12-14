@@ -185,58 +185,64 @@ fn safe_log_path(log_dir: &Path, raw: &str) -> Option<PathBuf> {
     if name == "." || name == ".." {
         return None;
     }
-    std::fs::symlink_metadata(log_dir).ok().filter(|m| m.is_dir())?;
+    // Neither the log folder nor the lease folder holding it may be a
+    // symlink.
+    for dir in [Some(log_dir), log_dir.parent()].into_iter().flatten() {
+        std::fs::symlink_metadata(dir).ok().filter(|m| m.is_dir())?;
+    }
     Some(log_dir.join(name))
 }
 
-/// `path` opened for reading if it is a regular file in a directory of
-/// ours: neither may be a symlink, and the file not a FIFO or device, which
-/// could block or never end. Checked on every open, since whoever can write
-/// the lease's folder can swap the log folder for a symlink in between.
+/// `path` opened for reading if it is a regular file in the log folder of
+/// a lease folder of ours: the lease folder, the log folder and the file
+/// are each opened without following a symlink, from the one before, and
+/// the file must not be a FIFO or device, which could block or never end.
+/// Checked on every open, since whoever can write next to the lease folder
+/// can swap either folder for a symlink in between.
 #[cfg(unix)]
 fn open_regular(path: &Path) -> std::io::Result<File> {
     use std::ffi::CString;
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::MetadataExt;
 
     let invalid = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, what.to_string());
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(invalid("not a file in a folder"));
+    let log_dir = path.parent().ok_or_else(|| invalid("not a file in a folder"))?;
+    let (Some(lease_dir), Some(logs), Some(name)) =
+        (log_dir.parent(), log_dir.file_name(), path.file_name())
+    else {
+        return Err(invalid("not a file in a log folder"));
     };
-    let dir = CString::new(dir.as_os_str().as_bytes()).map_err(|_| invalid("bad folder name"))?;
-    let name = CString::new(name.as_bytes()).map_err(|_| invalid("bad file name"))?;
-    // SAFETY: `dir` is NUL-terminated; the result is checked.
-    let fd = unsafe {
-        libc::open(
-            dir.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
+    let c = |s: &std::ffi::OsStr| CString::new(s.as_bytes()).map_err(|_| invalid("bad name"));
+    let (lease_dir, logs, name) = (c(lease_dir.as_os_str())?, c(logs)?, c(name)?);
+    // `name` opened under `at` (or as a path), not following a symlink.
+    let open = |at: Option<&File>, name: &CString, flags: libc::c_int| -> std::io::Result<File> {
+        let flags = flags | libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        // SAFETY: `name` is NUL-terminated and `at` an open directory; the
+        // result is checked.
+        let fd = unsafe {
+            match at {
+                Some(dir) => libc::openat(dir.as_raw_fd(), name.as_ptr(), flags),
+                None => libc::open(name.as_ptr(), flags),
+            }
+        };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `fd` is a fresh descriptor nothing else owns.
+        Ok(unsafe { File::from_raw_fd(fd) })
     };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `fd` is a fresh descriptor nothing else owns.
-    let dir_fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    let owner = File::from(dir_fd.try_clone()?).metadata()?.uid();
     // SAFETY: geteuid has no preconditions and cannot fail.
-    if owner != unsafe { libc::geteuid() } {
-        return Err(invalid("the log folder belongs to another user"));
-    }
-    // SAFETY: `dir_fd` is an open directory and `name` a single
-    // NUL-terminated name; the result is checked.
-    let fd = unsafe {
-        libc::openat(
-            dir_fd.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
-        )
+    let me = unsafe { libc::geteuid() };
+    let ours = |dir: File| -> std::io::Result<File> {
+        if dir.metadata()?.uid() != me {
+            return Err(invalid("the log folder belongs to another user"));
+        }
+        Ok(dir)
     };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `fd` is a fresh descriptor nothing else owns.
-    let file = unsafe { File::from_raw_fd(fd) };
+    let lease_dir = ours(open(None, &lease_dir, libc::O_DIRECTORY)?)?;
+    let log_dir = ours(open(Some(&lease_dir), &logs, libc::O_DIRECTORY)?)?;
+    let file = open(Some(&log_dir), &name, libc::O_NONBLOCK)?;
     if !file.metadata()?.is_file() {
         return Err(invalid("not a regular file"));
     }
@@ -920,6 +926,28 @@ mod tests {
         assert_eq!(wrap_line(&long, 20).len(), 1, "{:?}", wrap_line(&long, 20));
         let escaped = format!("\u{2502}  hello world{}\x1b[0m   ", " ".repeat(6));
         assert_eq!(wrap_line(&escaped, 20).len(), 1, "{:?}", wrap_line(&escaped, 20));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lease_folder_swapped_for_a_symlink_later_is_not_read() {
+        let root = tempfile::tempdir().unwrap();
+        let leases = root.path().join("agentbridge-local");
+        let dir = leases.join("logs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("codex-1.log");
+        std::fs::write(&path, b"mine\n").unwrap();
+        let mut f = follower(&dir, &path);
+        assert!(f.read_new(&path).is_ok());
+
+        let home = root.path().join("home");
+        std::fs::create_dir_all(home.join("logs")).unwrap();
+        std::fs::write(home.join("logs/codex-1.log"), b"secret\n").unwrap();
+        std::fs::rename(&leases, root.path().join("old")).unwrap();
+        std::os::unix::fs::symlink(&home, &leases).unwrap();
+        assert!(f.read_new(&path).is_err());
+        assert!(!String::from_utf8_lossy(&f.partial).contains("secret"));
+        assert_eq!(safe_log_path(&dir, &path.display().to_string()), None);
     }
 
     #[cfg(unix)]
