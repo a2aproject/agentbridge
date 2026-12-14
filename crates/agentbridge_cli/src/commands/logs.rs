@@ -687,12 +687,12 @@ mod tests {
 
     #[test]
     fn a_log_is_printed_as_it_grows() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("codex-1.log");
+        let (_root, dir) = temp_log_dir();
+        let path = dir.join("codex-1.log");
         std::fs::write(&path, b"[agentbridge] ready\npart").unwrap();
         let mut rec = record("codex", "did:key:zA", 1, &[]);
         rec.log = path.display().to_string();
-        let mut f = Follower::new(&rec, "32", dir.path());
+        let mut f = Follower::new(&rec, "32", &dir);
         let mut out = Vec::new();
         f.drain(&mut out, false, 5, 0, false).unwrap();
         assert_eq!(String::from_utf8_lossy(&out), "codex │ [agentbridge] ready\n");
@@ -807,6 +807,15 @@ mod tests {
         }
     }
 
+    /// A log folder in a lease folder of ours, as `register` makes it: on
+    /// Linux a bare temp dir's parent is the root-owned /tmp.
+    fn temp_log_dir() -> (tempfile::TempDir, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("logs");
+        std::fs::create_dir(&dir).unwrap();
+        (root, dir)
+    }
+
     /// A follower of `codex`'s log at `path` in `dir`.
     fn follower(dir: &Path, path: &Path) -> Follower {
         let mut rec = record("codex", "did:key:zA", 1, &[]);
@@ -840,9 +849,9 @@ mod tests {
         }
 
         // Nor when the log dir is a symlink.
-        let link = root.path().join("link");
         #[cfg(unix)]
         {
+            let link = root.path().join("link");
             std::os::unix::fs::symlink(&dir, &link).unwrap();
             let raw = link.join("codex-1.log").display().to_string();
             assert_eq!(safe_log_path(&link, &raw), None);
@@ -851,10 +860,10 @@ mod tests {
 
     #[test]
     fn a_log_path_outside_the_log_dir_is_not_read() {
-        let dir = tempfile::tempdir().unwrap();
+        let (_root, dir) = temp_log_dir();
         let secret = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(secret.path(), b"secret\n").unwrap();
-        let mut f = follower(dir.path(), secret.path());
+        let mut f = follower(&dir, secret.path());
         assert!(f.path.is_none());
         assert!(f.note.as_deref().unwrap().starts_with("(not reading the log at"));
         assert_eq!(drained(&mut f, true), "");
@@ -863,31 +872,31 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn symlinks_and_fifos_are_not_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("target");
+        let (_root, dir) = temp_log_dir();
+        let target = dir.join("target");
         std::fs::write(&target, b"secret\n").unwrap();
-        let link = dir.path().join("codex-1.log");
+        let link = dir.join("codex-1.log");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        let mut f = follower(dir.path(), &link);
+        let mut f = follower(&dir, &link);
         let out = drained(&mut f, false);
         assert!(out.starts_with("codex │ (cannot read the log"), "{out}");
         assert!(!out.contains("secret"), "{out}");
 
-        let fifo = dir.path().join("codex-2.log");
+        let fifo = dir.join("codex-2.log");
         let c = std::ffi::CString::new(fifo.display().to_string()).unwrap();
         // SAFETY: `c` is a valid NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-        let mut f = follower(dir.path(), &fifo);
+        let mut f = follower(&dir, &fifo);
         let out = drained(&mut f, false);
         assert!(out.contains("not a regular file"), "{out}");
     }
 
     #[test]
     fn a_missing_log_is_said_once_and_the_rest_still_printed() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("codex-1.log");
+        let (_root, dir) = temp_log_dir();
+        let path = dir.join("codex-1.log");
         std::fs::write(&path, b"done\npart").unwrap();
-        let mut f = follower(dir.path(), &path);
+        let mut f = follower(&dir, &path);
         assert_eq!(drained(&mut f, false), "codex │ done\n");
 
         std::fs::remove_file(&path).unwrap();
@@ -899,10 +908,10 @@ mod tests {
 
     #[test]
     fn a_log_that_got_shorter_is_read_from_its_start() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("codex-1.log");
+        let (_root, dir) = temp_log_dir();
+        let path = dir.join("codex-1.log");
         std::fs::write(&path, b"a long first run\n").unwrap();
-        let mut f = follower(dir.path(), &path);
+        let mut f = follower(&dir, &path);
         assert_eq!(drained(&mut f, false), "codex │ a long first run\n");
         std::fs::write(&path, b"again\n").unwrap();
         assert_eq!(drained(&mut f, false), "codex │ again\n");
