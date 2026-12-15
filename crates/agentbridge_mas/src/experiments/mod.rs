@@ -254,12 +254,21 @@ impl LiveA2ATaskAdapter {
         message.contains("Session handshake failed")
             || message.contains("failed to add participant to session")
             || message.contains("Connection refused")
+            || message.contains("actively refused")
             || message.contains("data plane is shutting down")
             || message.contains("Session already closed")
             || message.contains("Session closed")
             || message.contains("dropped")
             || message.contains("retries exhausted")
             || message.contains("unable to reconnect")
+    }
+
+    /// Errors raised while the session is set up, which happens before the
+    /// request is published: nothing reached the peer.
+    fn never_sent(message: &str) -> bool {
+        message.contains("Failed to create session")
+            || message.contains("Session handshake failed")
+            || message.contains("failed to add participant to session")
     }
 
     fn send_task(&self, task: &TaskEnvelope) -> Result<String, String> {
@@ -305,22 +314,12 @@ impl LiveA2ATaskAdapter {
                     payload = polis_identity::wrap_vp(&token, &payload)
                         .map_err(|err| err.to_string())?;
                 }
-                if let Some(binding) = self.binder.as_ref().map(|b| b()).transpose()?.flatten() {
-                    payload = frame_binding(binding, payload);
-                }
-                let signed = seal_and_sign_from_env(
-                    &self.config.agent_id,
-                    self.config.peer_did.as_deref(),
-                    &payload,
-                )?;
-                let signed_text = String::from_utf8(signed)
-                    .map_err(|err| format!("DID proof envelope is not UTF-8: {err}"))?;
                 // Only a task-scoped challenge, or a busy park waiting for one,
                 // needs the retry to land on the parked task; the re-prove path
                 // keeps minting its own.
                 self.send_signed_task(
                     task,
-                    &signed_text,
+                    &|| self.signed_text(&payload),
                     until,
                     parked
                         .filter(|p| p.challenge.is_some() || p.retry_after.is_some())
@@ -356,14 +355,29 @@ impl LiveA2ATaskAdapter {
         reply
     }
 
+    /// `payload` bound to a fresh certificate from the binder, if there is
+    /// one, then sealed and signed. Each call is a new envelope.
+    fn signed_text(&self, payload: &[u8]) -> Result<String, String> {
+        let bound = match self.binder.as_ref().map(|b| b()).transpose()?.flatten() {
+            Some(binding) => frame_binding(binding, payload.to_vec()),
+            None => payload.to_vec(),
+        };
+        let signed = seal_and_sign_from_env(
+            &self.config.agent_id,
+            self.config.peer_did.as_deref(),
+            &bound,
+        )?;
+        String::from_utf8(signed).map_err(|err| format!("DID proof envelope is not UTF-8: {err}"))
+    }
+
     fn send_signed_task(
         &self,
         task: &TaskEnvelope,
-        signed_text: &str,
+        sign: &dyn Fn() -> Result<String, String>,
         until: Instant,
         task_id: Option<&str>,
     ) -> Result<SendMessageResponse, String> {
-        let message = self.task_message(signed_text, task_id);
+        let message = self.task_message(&sign()?, task_id);
         if let Some(a2a_url) = self.config.a2a_url.as_deref() {
             let locator = A2ALocator::new(
                 self.config.a2a_binding.unwrap_or(A2ABinding::Grpc),
@@ -373,7 +387,11 @@ impl LiveA2ATaskAdapter {
                 return self.send_signed_task_unicast(task, &message, &locator, until);
             }
         }
-        self.send_signed_task_slim(task, &message, until)
+        // A binding certificate may be replaced while a retry waits, and the
+        // envelope's timestamp ages, so a retry that certainly reached no
+        // listener signs again.
+        let rebind = || -> Result<Message, String> { Ok(self.task_message(&sign()?, task_id)) };
+        self.send_signed_task_slim(task, message, &rebind, until)
     }
 
     /// Both transports send this, so the receiver can check the destination
@@ -440,7 +458,8 @@ impl LiveA2ATaskAdapter {
     fn send_signed_task_slim(
         &self,
         task: &TaskEnvelope,
-        message: &Message,
+        message: Message,
+        rebind: &dyn Fn() -> Result<Message, String>,
         until: Instant,
     ) -> Result<SendMessageResponse, String> {
         let access = ClientAccess::from_env(Some(&self.config.agent_id))?;
@@ -463,8 +482,8 @@ impl LiveA2ATaskAdapter {
             .filter(|value| *value > 0)
             .unwrap_or(1000);
 
-        let mut last_error: Option<String> = None;
-        for attempt in 0..=max_retries {
+        let backoff = Duration::from_millis(retry_backoff_ms);
+        retry_send(message, rebind, max_retries, backoff, until, |attempt, message, sending| {
             let service = Service::new(format!(
                 "agentbridge-mas-a2a-client-{}-{}-{}",
                 std::process::id(),
@@ -538,6 +557,7 @@ impl LiveA2ATaskAdapter {
                 };
 
                 let failed = |err: A2AError| format!("failed to send A2A task {}: {}", task.task_id, err);
+                sending.set(true);
                 let response = runtime.block_on(async {
                     let response = tokio::time::timeout_at(until.into(), client.send_message(&request))
                         .await
@@ -552,22 +572,52 @@ impl LiveA2ATaskAdapter {
                 Ok(response)
             })();
             let _ = service.shutdown();
+            attempt_result
+        })
+    }
+}
 
-            match attempt_result {
-                Ok(response) => return Ok(response),
-                Err(err) => {
-                    if attempt == max_retries || !Self::is_transient_dispatch_error(&err) {
-                        return Err(err);
-                    }
-                    last_error = Some(err);
-                    thread::sleep(Duration::from_millis(retry_backoff_ms));
-                }
-            }
+/// Sends `message`, trying again up to `max_retries` times after a transient
+/// error, `backoff` apart and never past `until`. `attempt` gets the attempt
+/// number, the message to send, and a flag it sets once it starts the send.
+///
+/// A retry after an attempt that never sent signs again through `rebind`, so
+/// a binding certificate replaced meanwhile is the one that arrives. The
+/// flag does not mean the message left: the session is set up inside the
+/// send, and an error from [`LiveA2ATaskAdapter::never_sent`] is raised
+/// before anything is published. Once an attempt may have reached the
+/// listener, every later one resends that same message: the listener's replay
+/// check then refuses a duplicate instead of running the task twice.
+fn retry_send<T>(
+    mut message: Message,
+    rebind: &dyn Fn() -> Result<Message, String>,
+    max_retries: usize,
+    backoff: Duration,
+    until: Instant,
+    mut attempt: impl FnMut(usize, &Message, &std::cell::Cell<bool>) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut may_have_arrived = false;
+    let mut tried = 0;
+    loop {
+        let sending = std::cell::Cell::new(false);
+        let err = match attempt(tried, &message, &sending) {
+            Ok(value) => return Ok(value),
+            Err(err) => err,
+        };
+        may_have_arrived |= sending.get() && !LiveA2ATaskAdapter::never_sent(&err);
+        if tried == max_retries || !LiveA2ATaskAdapter::is_transient_dispatch_error(&err) {
+            return Err(err);
         }
-
-        Err(last_error.unwrap_or_else(|| {
-            format!("failed to send A2A task {} for an unknown reason", task.task_id)
-        }))
+        if Instant::now() + backoff >= until {
+            return Err(format!(
+                "{err} (not retried: the send deadline would pass during the next {backoff:?} wait)"
+            ));
+        }
+        thread::sleep(backoff);
+        if !may_have_arrived {
+            message = rebind()?;
+        }
+        tried += 1;
     }
 }
 
@@ -1234,6 +1284,9 @@ mod transport_tests {
         assert!(LiveA2ATaskAdapter::is_transient_dispatch_error(
             "Connection refused"
         ));
+        assert!(LiveA2ATaskAdapter::is_transient_dispatch_error(
+            "No connection could be made because the target machine actively refused it. (os error 10061)"
+        ));
         assert!(!LiveA2ATaskAdapter::is_transient_dispatch_error(
             "invalid SLIM name"
         ));
@@ -1840,7 +1893,12 @@ mod transport_tests {
         let message = adapter.task_message("signed", None);
 
         let err = adapter
-            .send_signed_task_slim(&sample_task(), &message, Instant::now())
+            .send_signed_task_slim(
+                &sample_task(),
+                message.clone(),
+                &|| Ok(message.clone()),
+                Instant::now(),
+            )
             .expect_err("out of time");
 
         assert_eq!(err, "no answer from peer within 7 s");
@@ -1875,6 +1933,401 @@ mod transport_tests {
     fn a_send_waits_half_an_hour_unless_told_otherwise() {
         assert_eq!(DEFAULT_SEND_TIMEOUT, Duration::from_secs(1800));
         assert_eq!(sample_adapter().timeout, DEFAULT_SEND_TIMEOUT);
+    }
+
+    fn marked(text: &str) -> Message {
+        Message::new(Role::User, vec![Part::text(text.to_string())])
+    }
+
+    fn text_of(message: &Message) -> String {
+        message.parts.iter().filter_map(Part::as_text).collect()
+    }
+
+    fn refused() -> String {
+        "Connection refused".to_string()
+    }
+
+    fn soon() -> Duration {
+        Duration::from_millis(1)
+    }
+
+    fn second() -> Result<Message, String> {
+        Ok(marked("second"))
+    }
+
+    fn in_a_minute() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
+
+    #[test]
+    fn a_retry_after_a_refused_connect_signs_the_message_again() {
+        let signed = std::cell::Cell::new(0);
+        let rebind = || {
+            signed.set(signed.get() + 1);
+            Ok(marked("second"))
+        };
+        let mut seen = Vec::new();
+        let result = retry_send(
+            marked("first"),
+            &rebind,
+            3,
+            soon(),
+            in_a_minute(),
+            |_, message, _| {
+                seen.push(text_of(message));
+                if seen.len() == 1 {
+                    return Err(refused());
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["first", "second"]);
+        assert_eq!(signed.get(), 1);
+    }
+
+    #[test]
+    fn a_retry_after_a_send_of_unknown_delivery_resends_the_same_message() {
+        let signed = std::cell::Cell::new(0);
+        let rebind = || {
+            signed.set(signed.get() + 1);
+            Ok(marked("second"))
+        };
+        let mut seen = Vec::new();
+        let result = retry_send(
+            marked("first"),
+            &rebind,
+            3,
+            soon(),
+            in_a_minute(),
+            |_, message, sending| {
+                seen.push(text_of(message));
+                sending.set(true);
+                if seen.len() < 3 {
+                    return Err("Session closed".to_string());
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["first", "first", "first"]);
+        assert_eq!(signed.get(), 0);
+    }
+
+    #[test]
+    fn a_message_that_may_have_arrived_is_resent_after_a_later_clean_failure_too() {
+        let rebind = || Ok(marked("second"));
+        let mut seen = Vec::new();
+        let result = retry_send(
+            marked("first"),
+            &rebind,
+            3,
+            soon(),
+            in_a_minute(),
+            |_, message, sending| {
+                seen.push(text_of(message));
+                match seen.len() {
+                    1 => {
+                        sending.set(true);
+                        Err("Session closed".to_string())
+                    }
+                    2 => Err(refused()),
+                    _ => Ok(()),
+                }
+            },
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["first", "first", "first"]);
+    }
+
+    #[test]
+    fn a_retry_without_a_binder_still_signs_the_message_again() {
+        let _env = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        env_did_mode();
+        let adapter = sample_adapter();
+        let first = adapter.task_message(&adapter.signed_text(b"task").unwrap(), None);
+        let rebind = || Ok(adapter.task_message(&adapter.signed_text(b"task")?, None));
+        let mut seen = Vec::new();
+        let result = retry_send(first, &rebind, 3, soon(), in_a_minute(), |_, message, _| {
+            seen.push(text_of(message));
+            if seen.len() == 1 {
+                return Err(refused());
+            }
+            Ok(())
+        });
+        clear_did_mode();
+        assert_eq!(result, Ok(()));
+        assert_ne!(seen[0], seen[1]);
+    }
+
+    #[test]
+    fn retries_stop_at_the_limit_and_report_the_last_error() {
+        let mut attempts = 0;
+        let result: Result<(), String> =
+            retry_send(marked("first"), &second, 2, soon(), in_a_minute(), |attempt, _, _| {
+                attempts += 1;
+                Err(format!("{} on attempt {attempt}", refused()))
+            });
+        assert_eq!(attempts, 3);
+        assert_eq!(result, Err("Connection refused on attempt 2".to_string()));
+    }
+
+    #[test]
+    fn a_retry_that_would_end_past_the_deadline_is_not_made_and_says_so() {
+        let until = Instant::now() + Duration::from_millis(200);
+        let mut attempts = 0;
+        let started = Instant::now();
+        let result: Result<(), String> =
+            retry_send(marked("first"), &second, 3, Duration::from_secs(5), until, |_, _, _| {
+                attempts += 1;
+                Err(refused())
+            });
+        assert_eq!(attempts, 1);
+        let err = result.unwrap_err();
+        assert!(err.starts_with(&refused()), "{err}");
+        assert!(err.contains("not retried") && err.contains("5s"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_one_second_deadline_leaves_no_room_for_the_default_backoff() {
+        let mut attempts = 0;
+        let result: Result<(), String> = retry_send(
+            marked("first"),
+            &second,
+            3,
+            Duration::from_millis(1000),
+            Instant::now() + Duration::from_secs(1),
+            |_, _, _| {
+                attempts += 1;
+                Err(refused())
+            },
+        );
+        assert_eq!(attempts, 1);
+        let err = result.unwrap_err();
+        assert!(err.contains("not retried") && err.contains("1s"), "{err}");
+    }
+
+    #[test]
+    fn a_failure_while_the_session_is_set_up_leaves_the_message_unsent() {
+        for failure in [
+            "failed to send A2A task t: Session handshake failed: peer did not answer",
+            "failed to send A2A task t: failed to add participant to session: timed out",
+        ] {
+            let signed = std::cell::Cell::new(0);
+            let rebind = || {
+                signed.set(signed.get() + 1);
+                Ok(marked("second"))
+            };
+            let mut seen = Vec::new();
+            let result = retry_send(
+                marked("first"),
+                &rebind,
+                3,
+                soon(),
+                in_a_minute(),
+                |_, message, sending| {
+                    seen.push(text_of(message));
+                    sending.set(true);
+                    if seen.len() == 1 {
+                        return Err(failure.to_string());
+                    }
+                    Ok(())
+                },
+            );
+            assert_eq!(result, Ok(()), "{failure}");
+            assert_eq!(seen, ["first", "second"], "{failure}");
+            assert_eq!(signed.get(), 1, "{failure}");
+        }
+    }
+
+    #[test]
+    fn a_failure_after_the_request_is_published_resends_the_same_message() {
+        let mut seen = Vec::new();
+        let result = retry_send(
+            marked("first"),
+            &second,
+            3,
+            soon(),
+            in_a_minute(),
+            |_, message, sending| {
+                seen.push(text_of(message));
+                sending.set(true);
+                if seen.len() == 1 {
+                    return Err(
+                        "failed to send A2A task t: Failed to complete sending svc-run: Session closed"
+                            .to_string(),
+                    );
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["first", "first"]);
+    }
+
+    #[test]
+    fn only_session_setup_failures_are_known_to_have_sent_nothing() {
+        for failure in [
+            "Failed to create session: no route",
+            "Session handshake failed: timed out",
+            "failed to add participant to session: refused",
+        ] {
+            assert!(LiveA2ATaskAdapter::never_sent(failure), "{failure}");
+        }
+        for failure in [
+            "Connection refused",
+            "Session closed",
+            "Failed to complete sending svc-run: dropped",
+        ] {
+            assert!(!LiveA2ATaskAdapter::never_sent(failure), "{failure}");
+        }
+    }
+
+    /// Sets the retry knobs and a token file, so a send needs no client
+    /// certificate, and removes them on drop. Hold `SLIM_ENV` for the whole test.
+    struct RetryEnv;
+
+    impl RetryEnv {
+        fn set(attempts: &str, backoff_ms: &str, token_file: &std::path::Path) -> Self {
+            std::env::set_var("AGENTBRIDGE_LIVE_A2A_RETRY_ATTEMPTS", attempts);
+            std::env::set_var("AGENTBRIDGE_LIVE_A2A_RETRY_BACKOFF_MS", backoff_ms);
+            std::env::set_var("SLIM_AUTH_TOKEN_FILE", token_file);
+            Self
+        }
+    }
+
+    impl Drop for RetryEnv {
+        fn drop(&mut self) {
+            std::env::remove_var("AGENTBRIDGE_LIVE_A2A_RETRY_ATTEMPTS");
+            std::env::remove_var("AGENTBRIDGE_LIVE_A2A_RETRY_BACKOFF_MS");
+            std::env::remove_var("SLIM_AUTH_TOKEN_FILE");
+        }
+    }
+
+    #[test]
+    fn a_refused_connection_binds_the_message_again_through_the_real_send() {
+        let _env = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        env_did_mode();
+        let dir = tempfile::tempdir().unwrap();
+        let token = dir.path().join("token");
+        std::fs::write(&token, "token").unwrap();
+        let _retry = RetryEnv::set("1", "1", &token);
+        // A port nothing listens on.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let bound = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&bound);
+        let binder: Binder = Arc::new(move || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(None)
+        });
+        let adapter = LiveA2ATaskAdapter::new(LiveA2ATaskAdapterConfig {
+            endpoint: format!("127.0.0.1:{port}"),
+            agent_id: "avatar".to_string(),
+            local_name: None,
+            peer_agent_id: "peer".to_string(),
+            destination: None,
+            a2a_url: None,
+            a2a_binding: None,
+            peer_did: None,
+            pin_peer_did: false,
+        })
+        .with_binder(binder);
+
+        let err = adapter.dispatch(sample_task()).expect_err("nothing listens there");
+        clear_did_mode();
+
+        // The first send, and one more for the retry.
+        assert_eq!(bound.load(std::sync::atomic::Ordering::SeqCst), 2, "{err}");
+    }
+
+    #[test]
+    fn a_binding_replaced_during_the_backoff_is_the_one_that_arrives() {
+        let _env = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        env_did_mode();
+        let human = polis_identity::AgentIdentity::from_signing_key_bytes(&[1u8; 32]);
+        let agent = polis_identity::agent_identity_from_env("avatar").unwrap().did();
+        let not_after = std::sync::atomic::AtomicU64::new(2_000_000_000);
+        // Each certificate the binder hands out runs longer than the last.
+        let binder: Binder = Arc::new(move || {
+            let until = not_after.fetch_add(100, std::sync::atomic::Ordering::SeqCst);
+            Ok(Some(polis_identity::issue_binding(&human, &agent, "avatar", until).unwrap()))
+        });
+        let adapter = sample_adapter().with_binder(binder);
+        let first = adapter.task_message(&adapter.signed_text(b"task").unwrap(), None);
+        let rebind = || Ok(adapter.task_message(&adapter.signed_text(b"task")?, None));
+
+        let replay = polis_identity::ReplayCache::new(16, 16);
+        let mut arrived = Vec::new();
+        let result = retry_send(
+            first,
+            &rebind,
+            3,
+            soon(),
+            in_a_minute(),
+            |attempt, message, _| {
+                if attempt == 0 {
+                    return Err(refused());
+                }
+                let (_, body, _) =
+                    polis_identity::verify_and_open(text_of(message).as_bytes(), None, &replay)?;
+                let (certificate, task) =
+                    polis_identity::split_binding(&body).map_err(|e| e.to_string())?;
+                let binding = polis_identity::verify_binding(certificate, 1_700_000_000)
+                    .map_err(|e| e.to_string())?;
+                arrived.push((binding.not_after, task.to_vec()));
+                Ok(())
+            },
+        );
+        clear_did_mode();
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(arrived, [(2_000_000_100, b"task".to_vec())]);
+    }
+
+    /// Models an admitted first delivery: the listener spends the replay slot
+    /// before the send fails, as it does once admission has passed.
+    #[test]
+    fn a_resent_envelope_is_refused_as_a_duplicate_by_the_replay_check() {
+        let _env = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        env_did_mode();
+        let human = polis_identity::AgentIdentity::from_signing_key_bytes(&[1u8; 32]);
+        let agent = polis_identity::agent_identity_from_env("avatar").unwrap().did();
+        let binder: Binder = Arc::new(move || {
+            let until = 2_000_000_000;
+            Ok(Some(polis_identity::issue_binding(&human, &agent, "avatar", until).unwrap()))
+        });
+        let adapter = sample_adapter().with_binder(binder);
+        let first = adapter.task_message(&adapter.signed_text(b"task").unwrap(), None);
+        let rebind = || Ok(adapter.task_message(&adapter.signed_text(b"task")?, None));
+
+        let replay = polis_identity::ReplayCache::new(16, 16);
+        let mut sent = Vec::new();
+        let mut second_delivery = None;
+        let result = retry_send(
+            first,
+            &rebind,
+            3,
+            soon(),
+            in_a_minute(),
+            |attempt, message, sending| {
+                let envelope = text_of(message);
+                sending.set(true);
+                let opened = polis_identity::verify_and_open(envelope.as_bytes(), None, &replay);
+                sent.push(envelope);
+                if attempt == 0 {
+                    opened.expect("the first delivery is admitted");
+                    return Err("Session closed".to_string());
+                }
+                second_delivery = Some(opened);
+                Ok(())
+            },
+        );
+        clear_did_mode();
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(sent[0], sent[1]);
+        assert!(second_delivery.unwrap().is_err());
     }
 
     #[test]
