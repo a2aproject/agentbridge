@@ -647,11 +647,10 @@ fn write_answer(
 ) -> Result<(), String> {
     use std::io::ErrorKind::{Interrupted, WouldBlock};
     use std::io::Write as _;
+    let failed = |e: std::io::Error| format!("couldn't write the answer: {e}");
     // Not a blocking write with a timeout: that waits on for as long as the
     // reader takes a byte now and then.
-    stream
-        .set_nonblocking(true)
-        .map_err(|e| format!("couldn't write the answer: {e}"))?;
+    stream.set_nonblocking(true).map_err(failed)?;
     let deadline = std::time::Instant::now() + timeout;
     let mut rest = answer;
     // Doubled, up to IO_POLL, while the harness reads nothing.
@@ -675,7 +674,7 @@ fn write_answer(
                 std::thread::sleep(pause.min(left));
                 pause = (pause * 2).min(IO_POLL);
             }
-            Err(e) => return Err(format!("couldn't write the answer: {e}")),
+            Err(e) => return Err(failed(e)),
         }
     }
     Ok(())
@@ -1520,10 +1519,14 @@ mod tests {
         // The rest needs a write that waits for the reader: Windows takes a
         // whole 1 MiB answer at once, so the socket is filled first.
         let (ours, mut theirs) = UnixStream::pair().unwrap();
+        #[cfg(windows)]
         if !fill(&ours) {
             eprintln!("skipped: the socket took {FILL_CAP} bytes without making a write wait");
             return;
         }
+        // A Unix socket holds far less than FILL_CAP.
+        #[cfg(not(windows))]
+        assert!(fill(&ours));
         // Read a byte at a time: refused at the deadline, well before the
         // reader stops.
         let stop = Arc::new(AtomicBool::new(false));
@@ -1566,24 +1569,35 @@ mod tests {
         ender.join().unwrap();
     }
 
+    /// On Unix the write fails with a broken pipe; Windows isn't checked.
+    #[cfg(unix)]
+    #[test]
+    fn writing_to_a_harness_that_closed_its_end_fails() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        drop(theirs);
+        let running = AtomicBool::new(false);
+        let err = write_answer(&ours, b"{}\n", &running, std::time::Duration::from_secs(5))
+            .unwrap_err();
+        assert!(err.starts_with("couldn't write the answer: "), "{err}");
+    }
+
     /// Most a test fills a socket with, waiting for a write to block.
     const FILL_CAP: usize = 64 << 20;
 
     /// Write to `stream` until a write would wait for the reader, so the
-    /// next one does; `false` if it took [`FILL_CAP`] bytes without that.
+    /// next one does; `false` if up to [`FILL_CAP`] bytes went in without that.
     fn fill(mut stream: &UnixStream) -> bool {
+        use std::io::ErrorKind::WouldBlock;
         use std::io::Write as _;
         stream.set_nonblocking(true).unwrap();
         let chunk = [0u8; 64 << 10];
-        let mut written = 0;
-        while written < FILL_CAP {
-            match stream.write(&chunk) {
-                Ok(n) => written += n,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return true,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) => panic!("couldn't fill the socket: {e}"),
+        // A write that doesn't wait isn't interrupted: any error but WouldBlock fails.
+        (0..FILL_CAP / chunk.len()).any(|_| match stream.write(&chunk) {
+            Ok(_) => false,
+            Err(e) => {
+                assert_eq!(e.kind(), WouldBlock, "couldn't fill the socket: {e}");
+                true
             }
-        }
-        false
+        })
     }
 }
