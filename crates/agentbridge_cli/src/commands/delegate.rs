@@ -9,6 +9,7 @@ use agentbridge::member_source::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
+use std::time::Duration;
 use agentbridge_a2a::{A2ABinding, A2ALocator};
 use agentbridge_mas::{
     experiments::LiveA2ATaskAdapterConfig, Epoch, PatternKind, TaskAdapter, TaskEnvelope,
@@ -46,7 +47,8 @@ pub fn run(
     context_id: Option<&str>,
     certificate: Option<std::path::PathBuf>,
     human_key: Option<std::path::PathBuf>,
-    // Of `--agent-id`, `--endpoint` and `--runtime`, those given on the
+    timeout: Duration,
+    // Of `--agent-id`, `--endpoint`, `--runtime` and `--timeout`, those given on the
     // command line rather than by the environment or a default.
     given: &[&'static str],
 ) -> anyhow::Result<()> {
@@ -140,6 +142,7 @@ pub fn run(
         found == Found::Named,
         binder,
         Sender::Cli,
+        timeout,
         |task_id, via| {
             println!(
                 "Delegating task {task_id} to '{}' (did={}) via {via}...",
@@ -202,7 +205,7 @@ pub(crate) enum Sender {
 /// Send `prompt` to `peer` as `local_agent_id`, in `context_id`, attaching
 /// what `binder` gives. `pin` trusts only the peer's DID, under closed
 /// admission too (`pin_peer_did`). `announce` gets the task id and the
-/// address just before the send.
+/// address just before the send. The peer has `timeout` to answer.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn deliver(
     peer: &CandidateMember,
@@ -213,6 +216,7 @@ pub(crate) fn deliver(
     pin: bool,
     binder: agentbridge_mas::experiments::Binder,
     sender: Sender,
+    timeout: Duration,
     announce: impl FnOnce(&str, &str),
 ) -> anyhow::Result<Delivery> {
     let locator = peer.preferred_locator();
@@ -248,7 +252,8 @@ pub(crate) fn deliver(
     };
     let adapter = adapter
         .with_context_id(context_id)
-        .with_binder(binder);
+        .with_binder(binder)
+        .with_timeout(timeout);
 
     let task_id = uuid::Uuid::new_v4().to_string();
     let via = match locator.as_ref() {
@@ -973,6 +978,7 @@ mod tests {
             None,
             None,
             None,
+            Duration::from_secs(60),
             &[],
         );
         for (key, value) in prev {

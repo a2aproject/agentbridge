@@ -408,6 +408,7 @@ impl Task {
                 origin: self.inbound.origin.clone(),
                 hops: self.inbound.hops + 1,
             },
+            agentbridge_mas::experiments::DEFAULT_SEND_TIMEOUT,
             |_, _| {},
         );
         match delivered {
@@ -741,7 +742,8 @@ fn refuse_listener_owned_flags(decided: &[&str]) -> anyhow::Result<()> {
     if !decided.is_empty() {
         anyhow::bail!(
             "this harness sends through its listener ({LISTENER_DELEGATE_SOCKET_ENV}), which \
-             picks the agent, its SLIM node, the peer's address and the human binding: drop {}",
+             picks the agent, its SLIM node, the peer's address, the human binding and how long it \
+             waits: drop {}",
             decided.join(", ")
         );
     }
