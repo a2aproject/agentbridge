@@ -16,6 +16,7 @@ ID="${2:?$USAGE}"
 EXTRA=("${@:3}")
 case "$PROTOCOL" in
   concord)
+    SANDBOX_ARGS=()
     # The other members of the group, and the initiator.
     PEERS=""
     for member in "${MEMBERS[@]}" coordinator; do
@@ -25,6 +26,9 @@ case "$PROTOCOL" in
     ;;
   accord)
     PROTOCOL_ARGS=()
+    # The listener's lease, where the initiator looks it up. Every specialist
+    # can write the others' too (see the README).
+    SANDBOX_ARGS=(--allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local")
     ;;
   *)
     echo "$USAGE" >&2
@@ -58,7 +62,7 @@ touch "$CLAUDE_LOG"
 export POLIS_AGENT_ID="$ID"
 cd "agents/$ID"
 exec "$SHADICTL" \
-  --allow . --allow "$CLAUDE_CONFIG_DIR" --allow "$CLAUDE_LOG" --allow "$AGENTBRIDGE_TMP_DIR/agentbridge-local" \
+  --allow . --allow "$CLAUDE_CONFIG_DIR" --allow "$CLAUDE_LOG" ${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"} \
   --read "$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt" \
   --read "$SLIM_TLS_CERT" --read "$SLIM_TLS_KEY" --read "$AGENTBRIDGE_PROFILES_DIR" --read "$IOC_EXAMPLE/bin" \
   --read "$(dirname "$IOC_CLAUDE")" --allow /tmp \

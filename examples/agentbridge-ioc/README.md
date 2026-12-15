@@ -47,8 +47,8 @@ repairs is spent.
 | `profiles/` | One agentbridge profile per specialist, for Claude Code |
 | `bin/claude-logged` | Runs `claude` and records what it was given and what it answered |
 
-Generated files go to `.tmp/` (certificates) and `.run/` (logs, reports, Claude
-sessions). Both are ignored by git.
+Generated files go to `.tmp/` (certificates, and the ACCORD specialists'
+leases) and `.run/` (logs, reports, Claude sessions). Both are ignored by git.
 
 ## Prerequisites
 
@@ -133,8 +133,8 @@ join only groups you trust), then:
 Joined the CONCORD group as microservices; waiting for a run. Press Ctrl-C to stop.
 ```
 
-Wait for all three. A specialist takes part in one run and then exits: start
-the three again before the next `./coordinate.sh`.
+Wait for all three. A member takes part in one run and then exits: start the
+three again before the next `./coordinate.sh concord`.
 
 **5. The initiator**, which needs no token:
 
@@ -286,9 +286,10 @@ The text differs on every run. The whole contract is written to
   of type `required-knowledge`, something the task needs and nobody holds
   (here, the notification volume per channel). The contract keeps it as an open
   question instead of dropping it.
-- A specialist that answers in a way the protocol refuses is asked once more;
-  you see that as `Asking again.`. If it fails twice, the run ends with the
-  library's reason.
+- A specialist whose reply can't be used (none within `--timeout`, 300
+  seconds by default; one the protocol refuses; or one that names another
+  agent) is asked once more; you see that as `Asking again.`. If it fails
+  twice, the run ends with the reason.
 
 On the specialists' terminals, each request and reply is one line, the first
 of its text, and `--verbose` (after the agent id) shows it in full.
