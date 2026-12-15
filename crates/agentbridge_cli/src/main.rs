@@ -287,6 +287,15 @@ enum Cmd {
         #[arg(long)]
         context_id: Option<String>,
 
+        /// Seconds to wait for the peer's answer before giving up.
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = agentbridge_mas::experiments::DEFAULT_SEND_TIMEOUT.as_secs(),
+            value_parser = clap::value_parser!(u64).range(1..)
+        )]
+        timeout: u64,
+
         /// Your OpenSSH Ed25519 private key. Each task carries a short-lived
         /// binding it signs for your agent DID, which a listener that admits
         /// agents by human DID (`AGENTBRIDGE_MEMBER_HUMAN_DIDS`) requires. An
@@ -755,6 +764,7 @@ fn main() {
             a2a_binding,
             runtime,
             context_id,
+            timeout,
             human_key,
             binding,
         } => commands::delegate::run(
@@ -768,6 +778,7 @@ fn main() {
             context_id.as_deref(),
             binding,
             human_key,
+            std::time::Duration::from_secs(timeout),
             // A harness's listener decides these instead.
             &given_flags(
                 &matches,
@@ -776,6 +787,7 @@ fn main() {
                     ("agent_id", "--agent-id"),
                     ("endpoint", "--endpoint"),
                     ("runtime", "--runtime"),
+                    ("timeout", "--timeout"),
                 ],
             ),
         ),
@@ -932,6 +944,30 @@ mod tests {
             }
             _ => panic!("expected coordinate subcommand"),
         }
+    }
+
+    #[test]
+    fn delegate_waits_half_an_hour_unless_given_a_timeout() {
+        let timeout = |extra: &[&str]| {
+            let mut args = vec!["agentbridge", "delegate", "do it", "--to", "peer"];
+            args.extend(extra);
+            match Cli::try_parse_from(args).expect("parse").command {
+                Cmd::Delegate { timeout, .. } => timeout,
+                _ => panic!("expected delegate subcommand"),
+            }
+        };
+        assert_eq!(timeout(&[]), 1800);
+        assert_eq!(timeout(&["--timeout", "90"]), 90);
+        assert!(Cli::try_parse_from([
+            "agentbridge",
+            "delegate",
+            "do it",
+            "--to",
+            "peer",
+            "--timeout",
+            "0"
+        ])
+        .is_err());
     }
 
     #[test]

@@ -122,8 +122,12 @@ pub struct LiveTaskDispatchRecord {
     pub elapsed_ms: f64,
 }
 
+/// How long a send waits for the peer's answer unless told otherwise.
+pub const DEFAULT_SEND_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
 pub struct LiveA2ATaskAdapter {
     config: LiveA2ATaskAdapterConfig,
+    timeout: Duration,
     dispatches: Mutex<Vec<LiveTaskDispatchRecord>>,
     policy: Option<Arc<dyn AgentVerifier>>,
     presenter: Option<Presenter>,
@@ -144,6 +148,7 @@ impl LiveA2ATaskAdapter {
     pub fn new(config: LiveA2ATaskAdapterConfig) -> Self {
         Self {
             config,
+            timeout: DEFAULT_SEND_TIMEOUT,
             dispatches: Mutex::new(Vec::new()),
             policy: None,
             presenter: None,
@@ -152,6 +157,13 @@ impl LiveA2ATaskAdapter {
             context_id: None,
             onward: None,
         }
+    }
+
+    /// Give up on a task the peer has not answered within `timeout`, which counts
+    /// from the first attempt to send it, retries included.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     /// Use the caller harness's trace when sending outside an active trace.
@@ -212,6 +224,16 @@ impl LiveA2ATaskAdapter {
             .map_err(|_| "live A2A task adapter lock poisoned".to_string())
     }
 
+    /// The peer did not answer in time. Not a transient error: a retry would only
+    /// wait out the same deadline again.
+    fn no_answer(&self) -> String {
+        format!(
+            "no answer from {} within {} s",
+            self.config.peer_agent_id,
+            self.timeout.as_secs()
+        )
+    }
+
     fn is_transient_dispatch_error(message: &str) -> bool {
         message.contains("Session handshake failed")
             || message.contains("failed to add participant to session")
@@ -247,6 +269,7 @@ impl LiveA2ATaskAdapter {
         }
         let _guard = span.enter();
 
+        let until = Instant::now() + self.timeout;
         let body = Mutex::new(render_task_message(task));
         let auth_cfg = AuthRequiredConfig::from_env();
         let response = run_auth_required_loop(
@@ -280,6 +303,7 @@ impl LiveA2ATaskAdapter {
                 self.send_signed_task(
                     task,
                     &signed_text,
+                    until,
                     parked
                         .filter(|p| p.challenge.is_some() || p.retry_after.is_some())
                         .map(|p| p.task_id.as_str()),
@@ -317,6 +341,7 @@ impl LiveA2ATaskAdapter {
         &self,
         task: &TaskEnvelope,
         signed_text: &str,
+        until: Instant,
         task_id: Option<&str>,
     ) -> Result<SendMessageResponse, String> {
         let message = self.task_message(signed_text, task_id);
@@ -326,10 +351,10 @@ impl LiveA2ATaskAdapter {
                 a2a_url,
             );
             if locator.binding.is_unicast() {
-                return self.send_signed_task_unicast(task, &message, &locator);
+                return self.send_signed_task_unicast(task, &message, &locator, until);
             }
         }
-        self.send_signed_task_slim(task, &message)
+        self.send_signed_task_slim(task, &message, until)
     }
 
     /// Both transports send this, so the receiver can check the destination
@@ -353,6 +378,7 @@ impl LiveA2ATaskAdapter {
         task: &TaskEnvelope,
         message: &Message,
         locator: &A2ALocator,
+        until: Instant,
     ) -> Result<SendMessageResponse, String> {
         let proven_did = polis_identity::agent_identity_from_env(&self.config.agent_id)
             .map_err(|e| e.to_string())?
@@ -379,9 +405,9 @@ impl LiveA2ATaskAdapter {
                 metadata: None,
                 tenant: None,
             };
-            let response = client
-                .send_message(&request)
+            let response = tokio::time::timeout_at(until.into(), client.send_message(&request))
                 .await
+                .map_err(|_| self.no_answer())?
                 .map_err(|err| format!("failed to send A2A task {}: {}", task.task_id, err))?;
             client.destroy().await.ok();
             Ok(response)
@@ -392,6 +418,7 @@ impl LiveA2ATaskAdapter {
         &self,
         task: &TaskEnvelope,
         message: &Message,
+        until: Instant,
     ) -> Result<SendMessageResponse, String> {
         let access = ClientAccess::from_env(Some(&self.config.agent_id))?;
         let local_prefix = self
@@ -475,13 +502,15 @@ impl LiveA2ATaskAdapter {
                     tenant: None,
                 };
 
-                let response = runtime
-                    .block_on(async {
-                        let response = client.send_message(&request).await?;
-                        client.destroy().await?;
-                        Ok::<SendMessageResponse, A2AError>(response)
-                    })
-                    .map_err(|err| format!("failed to send A2A task {}: {}", task.task_id, err))?;
+                let failed = |err: A2AError| format!("failed to send A2A task {}: {}", task.task_id, err);
+                let response = runtime.block_on(async {
+                    let response = tokio::time::timeout_at(until.into(), client.send_message(&request))
+                        .await
+                        .map_err(|_| self.no_answer())?
+                        .map_err(failed)?;
+                    client.destroy().await.map_err(failed)?;
+                    Ok::<SendMessageResponse, String>(response)
+                })?;
 
                 let _ = app.unsubscribe(local_name_ref.clone(), Some(connection_id));
                 let _ = service.disconnect(connection_id);
@@ -1627,6 +1656,87 @@ mod transport_tests {
         let refusing = sample_adapter().with_verifier(Arc::new(Refuse)).verifier();
         assert!(refusing.verify_request(&proven, &request).is_err());
         assert!(refusing.verify(&proven).is_err());
+    }
+
+    /// A peer that accepts connections and never answers, until dropped.
+    struct SilentPeer {
+        port: u16,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        thread: Option<thread::JoinHandle<()>>,
+    }
+
+    impl SilentPeer {
+        fn start() -> Self {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            listener.set_nonblocking(true).expect("nonblocking");
+            let port = listener.local_addr().expect("addr").port();
+            let stop = Arc::new(AtomicBool::new(false));
+            let thread = thread::spawn({
+                let stop = Arc::clone(&stop);
+                move || {
+                    let mut held = Vec::new();
+                    while !stop.load(Ordering::Relaxed) {
+                        match listener.accept() {
+                            Ok((stream, _)) => held.push(stream),
+                            Err(_) => thread::sleep(Duration::from_millis(20)),
+                        }
+                    }
+                }
+            });
+            Self { port, stop, thread: Some(thread) }
+        }
+    }
+
+    impl Drop for SilentPeer {
+        fn drop(&mut self) {
+            self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    #[test]
+    fn a_peer_that_never_answers_is_given_up_on_at_the_deadline() {
+        let _env = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        env_did_mode();
+        let peer = SilentPeer::start();
+        let adapter = LiveA2ATaskAdapter::new(LiveA2ATaskAdapterConfig {
+            endpoint: "node:47357".to_string(),
+            agent_id: "avatar".to_string(),
+            local_name: None,
+            peer_agent_id: "peer".to_string(),
+            destination: None,
+            a2a_url: Some(format!("http://127.0.0.1:{}", peer.port)),
+            a2a_binding: Some(A2ABinding::Jsonrpc),
+            peer_did: None,
+            pin_peer_did: false,
+        })
+        .with_timeout(Duration::from_secs(1));
+
+        let started = Instant::now();
+        let err = adapter.dispatch(sample_task()).expect_err("no answer");
+        let waited = started.elapsed();
+        clear_did_mode();
+
+        assert_eq!(err, "no answer from peer within 1 s");
+        assert!(waited >= Duration::from_secs(1), "{waited:?}");
+        assert!(waited < Duration::from_secs(10), "{waited:?}");
+    }
+
+    #[test]
+    fn running_out_of_time_is_not_a_transient_error() {
+        let adapter = sample_adapter().with_timeout(Duration::from_secs(90));
+        let err = adapter.no_answer();
+        assert_eq!(err, "no answer from peer within 90 s");
+        assert!(!LiveA2ATaskAdapter::is_transient_dispatch_error(&err));
+    }
+
+    #[test]
+    fn a_send_waits_half_an_hour_unless_told_otherwise() {
+        assert_eq!(DEFAULT_SEND_TIMEOUT, Duration::from_secs(1800));
+        assert_eq!(sample_adapter().timeout, DEFAULT_SEND_TIMEOUT);
     }
 
     #[test]
