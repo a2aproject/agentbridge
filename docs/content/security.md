@@ -149,6 +149,23 @@ own** and links none in.
   opt-in is [agentbridge#161](https://github.com/a2aproject/agentbridge/issues/161),
   and a maximum binding lifetime on the listener is
   [agentbridge#162](https://github.com/a2aproject/agentbridge/issues/162).
+- **Not bounded by expiry**: How long a SLIM group member stays identified.
+  A member's identity in a group is the DID-JWT it presented when it joined,
+  stored as its MLS credential and checked again on every message and every
+  join. Those tokens last 300 s plus 30 s of clock skew, so checking `exp`
+  there dropped a member's messages about 330 s after it joined
+  ([agentbridge#213](https://github.com/a2aproject/agentbridge/issues/213)).
+  The adapter identifies a member from that stored token without comparing
+  `exp` (`DidKeyVerifier::ignoring_expiry` in polis). The signature, audience,
+  allow-list, lifetime bound and `iat`/`nbf` checks still apply, and the signed
+  `pubkey` claim binds the token to the member's key. So a token that was valid
+  when presented keeps identifying its member until the member is removed from
+  the group or its DID from the allow-list. The age of a new member's
+  credential isn't checked either: the only freshness check is the strict
+  `verify` of the token in the message that carries the join. A token that
+  authenticates a request is still refused once it has expired. Renewing a
+  credential in the group is
+  [agntcy/slim#2506](https://github.com/agntcy/slim/issues/2506).
 
 ### Listener exposure
 
