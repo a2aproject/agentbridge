@@ -654,7 +654,18 @@ fn relayed_reason(session_peer: &SessionPeer, did: &str) -> Option<String> {
 }
 
 fn preview(s: &str, max: usize) -> String {
-    let first_line = s.lines().find(|l| !l.trim().is_empty()).unwrap_or(s);
+    // an ACCORD message opens with its delivery line, which says nothing a reader
+    // can use: what follows it is the request, or the reply. Only at the very
+    // start, as the library reads it.
+    let body = match s.strip_prefix("<accord-delivery") {
+        Some(rest) => rest.split_once('\n').map_or("", |(_, body)| body),
+        None => s,
+    };
+    let first_line = body
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .or_else(|| s.lines().find(|l| !l.trim().is_empty()))
+        .unwrap_or(s);
     if first_line.len() > max {
         let end = first_line.floor_char_boundary(max);
         format!("{}…", &first_line[..end])
@@ -2994,6 +3005,20 @@ mod tests {
     }
 
     #[test]
+    fn preview_skips_the_delivery_line_of_an_accord_message() {
+        let line = r#"<accord-delivery state="1e94fc00" check="71b512c8"></accord-delivery>"#;
+        assert_eq!(
+            preview(&format!("{line}\nGROUND_REQUEST for you"), 40),
+            "GROUND_REQUEST for you"
+        );
+        // nothing else in it: the line is all there is
+        assert_eq!(preview(line, 200), line);
+        // only at the very start: a body that quotes it keeps that line
+        assert_eq!(preview(&format!("see:\n{line}"), 200), "see:");
+        assert_eq!(preview(&format!("\n{line}\nx"), 200), line);
+    }
+
+    #[test]
     fn preview_truncates_at_a_utf8_boundary() {
         assert_eq!(preview("café menu", 4), "caf…");
         assert_eq!(preview("café menu", 5), "café…");
@@ -4134,10 +4159,18 @@ test push ... FAILED
 
     /// Run one signed task through a listener whose replies pass `policy`.
     async fn reply_through(policy: Arc<dyn AgentVerifier>) -> (Task, String) {
+        let adapter = ReplyAdapter(agentbridge_mas::AgentId("claude-code".to_string()));
+        task_through(Arc::new(adapter), policy).await
+    }
+
+    async fn task_through(
+        adapter: Arc<dyn CliAdapter>,
+        policy: Arc<dyn AgentVerifier>,
+    ) -> (Task, String) {
         let sender = polis_identity::AgentIdentity::generate().unwrap();
         let envelope = polis_identity::seal_and_sign(&sender, None, b"hello", None).unwrap();
         let handler = AgentBridgeRequestHandler::new(
-            Arc::new(ReplyAdapter(agentbridge_mas::AgentId("claude-code".to_string()))),
+            adapter,
             "claude-code",
             None,
             None,
@@ -4167,6 +4200,39 @@ test push ... FAILED
         assert_eq!(task.status.state, TaskState::Completed);
         let text = extract_text(task.status.message.as_ref().expect("a reply"));
         assert_eq!(text, "the reply");
+    }
+
+    /// A harness whose every run fails.
+    struct FailingAdapter(agentbridge_mas::AgentId);
+
+    impl CliAdapter for FailingAdapter {
+        fn agent_id(&self) -> &agentbridge_mas::AgentId {
+            &self.0
+        }
+        fn snapshot_context(
+            &self,
+        ) -> Result<agentbridge::ContextPacket, agentbridge::CliAdapterError> {
+            Err(agentbridge::CliAdapterError::Subprocess("not used".into()))
+        }
+        fn inject_context(
+            &self,
+            _: &agentbridge::ContextPacket,
+        ) -> Result<(), agentbridge::CliAdapterError> {
+            Ok(())
+        }
+        fn execute_prompt(&self, _: &str) -> Result<String, agentbridge::CliAdapterError> {
+            Err(agentbridge::CliAdapterError::Subprocess("exited with 1".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_harness_that_fails_fails_the_task_instead_of_replying() {
+        let adapter = FailingAdapter(agentbridge_mas::AgentId("claude-code".to_string()));
+        let (task, _) = task_through(Arc::new(adapter), egress::policy()).await;
+        assert_eq!(task.status.state, TaskState::Failed);
+        let text = extract_text(task.status.message.as_ref().expect("a reason"));
+        assert_eq!(text, "agentbridge error: subprocess error: exited with 1");
+        assert!(task.artifacts.is_none(), "{:?}", task.artifacts);
     }
 
     #[tokio::test]

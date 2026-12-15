@@ -480,7 +480,8 @@ enum Cmd {
         budget: Option<i64>,
 
         /// Seconds a participant waits for a message it is owed before asking
-        /// again (with --protocol concord; default 300).
+        /// again (with --protocol concord), or a specialist has to answer one
+        /// request (with --protocol accord). Default 300.
         #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(1..))]
         timeout: Option<i64>,
 
@@ -540,7 +541,7 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
         {
             Some(
                 "--reject, --ideal, --schema, --threshold, --budget, --timeout and --retries \
-                 need --protocol concord",
+                 need --protocol concord (--timeout also --protocol accord)",
             )
         }
         _ => None,
@@ -573,7 +574,6 @@ fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
             schema,
             threshold,
             budget,
-            timeout,
             retries,
             ..
         } if reject.is_some()
@@ -581,11 +581,10 @@ fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
             || schema.is_some()
             || threshold.is_some()
             || budget.is_some()
-            || timeout.is_some()
             || retries.is_some() =>
         {
             Some(
-                "--reject, --ideal, --schema, --threshold, --budget, --timeout and --retries \
+                "--reject, --ideal, --schema, --threshold, --budget and --retries \
                  are for --protocol concord: accord takes --key-terms and uses no model",
             )
         }
@@ -1036,6 +1035,7 @@ fn main() {
             slim_endpoint,
             session,
             report,
+            timeout,
             runtime,
             ..
         } => commands::accord::coordinate(commands::accord::CoordinateOptions {
@@ -1045,6 +1045,7 @@ fn main() {
             slim_endpoint: &slim_endpoint,
             session,
             report: report.as_deref(),
+            timeout,
             runtime: &runtime,
         }),
         Cmd::Coordinate {
@@ -1426,7 +1427,6 @@ mod tests {
             ["--schema", "{}"],
             ["--threshold", "0.7"],
             ["--budget", "3"],
-            ["--timeout", "60"],
             ["--retries", "2"],
         ] {
             let cli = Cli::try_parse_from(
@@ -1441,6 +1441,24 @@ mod tests {
                 message.is_some_and(|m| m.contains("for --protocol concord")),
                 "{flag:?}: {message:?}"
             );
+        }
+    }
+
+    #[test]
+    fn coordinate_accord_takes_a_timeout() {
+        let cli = Cli::try_parse_from(COORDINATE_ACCORD.iter().copied().chain([
+            "--agents",
+            "slim:ops",
+            "--key-terms",
+            "latency",
+            "--timeout",
+            "60",
+        ]))
+        .expect("parses");
+        assert_eq!(protocol_flag_problem(&cli.command), None);
+        match cli.command {
+            Cmd::Coordinate { timeout, .. } => assert_eq!(timeout, Some(60)),
+            _ => panic!("expected coordinate subcommand"),
         }
     }
 

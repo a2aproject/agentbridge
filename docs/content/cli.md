@@ -225,7 +225,8 @@ agentbridge coordinate --protocol accord --agents slim:microservices,slim:monoli
 
 `--schema` says what a candidate is in CONCORD: `default` or `open` for open
 text (the default), a list of options (`a,b,c`), or a JSON Schema inline or in
-a file. `--threshold`, `--budget`, `--timeout` and `--retries` are CONCORD's.
+a file. `--threshold`, `--budget` and `--retries` are CONCORD's; `--timeout`
+is both protocols' (300 seconds by default).
 
 How ACCORD runs:
 
@@ -237,8 +238,11 @@ How ACCORD runs:
 - The acceptance checks come from the frame's `objective` atoms. Without
   `required_knowledge` the run flags `coverage_untested`.
 - Requests travel as agentbridge's signed A2A tasks, without the ACCORD media
-  type on the wire for now. A specialist has no reply timeout, as in the
-  coordination patterns.
+  type on the wire for now. A specialist has `--timeout` seconds to answer
+  each request.
+- A reply that does not come in time, names another agent than the one asked,
+  or is refused by the library is asked for once more; a second failure ends
+  the run.
 
 A runnable CONCORD example is in `examples/agentbridge-ioc`.
 

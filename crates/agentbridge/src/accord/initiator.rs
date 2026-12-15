@@ -18,6 +18,8 @@
 
 use std::fmt;
 
+use ioc_accord::ingest::parse_responses;
+use ioc_accord::py;
 use ioc_accord::session::{InitArgs, Session};
 use serde_json::Value;
 
@@ -51,8 +53,8 @@ pub enum Event<'a> {
         phase: &'a str,
         agents: &'a [String],
     },
-    /// `agent` answered in a way the library refused, and is asked once more.
-    Refused { agent: &'a str, reason: &'a str },
+    /// `agent`'s reply could not be used, and it is asked once more.
+    AskingAgain { agent: &'a str, reason: &'a str },
 }
 
 /// How a run ended: with the contract locked.
@@ -67,8 +69,11 @@ pub struct Locked {
 /// Why a run did not end locked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// A specialist did not answer: the run is abandoned.
+    /// A specialist did not answer, nor when asked again: the run is abandoned.
     Specialist { agent: String, reason: String },
+    /// A specialist's reply could not be used, nor the one it gave when asked
+    /// again: the run is abandoned.
+    Refused { agent: String, reason: String },
     /// The library refused something the run cannot go on without.
     Library(String),
     /// The session did not reach the lock in [`MAX_ROUNDS`] rounds.
@@ -80,6 +85,9 @@ impl fmt::Display for Error {
         match self {
             Error::Specialist { agent, reason } => {
                 write!(f, "specialist '{agent}' did not answer: {reason}")
+            }
+            Error::Refused { agent, reason } => {
+                write!(f, "specialist '{agent}' gave no reply that could be used: {reason}")
             }
             Error::Library(reason) => write!(f, "{reason}"),
             Error::NoLock { rounds } => {
@@ -99,38 +107,71 @@ fn names(value: &Value) -> Vec<String> {
     serde_json::from_value(value.clone()).unwrap_or_default()
 }
 
-/// Give one reply to the session. A reply that does not echo its check is asked
-/// for once more; the library records a second one as it is, with a defect.
+/// The agent the library credits a reply of `phase` to, read as it reads it.
+/// `None` when the reply is not a JSON object, which the library refuses.
+fn credited(phase: &str, reply: &str) -> Option<String> {
+    let body = parse_responses(&[Value::String(reply.to_string())]).pop()?;
+    let named = if phase == "convene" {
+        py::str_or([body.get("agent"), body.get("identity")])
+    } else {
+        py::str_or([body.get("agent")])
+    };
+    Some(py::strip(&named).to_string())
+}
+
+/// Give `agent`'s reply to the session, unless it names another agent: the
+/// library credits a reply to the agent it names, which could then withdraw
+/// that agent's frame atoms or be assigned its checks.
+fn record(session: &mut Session, phase: &str, agent: &str, text: &str) -> Result<Value, String> {
+    match credited(phase, text) {
+        Some(named) if named.is_empty() => Err(format!("the reply from {agent} names no agent")),
+        Some(named) if named != agent => {
+            Err(format!("the reply from {agent} names agent '{named}' instead"))
+        }
+        _ => session
+            .handle(agent, text, None, None)
+            .map_err(|error| error.to_string()),
+    }
+}
+
+/// Give one reply to the session. A reply that cannot be used (it did not
+/// come, it names another agent, or the library refused it) is asked for once
+/// more. The library records a second reply that does not echo its check as
+/// it is, with a defect; any other second failure ends the run.
 fn handle_reply(
     session: &mut Session,
     specialists: &dyn Specialists,
+    phase: &str,
     (agent, request): (&String, &String),
-    reply: Result<String, String>,
+    mut reply: Result<String, String>,
     progress: &mut dyn FnMut(Event<'_>),
 ) -> Result<Value, Error> {
-    let unanswered = |reason| Error::Specialist {
-        agent: agent.clone(),
-        reason,
-    };
-    let mut text = reply.map_err(unanswered)?;
     let mut asked_again = false;
     loop {
-        match session.handle(agent, &text, None, None) {
-            Ok(result) => return Ok(result),
-            Err(error) if error.is_refusal() && !asked_again => {
-                asked_again = true;
-                progress(Event::Refused {
-                    agent,
-                    reason: error.message(),
-                });
-                text = specialists
-                    .ask(&[(agent.clone(), request.clone())])
-                    .pop()
-                    .unwrap_or_else(|| Err("no reply".to_string()))
-                    .map_err(unanswered)?;
-            }
-            Err(error) => return Err(Error::Library(format!("{agent}: {error}"))),
+        let (reason, answered) = match reply {
+            Ok(text) => match record(session, phase, agent, &text) {
+                Ok(result) => return Ok(result),
+                Err(reason) => (reason, true),
+            },
+            Err(reason) => (reason, false),
+        };
+        if asked_again {
+            let agent = agent.clone();
+            return Err(if answered {
+                Error::Refused { agent, reason }
+            } else {
+                Error::Specialist { agent, reason }
+            });
         }
+        asked_again = true;
+        progress(Event::AskingAgain {
+            agent,
+            reason: &reason,
+        });
+        reply = specialists
+            .ask(&[(agent.clone(), request.clone())])
+            .pop()
+            .unwrap_or_else(|| Err("no reply".to_string()));
     }
 }
 
@@ -187,12 +228,14 @@ pub fn run(
             agents: &awaiting,
         });
 
+        let phase = out["phase"].as_str().unwrap_or_default();
         let replies = specialists.ask(&requests);
         let mut last = None;
         for ((agent, request), reply) in requests.iter().zip(replies) {
             last = Some(handle_reply(
                 &mut session,
                 specialists,
+                phase,
                 (agent, request),
                 reply,
                 progress,
@@ -250,14 +293,63 @@ mod tests {
         headless_always: Option<String>,
         /// This agent cannot be reached.
         unreachable: Option<String>,
+        /// Replies that go wrong.
+        faults: RefCell<Vec<Fault>>,
+    }
+
+    /// `agent`'s next `times` replies to a `request` go wrong.
+    struct Fault {
+        agent: &'static str,
+        request: &'static str,
+        wrong: Wrong,
+        times: usize,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Wrong {
+        /// The reply names this agent instead.
+        Names(&'static str),
+        /// The reply echoes its delivery line, then prose.
+        Prose,
+        /// No reply comes.
+        Fails,
     }
 
     impl Script {
+        fn with(faults: Vec<Fault>) -> Self {
+            Self {
+                faults: RefCell::new(faults),
+                ..Self::default()
+            }
+        }
+
+        fn fault(&self, agent: &str, request: &str) -> Option<Wrong> {
+            let mut faults = self.faults.borrow_mut();
+            let fault = faults
+                .iter_mut()
+                .find(|f| f.agent == agent && request.contains(f.request) && f.times > 0)?;
+            fault.times -= 1;
+            Some(fault.wrong)
+        }
+
+        /// How many times `agent` was sent a `request`.
+        fn times_asked(&self, agent: &str, request: &str) -> usize {
+            self.asked
+                .borrow()
+                .iter()
+                .filter(|(a, r)| a == agent && r.contains(request))
+                .count()
+        }
+
         fn answer(&self, agent: &str, request: &str) -> Result<String, String> {
             if self.unreachable.as_deref() == Some(agent) {
                 return Err("task rejected".to_string());
             }
-            let body = if request.contains("CONVENE_REQUEST") {
+            let fault = self.fault(agent, request);
+            if let Some(Wrong::Fails) = fault {
+                return Err("no reply in 300s".to_string());
+            }
+            let mut body = if request.contains("CONVENE_REQUEST") {
                 json!({"agent": agent, "roles": [agent]})
             } else if request.contains("FRAME_REQUEST") {
                 json!({"agent": agent, "atoms": [
@@ -284,6 +376,14 @@ mod tests {
             } else {
                 return Err(format!("a request nobody knows: {request}"));
             };
+            match fault {
+                Some(Wrong::Names(other)) => body["agent"] = json!(other),
+                Some(Wrong::Prose) => {
+                    let line = request.lines().next().unwrap();
+                    return Ok(format!("{line}\n\nI had a look and it all seems fine."));
+                }
+                _ => {}
+            }
             if self.headless_always.as_deref() == Some(agent)
                 || self.headless_once.borrow().as_deref() == Some(agent)
             {
@@ -394,7 +494,7 @@ mod tests {
         *script.headless_once.borrow_mut() = Some("ops".to_string());
         let mut refused = Vec::new();
         let locked = run(&brief(&specialists, &terms), &script, &mut |e| {
-            if let Event::Refused { agent, .. } = e {
+            if let Event::AskingAgain { agent, .. } = e {
                 refused.push(agent.to_string());
             }
         })
@@ -420,7 +520,7 @@ mod tests {
         };
         let mut refusals = 0;
         let locked = run(&brief(&specialists, &terms), &script, &mut |e| {
-            if matches!(e, Event::Refused { .. }) {
+            if matches!(e, Event::AskingAgain { .. }) {
                 refusals += 1;
             }
         })
@@ -470,6 +570,121 @@ mod tests {
             }
         );
         assert!(error.to_string().contains("'dev'"));
+        assert_eq!(script.times_asked("dev", "CONVENE_REQUEST"), 2);
+    }
+
+    /// The `AskingAgain` events of a run, as `agent: reason`.
+    fn run_asking_again(script: &Script) -> (Result<Locked, Error>, Vec<String>) {
+        let (specialists, terms) = pair();
+        let mut again = Vec::new();
+        let result = run(&brief(&specialists, &terms), script, &mut |e| {
+            if let Event::AskingAgain { agent, reason } = e {
+                again.push(format!("{agent}: {reason}"));
+            }
+        });
+        (result, again)
+    }
+
+    #[test]
+    fn a_reply_that_names_another_agent_is_not_recorded_and_is_asked_for_again() {
+        let script = Script::with(vec![Fault {
+            agent: "ops",
+            request: "FRAME_REQUEST",
+            wrong: Wrong::Names("dev"),
+            times: 1,
+        }]);
+        let (locked, again) = run_asking_again(&script);
+        assert_eq!(locked.unwrap().contract["status"], "INTENT-LOCKED");
+        assert_eq!(again, ["ops: the reply from ops names agent 'dev' instead"]);
+        assert_eq!(
+            script.times_asked("ops", "FRAME_REQUEST"),
+            script.times_asked("dev", "FRAME_REQUEST") + 1
+        );
+    }
+
+    #[test]
+    fn a_specialist_that_keeps_naming_another_agent_ends_the_run() {
+        // what dev wrote as ops would have been ops's holdings and checks
+        let script = Script::with(vec![Fault {
+            agent: "dev",
+            request: "VERIFY_REQUEST",
+            wrong: Wrong::Names("ops"),
+            times: 2,
+        }]);
+        let (result, again) = run_asking_again(&script);
+        assert_eq!(
+            result.unwrap_err(),
+            Error::Refused {
+                agent: "dev".to_string(),
+                reason: "the reply from dev names agent 'ops' instead".to_string()
+            }
+        );
+        assert_eq!(again.len(), 1, "{again:?}");
+        assert_eq!(script.times_asked("dev", "VERIFY_REQUEST"), 2);
+    }
+
+    #[test]
+    fn a_reply_with_no_agent_is_asked_for_again() {
+        let script = Script::with(vec![Fault {
+            agent: "dev",
+            request: "GROUND_REQUEST",
+            wrong: Wrong::Names(""),
+            times: 1,
+        }]);
+        let (locked, again) = run_asking_again(&script);
+        assert!(locked.is_ok(), "{locked:?}");
+        assert_eq!(again, ["dev: the reply from dev names no agent"]);
+    }
+
+    #[test]
+    fn a_malformed_reply_is_asked_for_once_more() {
+        let script = Script::with(vec![Fault {
+            agent: "ops",
+            request: "GROUND_REQUEST",
+            wrong: Wrong::Prose,
+            times: 1,
+        }]);
+        let (locked, again) = run_asking_again(&script);
+        assert_eq!(locked.unwrap().contract["status"], "INTENT-LOCKED");
+        assert_eq!(again.len(), 1, "{again:?}");
+        assert!(again[0].starts_with("ops: "), "{again:?}");
+        assert!(again[0].contains("GROUND needs"), "{again:?}");
+        assert_eq!(script.times_asked("ops", "GROUND_REQUEST"), 2);
+    }
+
+    #[test]
+    fn a_reply_malformed_twice_ends_the_run_and_names_the_specialist() {
+        let script = Script::with(vec![Fault {
+            agent: "ops",
+            request: "FRAME_REQUEST",
+            wrong: Wrong::Prose,
+            times: 2,
+        }]);
+        let (result, _) = run_asking_again(&script);
+        let error = result.unwrap_err();
+        match &error {
+            Error::Refused { agent, reason } => {
+                assert_eq!(agent, "ops");
+                assert!(reason.contains("not a JSON object"), "{reason}");
+            }
+            other => panic!("expected a refused reply, got {other:?}"),
+        }
+        assert!(error.to_string().contains("'ops'"), "{error}");
+        assert_eq!(script.times_asked("ops", "FRAME_REQUEST"), 2);
+    }
+
+    #[test]
+    fn a_specialist_that_does_not_answer_once_is_asked_again() {
+        let script = Script::with(vec![Fault {
+            agent: "dev",
+            request: "VERIFY_REQUEST",
+            wrong: Wrong::Fails,
+            times: 1,
+        }]);
+        let (locked, again) = run_asking_again(&script);
+        assert_eq!(locked.unwrap().contract["status"], "INTENT-LOCKED");
+        assert_eq!(again, ["dev: no reply in 300s"]);
+        assert_eq!(script.times_asked("dev", "VERIFY_REQUEST"), 2);
     }
 
     #[test]
