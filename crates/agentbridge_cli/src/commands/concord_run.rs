@@ -159,6 +159,10 @@ fn stop_on_signal(stop: Arc<AtomicBool>, adapter: Arc<dyn CliAdapter>) {
             runtime.block_on(wait_for_signal());
             on_stop.store(true, Ordering::SeqCst);
             for_adapter.kill_in_flight();
+            eprintln!("Stopping. Press Ctrl-C again to quit at once.");
+            // telling the group waits on the SLIM node, which may be gone
+            runtime.block_on(wait_for_signal());
+            std::process::exit(130);
         });
     if spawned.is_err() {
         eprintln!("Could not watch for Ctrl-C: the harness may outlive this process.");

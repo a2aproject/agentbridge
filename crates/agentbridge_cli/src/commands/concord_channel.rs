@@ -252,8 +252,12 @@ impl Channel for CollaborateChannel {
     }
 
     /// A broadcast that failed since the last call is its error: the node
-    /// learns of it here, as sending only queues a message.
+    /// learns of it here, as sending only queues a message. What has arrived
+    /// comes first, so a result already received is not lost to it.
     fn recv(&mut self, wait: Duration) -> Result<Option<String>, String> {
+        if let Ok(text) = self.inbound.try_recv() {
+            return Ok(Some(text));
+        }
         if let Some(error) = self.take_failure() {
             return Err(format!("a message was not sent to the group: {error}"));
         }
@@ -346,8 +350,10 @@ fn run(
                 };
                 futures::pin_mut!(replies);
                 while let Some(reply) = replies.next().await {
+                    // one peer's error: the others have the message, and the
+                    // run's timers deal with a peer that is gone
                     if let Err(error) = reply {
-                        record_failure(&failed, format!("the group call failed: {error}"));
+                        tracing::warn!(%error, "concord: the group call reported an error");
                     }
                 }
             }
@@ -552,6 +558,19 @@ pub(crate) mod tests {
         record_failure(&channel.failed, "the result was lost".to_string());
         drained.send(()).unwrap();
         assert_eq!(channel.flush().unwrap_err(), "the result was lost");
+    }
+
+    #[test]
+    fn what_has_arrived_is_read_before_a_failed_broadcast_is_reported() {
+        let (mut channel, inbound, _drained, _queue) = unconnected();
+        inbound.send(by("a", "the result")).unwrap();
+        record_failure(&channel.failed, "a peer left".to_string());
+        assert_eq!(
+            channel.recv(Duration::from_millis(1)).unwrap(),
+            Some(by("a", "the result"))
+        );
+        let error = channel.recv(Duration::from_millis(1)).unwrap_err();
+        assert!(error.contains("a peer left"), "{error}");
     }
 
     #[test]

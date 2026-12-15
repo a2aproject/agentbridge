@@ -1126,25 +1126,12 @@ impl AgentExecutor for AgentBridgeExecutor {
                 drop(broker);
                 text
             };
-            let response_text = match outcome {
-                Ok(text) => text,
-                Err(reason) => {
-                    // A failed run is a failed task, not a reply that says so:
-                    // the caller sees the cause, not text it must parse.
-                    tracing::Span::current().record("a2a.outcome", "failed");
-                    return vec![Ok(StreamResponse::Task(Task {
-                        id: task_id,
-                        context_id,
-                        status: TaskStatus {
-                            state: TaskState::Failed,
-                            message: Some(Message::new(Role::Agent, vec![Part::text(reason)])),
-                            timestamp: None,
-                        },
-                        artifacts: None,
-                        history,
-                        metadata: None,
-                    }))];
-                }
+            // A failed run is a failed task, not a reply that says so: the
+            // caller sees the cause, not text it must parse. The cause holds
+            // the harness's stderr, so it passes the egress policy too.
+            let (response_text, failed) = match outcome {
+                Ok(text) => (text, false),
+                Err(reason) => (reason, true),
             };
             let elapsed_ms = started.elapsed().as_millis();
 
@@ -1185,9 +1172,26 @@ impl AgentExecutor for AgentBridgeExecutor {
 
             agentbridge_a2a::message_content::record_output(&tracing::Span::current(), &response_text);
 
-            println!("\n┌─ A2A send [{agent_id}] ({} ms)", elapsed_ms);
+            let sent = if failed { "failed" } else { "send" };
+            println!("\n┌─ A2A {sent} [{agent_id}] ({} ms)", elapsed_ms);
             print_body(&response_text, 120, verbose);
             println!("└─────────────────────────────────────────────────────────\n");
+
+            if failed {
+                tracing::Span::current().record("a2a.outcome", "failed");
+                return vec![Ok(StreamResponse::Task(Task {
+                    id: task_id,
+                    context_id,
+                    status: TaskStatus {
+                        state: TaskState::Failed,
+                        message: Some(response),
+                        timestamp: None,
+                    },
+                    artifacts: None,
+                    history,
+                    metadata: None,
+                }))];
+            }
 
             if let Some(peer) = next_peer_to_forward(&agent_id, &inbound_prompt, &response_text) {
                 let from = agent_id.clone();
@@ -4245,6 +4249,17 @@ test push ... FAILED
         assert!(!text.contains("the reply"), "leaked: {text}");
         let seen = policy.seen.lock().unwrap().clone().expect("checked");
         assert!(text.contains(seen.evaluation_id()), "{text}");
+    }
+
+    #[tokio::test]
+    async fn the_cause_of_a_failed_harness_is_withheld_by_the_egress_policy_too() {
+        let policy = egress_policy(false);
+        let adapter = FailingAdapter(agentbridge_mas::AgentId("claude-code".to_string()));
+        let (task, _) = task_through(Arc::new(adapter), policy.clone()).await;
+        assert_eq!(task.status.state, TaskState::Rejected);
+        let text = extract_text(task.status.message.as_ref().expect("a reason"));
+        assert!(!text.contains("exited with 1"), "leaked: {text}");
+        assert!(policy.seen.lock().unwrap().is_some(), "not checked");
     }
 
     #[tokio::test]

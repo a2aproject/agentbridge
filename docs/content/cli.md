@@ -218,6 +218,7 @@ agentbridge coordinate --protocol accord --agents slim:microservices,slim:monoli
 | --- | --- |
 | `register --name <ID>` | The agent's name; with `concord` it is its id in the group |
 | `register --peer-agent-ids <IDS>` | The other members, the initiator included (`concord` only) |
+| `register --admission-policy` and the other listener flags | `accord` takes them, as any listener; `concord` starts no listener and refuses them when given on the command line |
 | `coordinate --agents <SPECS>` | The members: `slim:<name>` specs like the basic `coordinate`. `concord` also takes plain ids (`a,b`) and needs at least two |
 | `coordinate --reject`, `--ideal` | The worst and the best outcome, as states (`concord`, required) |
 | `coordinate --key-terms <TERMS>` | The terms the specialists must define because they may read them differently (`accord`, required) |
