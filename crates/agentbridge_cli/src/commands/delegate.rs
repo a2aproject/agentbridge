@@ -47,7 +47,7 @@ pub fn run(
     context_id: Option<&str>,
     certificate: Option<std::path::PathBuf>,
     human_key: Option<std::path::PathBuf>,
-    timeout: Duration,
+    timeout: Option<Duration>,
     // Of `--agent-id`, `--endpoint`, `--runtime` and `--timeout`, those given on the
     // command line rather than by the environment or a default.
     given: &[&'static str],
@@ -205,7 +205,8 @@ pub(crate) enum Sender {
 /// Send `prompt` to `peer` as `local_agent_id`, in `context_id`, attaching
 /// what `binder` gives. `pin` trusts only the peer's DID, under closed
 /// admission too (`pin_peer_did`). `announce` gets the task id and the
-/// address just before the send. The peer has `timeout` to answer.
+/// address just before the send. The peer has `timeout` to answer, else the
+/// adapter's own wait.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn deliver(
     peer: &CandidateMember,
@@ -216,7 +217,7 @@ pub(crate) fn deliver(
     pin: bool,
     binder: agentbridge_mas::experiments::Binder,
     sender: Sender,
-    timeout: Duration,
+    timeout: Option<Duration>,
     announce: impl FnOnce(&str, &str),
 ) -> anyhow::Result<Delivery> {
     let locator = peer.preferred_locator();
@@ -250,10 +251,11 @@ pub(crate) fn deliver(
             super::egress::live_adapter(config).with_onward(origin, hops)
         }
     };
-    let adapter = adapter
-        .with_context_id(context_id)
-        .with_binder(binder)
-        .with_timeout(timeout);
+    let adapter = adapter.with_context_id(context_id).with_binder(binder);
+    let adapter = match timeout {
+        Some(timeout) => adapter.with_timeout(timeout),
+        None => adapter,
+    };
 
     let task_id = uuid::Uuid::new_v4().to_string();
     let via = match locator.as_ref() {
@@ -978,7 +980,7 @@ mod tests {
             None,
             None,
             None,
-            Duration::from_secs(60),
+            Some(Duration::from_secs(60)),
             &[],
         );
         for (key, value) in prev {
