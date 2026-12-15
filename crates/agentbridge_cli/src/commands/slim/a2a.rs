@@ -652,12 +652,9 @@ fn run_a2a_collaborate_once(args: &SlimA2ACollaborateArgs) -> Result<String, Str
             peers,
             verifier,
         },
-        move |message| {
-            // `register_collaborate`'s listener path has no per-message sender
-            // attribution today (see a2a-slimrpc's Collaborate limitations) — only
-            // `collaborate()`'s own client-observer stream gets `slim-src` via
-            // MulticastItem. The message content itself states the sender, so
-            // just surface the text.
+        move |message, _sender| {
+            // The message content itself states the sender, so just surface
+            // the text.
             let text = readable_message_text(&message);
             received_for_handler.lock().unwrap().push(text);
         },

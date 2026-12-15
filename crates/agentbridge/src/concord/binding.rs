@@ -105,6 +105,18 @@ mod tests {
     }
 
     #[test]
+    fn a_part_that_points_to_content_or_holds_data_is_not_a_message() {
+        let m = Message::new(
+            Role::Agent,
+            vec![
+                Part::url("https://example.com/run.xml").with_media_type(MEDIA_TYPE),
+                Part::data(serde_json::json!({"a": 1})).with_media_type(MEDIA_TYPE),
+            ],
+        );
+        assert!(texts(&m).is_empty());
+    }
+
+    #[test]
     fn a_message_without_parts_has_no_texts() {
         assert!(texts(&Message::new(Role::Agent, Vec::new())).is_empty());
     }

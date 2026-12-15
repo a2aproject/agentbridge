@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -205,17 +205,7 @@ enum Cmd {
         /// `accord`: serve prompts as an ACCORD specialist, answering the
         /// requests of an initiator as the protocol's guidance says and any
         /// other prompt as usual. Needs --slim-endpoint.
-        #[arg(
-            long,
-            value_enum,
-            requires_if("concord", "peer_agent_ids"),
-            conflicts_with_all = [
-                "slim_advertise", "a2a_listen", "a2a_binding", "admission_policy",
-                "dir_publish", "dir_announce", "card_listen", "record", "source_record",
-                "no_source_record", "skills", "domains", "agent_version", "advertise_url",
-                "skip_oasf_validation",
-            ]
-        )]
+        #[arg(long, value_enum, requires_if("concord", "peer_agent_ids"))]
         protocol: Option<commands::protocol::Protocol>,
 
         /// Agent ids of the other members of the group, the coordinator
@@ -480,7 +470,8 @@ enum Cmd {
         budget: Option<i64>,
 
         /// Seconds a participant waits for a message it is owed before asking
-        /// again (with --protocol concord; default 300).
+        /// again (with --protocol concord), or a specialist has to answer one
+        /// request (with --protocol accord). Default 300.
         #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(1..))]
         timeout: Option<i64>,
 
@@ -540,7 +531,7 @@ fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
         {
             Some(
                 "--reject, --ideal, --schema, --threshold, --budget, --timeout and --retries \
-                 need --protocol concord",
+                 need --protocol concord (--timeout also --protocol accord)",
             )
         }
         _ => None,
@@ -573,7 +564,6 @@ fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
             schema,
             threshold,
             budget,
-            timeout,
             retries,
             ..
         } if reject.is_some()
@@ -581,11 +571,10 @@ fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
             || schema.is_some()
             || threshold.is_some()
             || budget.is_some()
-            || timeout.is_some()
             || retries.is_some() =>
         {
             Some(
-                "--reject, --ideal, --schema, --threshold, --budget, --timeout and --retries \
+                "--reject, --ideal, --schema, --threshold, --budget and --retries \
                  are for --protocol concord: accord takes --key-terms and uses no model",
             )
         }
@@ -737,18 +726,81 @@ fn advertisable(
     Ok(())
 }
 
+/// The names of `flags` (`(id, name)`) that `subcommand` got on the command
+/// line, rather than from the environment or a default.
+fn given_flags(
+    matches: &clap::ArgMatches,
+    subcommand: &str,
+    flags: &[(&str, &'static str)],
+) -> Vec<&'static str> {
+    let Some(matches) = matches.subcommand_matches(subcommand) else {
+        return Vec::new();
+    };
+    flags
+        .iter()
+        .filter(|(id, _)| {
+            matches.value_source(id) == Some(clap::parser::ValueSource::CommandLine)
+        })
+        .map(|&(_, name)| name)
+        .collect()
+}
+
+/// The flags of a listener, which `register --protocol concord` doesn't start.
+const LISTENER_FLAGS: &[(&str, &str)] = &[
+    ("slim_advertise", "--slim-advertise"),
+    ("a2a_listen", "--a2a-listen"),
+    ("a2a_binding", "--a2a-binding"),
+    ("admission_policy", "--admission-policy"),
+    ("dir_publish", "--dir-publish"),
+    ("dir_announce", "--dir-announce"),
+    ("card_listen", "--card-listen"),
+    ("record", "--record"),
+    ("source_record", "--source-record"),
+    ("no_source_record", "--no-source-record"),
+    ("skills", "--skill"),
+    ("domains", "--domain"),
+    ("agent_version", "--version"),
+    ("advertise_url", "--advertise-url"),
+    ("skip_oasf_validation", "--skip-oasf-validation"),
+];
+
+/// The [`LISTENER_FLAGS`] given to `register --protocol concord`. Only the
+/// command line counts, unlike clap's conflicts: AGENTBRIDGE_ADMISSION_POLICY,
+/// exported for the listeners, would otherwise stop every member.
+fn concord_listener_flags(command: &Cmd, matches: &clap::ArgMatches) -> Vec<&'static str> {
+    match command {
+        Cmd::Register {
+            protocol: Some(commands::protocol::Protocol::Concord),
+            ..
+        } => given_flags(matches, "register", LISTENER_FLAGS),
+        _ => Vec::new(),
+    }
+}
+
 fn main() {
     subscriber().init();
     // a2a-grpc enables rustls `ring` beside SLIM aws-lc-rs.
     slim_config::tls::provider::initialize_crypto_provider();
 
-    let cli = Cli::parse();
+    // Kept, so a command can tell a flag given here from its default.
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches)
+        .map_err(|err| err.format(&mut Cli::command()))
+        .unwrap_or_else(|err| err.exit());
     if let Err(err) = agentbridge_transport_slim::env::audit() {
         eprintln!("error: {err}");
         std::process::exit(2);
     }
     if let Some(message) = protocol_flag_problem(&cli.command) {
         eprintln!("error: {message}");
+        std::process::exit(2);
+    }
+    let listener_flags = concord_listener_flags(&cli.command, &matches);
+    if !listener_flags.is_empty() {
+        eprintln!(
+            "error: --protocol concord starts no listener, so it doesn't take {}",
+            listener_flags.join(", ")
+        );
         std::process::exit(2);
     }
 
@@ -977,6 +1029,16 @@ fn main() {
             context_id.as_deref(),
             binding,
             human_key,
+            // A harness's listener decides these instead.
+            &given_flags(
+                &matches,
+                "delegate",
+                &[
+                    ("agent_id", "--agent-id"),
+                    ("endpoint", "--endpoint"),
+                    ("runtime", "--runtime"),
+                ],
+            ),
         ),
         Cmd::RequestInvite {
             owner,
@@ -1003,6 +1065,7 @@ fn main() {
             slim_endpoint,
             session,
             report,
+            timeout,
             runtime,
             ..
         } => commands::accord::coordinate(commands::accord::CoordinateOptions {
@@ -1012,6 +1075,7 @@ fn main() {
             slim_endpoint: &slim_endpoint,
             session,
             report: report.as_deref(),
+            timeout,
             runtime: &runtime,
         }),
         Cmd::Coordinate {
@@ -1280,7 +1344,7 @@ mod tests {
     }
 
     #[test]
-    fn register_accord_refuses_peers_and_the_group_flags() {
+    fn register_accord_refuses_peers_and_takes_the_flags_of_a_listener() {
         let with_peers = problem(
             &REGISTER_ACCORD
                 .iter()
@@ -1289,14 +1353,16 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
         assert!(with_peers.is_some_and(|m| m.contains("--peer-agent-ids")));
-        // the flags a specialist does not take are refused by clap, as for concord
-        assert!(Cli::try_parse_from(
-            REGISTER_ACCORD
-                .iter()
-                .copied()
-                .chain(["--a2a-listen", "127.0.0.1:9000"])
-        )
-        .is_err());
+        // a specialist is a listener: it takes the gate on who may call it
+        let args: Vec<&str> = REGISTER_ACCORD
+            .iter()
+            .copied()
+            .chain(["--admission-policy", "policy.json", "--a2a-listen", "127.0.0.1:9000"])
+            .collect();
+        let matches = Cli::command().try_get_matches_from(&args).expect("parse");
+        let cli = Cli::from_arg_matches(&matches).expect("cli");
+        assert_eq!(protocol_flag_problem(&cli.command), None);
+        assert!(concord_listener_flags(&cli.command, &matches).is_empty());
     }
 
     #[test]
@@ -1393,7 +1459,6 @@ mod tests {
             ["--schema", "{}"],
             ["--threshold", "0.7"],
             ["--budget", "3"],
-            ["--timeout", "60"],
             ["--retries", "2"],
         ] {
             let cli = Cli::try_parse_from(
@@ -1408,6 +1473,24 @@ mod tests {
                 message.is_some_and(|m| m.contains("for --protocol concord")),
                 "{flag:?}: {message:?}"
             );
+        }
+    }
+
+    #[test]
+    fn coordinate_accord_takes_a_timeout() {
+        let cli = Cli::try_parse_from(COORDINATE_ACCORD.iter().copied().chain([
+            "--agents",
+            "slim:ops",
+            "--key-terms",
+            "latency",
+            "--timeout",
+            "60",
+        ]))
+        .expect("parses");
+        assert_eq!(protocol_flag_problem(&cli.command), None);
+        match cli.command {
+            Cmd::Coordinate { timeout, .. } => assert_eq!(timeout, Some(60)),
+            _ => panic!("expected coordinate subcommand"),
         }
     }
 
@@ -1498,18 +1581,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn register_concord_refuses_the_flags_it_would_ignore() {
-        for flag in [
-            ["--admission-policy", "policy.json"],
-            ["--skill", "some/skill"],
-            ["--domain", "some/domain"],
-            ["--version", "1.2.0"],
-            ["--advertise-url", "http://localhost:9000"],
-            ["--source-record", "some-cid"],
-            ["--a2a-binding", "jsonrpc"],
-        ] {
-            let parsed = Cli::try_parse_from(
+    /// The listener flags `register --protocol concord` refuses among `extra`.
+    fn concord_refuses(command: clap::Command, extra: &[&str]) -> Vec<&'static str> {
+        let matches = command
+            .try_get_matches_from(
                 [
                     "agentbridge",
                     "register",
@@ -1520,35 +1595,49 @@ mod tests {
                     "--peer-agent-ids",
                     "a,b",
                 ]
-                .into_iter()
-                .chain(flag),
-            );
-            assert!(parsed.is_err(), "{} was accepted", flag[0]);
-        }
+                .iter()
+                .chain(extra),
+            )
+            .expect("parse");
+        let cli = Cli::from_arg_matches(&matches).expect("cli");
+        concord_listener_flags(&cli.command, &matches)
     }
 
     #[test]
-    fn register_concord_does_not_mix_with_a_listener_or_a_record() {
+    fn register_concord_refuses_the_flags_of_a_listener() {
         for flag in [
+            ["--admission-policy", "policy.json"],
+            ["--skill", "some/skill"],
+            ["--domain", "some/domain"],
+            ["--version", "1.2.0"],
+            ["--advertise-url", "http://localhost:9000"],
+            ["--source-record", "some-cid"],
+            ["--a2a-binding", "jsonrpc"],
             ["--a2a-listen", "127.0.0.1:9000"],
             ["--record", "some-record"],
         ] {
-            let err = Cli::try_parse_from(
-                [
-                    "agentbridge",
-                    "register",
-                    "--tool",
-                    "claude-code",
-                    "--protocol",
-                    "concord",
-                    "--peer-agent-ids",
-                    "a",
-                ]
-                .into_iter()
-                .chain(flag),
-            );
-            assert!(err.is_err(), "{flag:?} must conflict with --protocol");
+            assert_eq!(concord_refuses(Cli::command(), &flag), [flag[0]]);
         }
+        assert_eq!(
+            concord_refuses(Cli::command(), &["--dir-announce", "--skip-oasf-validation"]),
+            ["--dir-announce", "--skip-oasf-validation"]
+        );
+        assert!(concord_refuses(Cli::command(), &[]).is_empty());
+    }
+
+    /// AGENTBRIDGE_ADMISSION_POLICY, exported for the listeners, doesn't stop a
+    /// member. The flag reads a variable of this test's own, so no other test
+    /// sees it.
+    #[test]
+    fn register_concord_ignores_an_admission_policy_from_the_environment() {
+        const VAR: &str = "AGENTBRIDGE_TEST_CONCORD_ADMISSION_POLICY";
+        std::env::set_var(VAR, "policy.json");
+        let command = Cli::command().mut_subcommand("register", |register| {
+            register.mut_arg("admission_policy", |arg| arg.env(VAR))
+        });
+        let refused = concord_refuses(command, &[]);
+        std::env::remove_var(VAR);
+        assert!(refused.is_empty(), "refused {refused:?}");
     }
 
     #[test]
@@ -1720,7 +1809,8 @@ mod tests {
                 "{flag:?} must be refused without --protocol"
             );
         }
-        let cli = Cli::try_parse_from([
+        // nothing on `register` conflicts with `--protocol`, so `requires` holds
+        let Err(err) = Cli::try_parse_from([
             "agentbridge",
             "register",
             "--tool",
@@ -1729,9 +1819,10 @@ mod tests {
             "127.0.0.1:9000",
             "--peer-agent-ids",
             "a",
-        ])
-        .expect("clap alone lets it through");
-        assert!(misplaced_protocol_flags(&cli.command).is_some());
+        ]) else {
+            panic!("--peer-agent-ids without --protocol was accepted");
+        };
+        assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument);
     }
 
     #[test]

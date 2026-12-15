@@ -23,6 +23,8 @@ pub struct CoordinateOptions<'a> {
     pub slim_endpoint: &'a str,
     pub session: Option<String>,
     pub report: Option<&'a str>,
+    /// Seconds a specialist has to answer one request (default 300).
+    pub timeout: Option<i64>,
     /// dir-runtime to look the specialists up in, as for `coordinate`. A
     /// specialist started by `register --protocol accord` does not announce
     /// itself there, so for now it is found only by its SLIM name.
@@ -32,7 +34,11 @@ pub struct CoordinateOptions<'a> {
 pub use enabled::coordinate;
 
 mod enabled {
+    use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
     use agentbridge::accord::initiator::{self, Brief, Event, Locked, Specialists};
     use agentbridge::mas::{Epoch, PatternKind};
@@ -44,7 +50,11 @@ mod enabled {
         check_binding_for_slim_agents, slim_peer_configs, COORDINATOR_AGENT_ID,
     };
     use super::super::egress::caller_adapter;
+    use super::super::record::printable;
     use super::CoordinateOptions;
+
+    /// How long a specialist has to answer one request, unless `--timeout` says.
+    const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 
     /// `coordinate --protocol accord`: run ACCORD with the specialists to the
     /// lock, and report the contract.
@@ -56,8 +66,23 @@ mod enabled {
             slim_endpoint,
             session,
             report,
+            timeout,
             runtime,
         } = opts;
+        // Opened before the run, so a path that cannot be written fails now
+        // and not once the specialists have done their work. Emptied only once
+        // there is a contract to write, so a failed run keeps the last one.
+        let mut report = report
+            .map(|path| {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .open(path)
+                    .map(|file| (path, file))
+                    .map_err(|e| anyhow::anyhow!("failed to write report to {path}: {e}"))
+            })
+            .transpose()?;
         let session = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         println!("session={session}");
         check_binding_for_slim_agents(agents, || {
@@ -65,7 +90,10 @@ mod enabled {
         })?;
         let peers = slim_peer_configs(agents, slim_endpoint, &session, runtime)?;
         let names: Vec<String> = peers.iter().map(|(name, _)| name.clone()).collect();
-        let transport = Slim::new(peers, &session);
+        let timeout = timeout
+            .and_then(|secs| u64::try_from(secs).ok())
+            .map_or(DEFAULT_TIMEOUT, Duration::from_secs);
+        let transport = Slim::new(peers, &session, timeout);
 
         let locked = initiator::run(
             &Brief {
@@ -75,11 +103,14 @@ mod enabled {
             },
             &transport,
             &mut |event| println!("{}", describe(&event)),
-        )?;
+        )
+        .map_err(|e| anyhow::anyhow!(printable(&e.to_string())))?;
         println!("\n{}", summary(&locked));
-        if let Some(path) = report {
+        if let Some((path, file)) = &mut report {
             let doc = self::report(&session, goal, &names, key_terms, &locked);
-            std::fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")
+            let text = serde_json::to_string_pretty(&doc)? + "\n";
+            file.set_len(0)
+                .and_then(|()| file.write_all(text.as_bytes()))
                 .map_err(|e| anyhow::anyhow!("failed to write report to {path}: {e}"))?;
         }
         Ok(())
@@ -88,76 +119,124 @@ mod enabled {
     /// The specialists, reached as `coordinate` reaches a `slim:` agent: one
     /// caller each, all of the run in one A2A context.
     struct Slim {
-        callers: Vec<(String, LiveA2ATaskAdapter)>,
+        callers: Vec<(String, Arc<LiveA2ATaskAdapter>)>,
         next: AtomicUsize,
+        /// How long a specialist has to answer one request.
+        timeout: Duration,
     }
 
     impl Slim {
-        fn new(peers: Vec<(String, LiveA2ATaskAdapterConfig)>, session: &str) -> Self {
+        fn new(
+            peers: Vec<(String, LiveA2ATaskAdapterConfig)>,
+            session: &str,
+            timeout: Duration,
+        ) -> Self {
             Self {
                 callers: peers
                     .into_iter()
                     .map(|(name, config)| {
                         let caller =
                             caller_adapter(config).with_context_id(Some(session.to_string()));
-                        (name, caller)
+                        (name, Arc::new(caller))
                     })
                     .collect(),
                 next: AtomicUsize::new(0),
+                timeout,
             }
         }
 
         /// One request: a task of its own, and the text its reply carries.
-        fn send(&self, agent: &str, request: &str) -> Result<String, String> {
-            let (_, caller) = self
-                .callers
-                .iter()
-                .find(|(name, _)| name == agent)
-                .ok_or_else(|| format!("no caller for '{agent}'"))?;
-            let n = self.next.fetch_add(1, Ordering::SeqCst);
+        fn send(
+            caller: &LiveA2ATaskAdapter,
+            task_id: String,
+            request: &str,
+        ) -> Result<String, String> {
             caller.dispatch(TaskEnvelope {
-                task_id: format!("accord-{n}"),
+                task_id: task_id.clone(),
                 // the envelope names a coordination pattern, which ACCORD has none of
                 pattern: PatternKind::Development,
                 epoch: Epoch(0),
                 correlation_id: None,
                 body: request.as_bytes().to_vec(),
             })?;
+            // by its id: a send that timed out can still finish after a later one
             caller
                 .dispatches()?
-                .last()
-                .map(|record| record.response.clone())
+                .into_iter()
+                .rev()
+                .find(|record| record.task.task_id == task_id)
+                .map(|record| record.response)
                 .ok_or_else(|| "the task left no reply".to_string())
         }
     }
 
     impl Specialists for Slim {
         fn ask(&self, requests: &[(String, String)]) -> Vec<Result<String, String>> {
-            std::thread::scope(|scope| {
-                let sent: Vec<_> = requests
-                    .iter()
-                    .map(|(agent, request)| scope.spawn(move || self.send(agent, request)))
-                    .collect();
-                sent.into_iter()
-                    .map(|handle| {
-                        handle
-                            .join()
-                            .unwrap_or_else(|_| Err("the send panicked".to_string()))
-                    })
-                    .collect()
-            })
+            let sends = requests
+                .iter()
+                .map(|(agent, request)| {
+                    let caller = self
+                        .callers
+                        .iter()
+                        .find(|(name, _)| name == agent)
+                        .map(|(_, caller)| Arc::clone(caller));
+                    let task_id = format!("accord-{}", self.next.fetch_add(1, Ordering::SeqCst));
+                    let (agent, request) = (agent.clone(), request.clone());
+                    move || {
+                        let caller = caller.ok_or_else(|| format!("no caller for '{agent}'"))?;
+                        Self::send(&caller, task_id, &request)
+                    }
+                })
+                .collect();
+            within(self.timeout, sends)
         }
     }
 
+    /// Run every send on a thread of its own and wait for each at most
+    /// `timeout` from now. A send not back by then is a failed reply: its
+    /// thread is left to finish alone, and what it brings back is dropped.
+    fn within<F>(timeout: Duration, sends: Vec<F>) -> Vec<Result<String, String>>
+    where
+        F: FnOnce() -> Result<String, String> + Send + 'static,
+    {
+        let deadline = Instant::now() + timeout;
+        let pending: Vec<_> = sends
+            .into_iter()
+            .map(|send| {
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(send());
+                });
+                rx
+            })
+            .collect();
+        pending
+            .into_iter()
+            .map(|rx| {
+                let left = deadline.saturating_duration_since(Instant::now());
+                match rx.recv_timeout(left) {
+                    Ok(reply) => reply,
+                    Err(RecvTimeoutError::Timeout) => Err(format!("no reply in {timeout:?}")),
+                    Err(RecvTimeoutError::Disconnected) => Err("the send panicked".to_string()),
+                }
+            })
+            .collect()
+    }
+
+    /// A line for the terminal, which a specialist's words cannot drive.
     fn describe(event: &Event<'_>) -> String {
-        match event {
+        let line = match event {
             Event::Asking { phase, agents } => {
                 format!("[accord] {phase} → {}", agents.join(", "))
             }
-            Event::Refused { agent, reason } => {
-                format!("[accord] {agent}: {reason} Asking again.")
+            Event::AskingAgain { agent, reason } => {
+                format!(
+                    "[accord] {agent}: {}. Asking again.",
+                    reason.trim_end_matches('.')
+                )
             }
-        }
+        };
+        printable(&line)
     }
 
     /// What a locked run says, for the terminal.
@@ -225,7 +304,11 @@ mod enabled {
                 None => format!("  - {item}"),
             }));
         }
-        out.join("\n")
+        // most of it is what the specialists wrote
+        out.iter()
+            .map(|line| printable(line))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// What `--report` writes.
@@ -291,6 +374,82 @@ mod enabled {
             let mut run = locked();
             run.contract["flagged_items"] = json!([]);
             assert!(summary(&run).contains("Flagged items: none"));
+        }
+
+        #[test]
+        fn what_a_specialist_wrote_cannot_drive_the_terminal() {
+            let mut run = locked();
+            run.contract["roster"][0]["identity"] = json!("ops\u{1b}[2J");
+            run.contract["verifiable_objective"]["checks"][0]["criterion"] =
+                json!("load\u{202e}test\rdone");
+            run.contract["flagged_items"] = json!(["x\n\u{1b}[31mfake", {"k": "\u{9b}"}]);
+            let text = summary(&run);
+            assert!(text.contains("Roster: ops\\u{1b}[2J, dev"), "{text}");
+            assert!(text.contains("[ops] load\\u{202e}test\\rdone (for: a)"), "{text}");
+            assert!(text.contains("  - x\\n\\u{1b}[31mfake"), "{text}");
+            assert!(
+                !text.contains(['\u{1b}', '\u{202e}', '\r', '\u{9b}']),
+                "{text:?}"
+            );
+
+            let again = describe(&Event::AskingAgain {
+                agent: "ops",
+                reason: "A2A task accord-3 failed on the peer: \u{1b}]8;;evil\u{7}",
+            });
+            assert_eq!(
+                again,
+                "[accord] ops: A2A task accord-3 failed on the peer: \\u{1b}]8;;evil\\u{7}. \
+                 Asking again."
+            );
+        }
+
+        #[test]
+        fn a_send_not_back_in_time_is_a_failed_reply_and_the_others_are_kept() {
+            type Job = Box<dyn FnOnce() -> Result<String, String> + Send>;
+            let sends: Vec<Job> = vec![
+                Box::new(|| Ok("fast".to_string())),
+                Box::new(|| {
+                    std::thread::sleep(Duration::from_secs(5));
+                    Ok("late".to_string())
+                }),
+                Box::new(|| Err("task rejected".to_string())),
+                Box::new(|| panic!("the send broke")),
+            ];
+            let started = Instant::now();
+            let replies = within(Duration::from_millis(200), sends);
+            assert!(started.elapsed() < Duration::from_secs(4), "it waited for the late send");
+            assert_eq!(
+                replies,
+                [
+                    Ok("fast".to_string()),
+                    Err("no reply in 200ms".to_string()),
+                    Err("task rejected".to_string()),
+                    Err("the send panicked".to_string()),
+                ]
+            );
+        }
+
+        #[test]
+        fn a_report_path_that_cannot_be_written_fails_before_the_run() {
+            let agents = ["slim:ops".to_string()];
+            let key_terms = ["latency".to_string()];
+            let error = coordinate(CoordinateOptions {
+                goal: "cut latency",
+                agents: &agents,
+                key_terms: &key_terms,
+                // nothing listens here: the run would fail on it, later
+                slim_endpoint: "127.0.0.1:9",
+                session: Some("s1".to_string()),
+                report: Some("/no/such/dir/report.json"),
+                timeout: Some(1),
+                runtime: "127.0.0.1:9",
+            })
+            .unwrap_err()
+            .to_string();
+            assert!(
+                error.contains("failed to write report to /no/such/dir/report.json"),
+                "{error}"
+            );
         }
 
         #[test]

@@ -7,6 +7,22 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.8.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.8.1...agntcy-agentbridge-cli-v0.8.2) - 2026-12-11
+
+### Added
+
+- *(agentbridge)* let a listener send tasks for the harness it started ([#190](https://github.com/a2aproject/agentbridge/pull/190))
+- *(agentbridge)* let wrappers add arguments to the claude-code, copilot and cursor-agent profiles ([#189](https://github.com/a2aproject/agentbridge/pull/189))
+
+### Fixed
+
+- *(agentbridge)* send to a DID's SLIM name when the Agent Directory can't be asked ([#188](https://github.com/a2aproject/agentbridge/pull/188))
+
+### Other
+
+- move the repo's identity from AGNTCY to the A2A project ([#181](https://github.com/a2aproject/agentbridge/pull/181))
+- org rename ([#172](https://github.com/a2aproject/agentbridge/pull/172))
+
 ## [0.8.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.8.0...agntcy-agentbridge-cli-v0.8.1) - 2026-12-08
 
 ### Fixed

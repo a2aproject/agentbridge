@@ -434,17 +434,19 @@ run_problem() {
     build_prompt "$goal" "$src" "$testlog" "$agent" "$hop" "$last_share" >"$prompt_file"
 
     step "problem $name — hop $hop / $max_hops → $agent (max 2 lines; agent picks next)"
+    local delegated=0
     env POLIS_AGENT_ID=avatar "$AB" delegate "$(cat "$prompt_file")" \
       --to "$agent" --agent-id avatar ${SLIM_ENDPOINT:+--endpoint "$SLIM_ENDPOINT"} \
-      >"$raw_file" 2>&1 || true
+      >"$raw_file" 2>&1 || delegated=$?
     extract_response <"$raw_file" >"$LOG/${turn_id}.reply"
 
-    if grep -q "agentbridge error:" "$LOG/${turn_id}.reply"; then
+    # A harness that fails fails its task: delegate exits non-zero and says why.
+    if [ "$delegated" -ne 0 ]; then
       echo "--- $turn_id ---" >>"$transcript"
       echo "DELEGATE FAILED" >>"$transcript"
-      strip <"$LOG/${turn_id}.reply" >>"$transcript"
+      strip <"$raw_file" >>"$transcript"
       echo >>"$transcript"
-      step "  $agent: delegate failed (see $LOG/${turn_id}.reply)"
+      step "  $agent: delegate failed (see $raw_file)"
       agent="$(fallback_next "$agent")"
       continue
     fi

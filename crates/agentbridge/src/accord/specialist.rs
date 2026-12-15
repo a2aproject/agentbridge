@@ -35,12 +35,20 @@ impl Specialist {
     }
 
     /// What the harness reads for `prompt`: the guidance and the request when
-    /// it is an ACCORD request, else `prompt` itself.
-    pub fn prompt(prompt: &str) -> Cow<'_, str> {
+    /// it is an ACCORD request, else `prompt` itself. The guidance asks for
+    /// "your agent id", which the initiator checks each reply against: `agent`.
+    pub fn prompt<'a>(agent: &str, prompt: &'a str) -> Cow<'a, str> {
         match Task::parse(prompt) {
-            Ok(task) => Cow::Owned(render_task(&task)),
+            Ok(task) => Cow::Owned(format!(
+                "Your agent id is `{agent}`.\n\n{}",
+                render_task(&task)
+            )),
             Err(_) => Cow::Borrowed(prompt),
         }
+    }
+
+    fn prompt_for<'a>(&self, prompt: &'a str) -> Cow<'a, str> {
+        Self::prompt(&self.inner.agent_id().0, prompt)
     }
 }
 
@@ -58,7 +66,7 @@ impl CliAdapter for Specialist {
     }
 
     fn execute_prompt(&self, prompt: &str) -> Result<String, CliAdapterError> {
-        self.inner.execute_prompt(&Self::prompt(prompt))
+        self.inner.execute_prompt(&self.prompt_for(prompt))
     }
 
     fn execute_prompt_in(
@@ -67,7 +75,7 @@ impl CliAdapter for Specialist {
         prompt: &str,
     ) -> Result<String, CliAdapterError> {
         self.inner
-            .execute_prompt_in(conversation, &Self::prompt(prompt))
+            .execute_prompt_in(conversation, &self.prompt_for(prompt))
     }
 
     fn execute_prompt_in_traced(
@@ -77,7 +85,7 @@ impl CliAdapter for Specialist {
         trace_env: &[(String, String)],
     ) -> Result<String, CliAdapterError> {
         self.inner
-            .execute_prompt_in_traced(conversation, &Self::prompt(prompt), trace_env)
+            .execute_prompt_in_traced(conversation, &self.prompt_for(prompt), trace_env)
     }
 
     fn kill_in_flight(&self) {
@@ -174,8 +182,11 @@ mod tests {
         assert!(prompt.contains(&request), "and the request stays as it was");
         assert_eq!(
             prompt,
-            &render_task(&Task::parse(&request).unwrap()),
-            "it is the library's own rendering"
+            &format!(
+                "Your agent id is `harness`.\n\n{}",
+                render_task(&Task::parse(&request).unwrap())
+            ),
+            "it is the library's own rendering, after the id its replies name"
         );
     }
 

@@ -39,7 +39,7 @@ repairs is spent.
 | | |
 |---|---|
 | `setup.sh` | One-time setup: the mTLS certificates |
-| `env.sh` | The environment of every terminal: it builds on the repository's `docs/content/demos/demo-env.sh` (endpoint, certificates, DID authentication, `shadictl`) and sets this example's member DIDs |
+| `env.sh` | The environment of every terminal: it builds on the repository's `docs/content/demos/demo-env.sh` (endpoint, certificates, DID authentication) and sets `shadictl` and this example's member DIDs |
 | `start-node.sh` | The SLIM node |
 | `register.sh <protocol> <id>` | One agent of `concord` or `accord`, under the sandbox |
 | `coordinate.sh <protocol>` | The initiator of `concord` or `accord`: runs it and prints the result. It runs no model and needs no sandbox |
@@ -86,7 +86,10 @@ sessions). Both are ignored by git.
   ```
 
   Type it in the terminal and do not write it to a file. `unset` it when you
-  are done.
+  are done. The token is in the environment of a `claude` that reads what the
+  other agents write, and every agent's key is derived from the public demo
+  seed of `docs/content/demos/demo-env.sh`: run this example on your own
+  machine, as a demo only.
 
 ## Setup
 
@@ -130,7 +133,8 @@ join only groups you trust), then:
 Joined the CONCORD group as microservices; waiting for a run. Press Ctrl-C to stop.
 ```
 
-Wait for all three.
+Wait for all three. A specialist takes part in one run and then exits: start
+the three again before the next `./coordinate.sh`.
 
 **5. The initiator**, which needs no token:
 

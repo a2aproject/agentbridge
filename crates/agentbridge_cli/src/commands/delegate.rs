@@ -46,20 +46,49 @@ pub fn run(
     context_id: Option<&str>,
     certificate: Option<std::path::PathBuf>,
     human_key: Option<std::path::PathBuf>,
+    // Of `--agent-id`, `--endpoint` and `--runtime`, those given on the
+    // command line rather than by the environment or a default.
+    given: &[&'static str],
 ) -> anyhow::Result<()> {
     use agentbridge::human_binding::{self as hb, Choice};
+    // In a harness a listener started with onward sends on: the listener
+    // sends, as its agent (#187), and decides these flags.
+    if let Some((socket, token)) = super::harness_delegate::from_harness_env() {
+        let decided: Vec<&str> = given
+            .iter()
+            .copied()
+            .chain(a2a_url.map(|_| "--a2a-url"))
+            .chain(a2a_binding.map(|_| "--a2a-binding"))
+            .chain(certificate.map(|_| "--binding"))
+            .chain(human_key.map(|_| "--human-key"))
+            .collect();
+        return super::harness_delegate::run_client(
+            &socket,
+            token,
+            prompt,
+            to_agent_id,
+            context_id,
+            &decided,
+        );
+    }
     // Flags beat the environment. A `--binding` naming another agent is an
     // error; one from the environment is skipped for the key, or for no
     // binding at all (unless AGENTBRIDGE_HUMAN_BINDING_STRICT is on), and
     // that is said here.
     // Checked up front, so a bad key or certificate fails before any lookup.
+    // A certificate is read for the agent's DID, so these fail for want of a
+    // key too.
     let choice = Choice::from_flags_or_env(certificate.as_deref(), human_key.clone(), local_agent_id)
-        .map_err(anyhow::Error::msg)?;
+        .map_err(anyhow::Error::msg)
+        .map_err(no_key_hint)?;
     // The note first: it says why a key that fails the check is used at all.
     if let Some(note) = choice.note() {
         eprintln!("[agentbridge] note: {note}{AGENT_HINT}");
     }
-    choice.check(local_agent_id).map_err(anyhow::Error::msg)?;
+    choice
+        .check(local_agent_id)
+        .map_err(anyhow::Error::msg)
+        .map_err(no_key_hint)?;
     let (peer, found) = resolve_delegate_peer(to_agent_id, a2a_url, a2a_binding, runtime)?;
     match found {
         Found::Runtime => eprintln!(
@@ -76,40 +105,12 @@ pub fn run(
         ),
         Found::Local | Found::Named => {}
     }
-    let locator = peer.preferred_locator();
-
-    let (slim_node, unicast) = match locator.as_ref() {
-        // The endpoint as the peer gave it: its scheme says whether to use TLS.
-        Some(loc) if loc.binding == A2ABinding::Slim => (
-            peer.slim_endpoint.clone().unwrap_or_else(|| loc.slim_node()),
-            None,
-        ),
-        Some(loc) => (endpoint.to_string(), Some(loc.clone())),
-        None => (endpoint.to_string(), None),
-    };
-    if unicast.is_none() {
-        std::env::set_var("SLIM_ENDPOINT", &slim_node);
-    }
-
-    let config = LiveA2ATaskAdapterConfig {
-        endpoint: slim_node.clone(),
-        agent_id: local_agent_id.to_string(),
-        local_name: None,
-        peer_agent_id: peer.name.clone(),
-        destination: Some(agentbridge::member_source::slim_destination(&peer)),
-        a2a_url: unicast.as_ref().map(|l| l.url.clone()),
-        a2a_binding: unicast.as_ref().map(|l| l.binding),
-        peer_did: Some(peer.did.clone()),
-        // Nothing vouches for where the named DID listens: only it may answer.
-        pin_peer_did: found == Found::Named,
-    };
     let context_id = delegate_context_id(context_id, &peer.did, |key| std::env::var(key).ok());
-    let mut adapter = super::egress::caller_adapter(config).with_context_id(context_id);
     // Chosen again for every attempt, from the flags or else the environment,
     // so a certificate replaced during the lookup above is followed. A choice
     // that differs from the one reported above is reported too.
     let reported = std::sync::Mutex::new(choice.note());
-    adapter = adapter.with_binder(hb::flags_or_env_binder(
+    let binder = hb::flags_or_env_binder(
         certificate,
         human_key,
         local_agent_id.to_string(),
@@ -128,17 +129,133 @@ pub fn run(
             }
             *last = note.map(str::to_string);
         }),
-    ));
+    );
+    let delivery = deliver(
+        &peer,
+        prompt,
+        local_agent_id,
+        endpoint,
+        context_id,
+        // Nothing vouches for where the named DID listens: only it may answer.
+        found == Found::Named,
+        binder,
+        Sender::Cli,
+        |task_id, via| {
+            println!(
+                "Delegating task {task_id} to '{}' (did={}) via {via}...",
+                peer.name, peer.did
+            );
+        },
+    )
+    .map_err(no_key_hint)?;
+    print_delivery(&peer.name, &delivery);
+    Ok(())
+}
+
+/// A send that failed for want of an agent key says how a harness gets one
+/// sent: a listener withholds the key from the harness it starts.
+fn no_key_hint(err: anyhow::Error) -> anyhow::Error {
+    let text = err.to_string();
+    if text.contains("POLIS_HUMAN_SEED or POLIS_AGENT_KEY") {
+        anyhow::anyhow!(
+            "{text}. In a harness an agentbridge listener started, the listener holds the \
+             key: it sends for the harness when started with {}=1",
+            super::harness_delegate::ENABLE_ENV
+        )
+    } else {
+        err
+    }
+}
+
+/// Print a reply the way `delegate` always has.
+pub(crate) fn print_delivery(peer_name: &str, delivery: &Delivery) {
+    match &delivery.response {
+        Some(response) => {
+            println!("Response from '{peer_name}' ({:.0}ms):", delivery.elapsed_ms);
+            println!("{response}");
+        }
+        None => println!("Task dispatched successfully."),
+    }
+}
+
+/// A task sent to a peer, and its answer.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Delivery {
+    pub task_id: String,
+    pub elapsed_ms: f64,
+    /// `None`: the peer took the task and sent no reply.
+    pub response: Option<String>,
+}
+
+/// Who sends a task through [`deliver`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Sender {
+    /// The `delegate` command: it joins the harness trace it runs in and
+    /// records the SLIM node in its own environment.
+    Cli,
+    /// A listener sending for its harness: its trace and environment are
+    /// its own, and the task says it is an onward send, `hops` of them from
+    /// `origin`'s task.
+    Listener { origin: Option<String>, hops: u64 },
+}
+
+/// Send `prompt` to `peer` as `local_agent_id`, in `context_id`, attaching
+/// what `binder` gives. `pin` trusts only the peer's DID, under closed
+/// admission too (`pin_peer_did`). `announce` gets the task id and the
+/// address just before the send.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn deliver(
+    peer: &CandidateMember,
+    prompt: &str,
+    local_agent_id: &str,
+    endpoint: &str,
+    context_id: Option<String>,
+    pin: bool,
+    binder: agentbridge_mas::experiments::Binder,
+    sender: Sender,
+    announce: impl FnOnce(&str, &str),
+) -> anyhow::Result<Delivery> {
+    let locator = peer.preferred_locator();
+    let (slim_node, unicast) = match locator.as_ref() {
+        // The endpoint as the peer gave it: its scheme says whether to use TLS.
+        Some(loc) if loc.binding == A2ABinding::Slim => (
+            peer.slim_endpoint.clone().unwrap_or_else(|| loc.slim_node()),
+            None,
+        ),
+        Some(loc) => (endpoint.to_string(), Some(loc.clone())),
+        None => (endpoint.to_string(), None),
+    };
+    if sender == Sender::Cli && unicast.is_none() {
+        std::env::set_var("SLIM_ENDPOINT", &slim_node);
+    }
+
+    let config = LiveA2ATaskAdapterConfig {
+        endpoint: slim_node.clone(),
+        agent_id: local_agent_id.to_string(),
+        local_name: None,
+        peer_agent_id: peer.name.clone(),
+        destination: Some(agentbridge::member_source::slim_destination(peer)),
+        a2a_url: unicast.as_ref().map(|l| l.url.clone()),
+        a2a_binding: unicast.as_ref().map(|l| l.binding),
+        peer_did: Some(peer.did.clone()),
+        pin_peer_did: pin,
+    };
+    let adapter = match sender {
+        Sender::Cli => super::egress::caller_adapter(config),
+        Sender::Listener { origin, hops } => {
+            super::egress::live_adapter(config).with_onward(origin, hops)
+        }
+    };
+    let adapter = adapter
+        .with_context_id(context_id)
+        .with_binder(binder);
 
     let task_id = uuid::Uuid::new_v4().to_string();
     let via = match locator.as_ref() {
         Some(loc) => loc.display_uri(),
         None => format!("slim://{slim_node}"),
     };
-    println!(
-        "Delegating task {task_id} to '{}' (did={}) via {via}...",
-        peer.name, peer.did
-    );
+    announce(&task_id, &via);
 
     let task = TaskEnvelope {
         task_id: task_id.clone(),
@@ -147,27 +264,20 @@ pub fn run(
         correlation_id: Some(format!("agentbridge-delegate-{task_id}")),
         body: prompt.as_bytes().to_vec(),
     };
-
     adapter.dispatch(task).map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let dispatches = adapter
         .dispatches()
         .map_err(|e| anyhow::anyhow!("failed to read dispatches: {e}"))?;
-
-    if let Some(record) = dispatches.first() {
-        println!(
-            "Response from '{}' ({:.0}ms):",
-            peer.name, record.elapsed_ms
-        );
-        println!("{}", record.response);
-    } else {
-        println!("Task dispatched successfully.");
-    }
-
-    Ok(())
+    let record = dispatches.first();
+    Ok(Delivery {
+        task_id,
+        elapsed_ms: record.map_or(0.0, |r| r.elapsed_ms),
+        response: record.map(|r| r.response.clone()),
+    })
 }
 
-fn delegate_context_id(
+pub(crate) fn delegate_context_id(
     flag: Option<&str>,
     peer_did: &str,
     env: impl Fn(&str) -> Option<String>,
@@ -194,7 +304,7 @@ fn delegate_context_id(
 
 /// Where a delegate peer was found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Found {
+pub(crate) enum Found {
     /// A listener on this host, through its lease.
     Local,
     /// A record published in DIR: only someone with DIR access could publish
@@ -213,7 +323,7 @@ enum Found {
 /// Find `to`: a listener on this host (its lease); for a DID, else its
 /// published record in DIR, else what dir-runtime reports; for a name, else dir-runtime,
 /// else DIR.
-fn resolve_delegate_peer(
+pub(crate) fn resolve_delegate_peer(
     to: &str,
     a2a_url_override: Option<&str>,
     a2a_binding: Option<A2ABinding>,
@@ -809,6 +919,68 @@ mod tests {
                 "agntcy/agentbridge/zTwice-a2a"
             );
         }
+    }
+
+    #[test]
+    fn a_send_without_a_key_says_how_a_harness_gets_one_sent() {
+        let err = no_key_hint(anyhow::anyhow!(
+            "auth configuration error: POLIS_AUTH=did requires POLIS_HUMAN_SEED or POLIS_AGENT_KEY"
+        ))
+        .to_string();
+        assert!(err.starts_with("auth configuration error"), "{err}");
+        assert!(err.contains("AGENTBRIDGE_HARNESS_DELEGATE=1"), "{err}");
+        let other = no_key_hint(anyhow::anyhow!("connection refused")).to_string();
+        assert_eq!(other, "connection refused");
+    }
+
+    /// A binding certificate is read for the sending agent's DID before
+    /// anything is sent, so a harness without the key is told there too how
+    /// its listener sends for it.
+    #[test]
+    fn a_binding_read_without_a_key_says_how_a_harness_gets_one_sent() {
+        let _lock = super::super::test_env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let human = polis_identity::AgentIdentity::from_signing_key_bytes(&[7; 32]);
+        let agent = polis_identity::AgentIdentity::from_signing_key_bytes(&[8; 32]);
+        let cert =
+            polis_identity::issue_binding(&human, &agent.did(), "claude-code", u64::MAX).unwrap();
+        let path = dir.path().join("binding");
+        std::fs::write(&path, cert).unwrap();
+        let vars: [(&str, Option<&std::ffi::OsStr>); 6] = [
+            ("AGENTBRIDGE_DELEGATE_SOCKET", None),
+            ("POLIS_HUMAN_SEED", None),
+            ("POLIS_AGENT_KEY", None),
+            ("AGENTBRIDGE_HUMAN_KEY", None),
+            ("AGENTBRIDGE_HUMAN_BINDING_STRICT", None),
+            ("AGENTBRIDGE_HUMAN_BINDING", Some(path.as_os_str())),
+        ];
+        let prev: Vec<_> = vars.iter().map(|(key, _)| (*key, std::env::var_os(key))).collect();
+        let put = |key: &str, value: Option<&std::ffi::OsStr>| match value {
+            Some(value) => std::env::set_var(key, value),
+            None => std::env::remove_var(key),
+        };
+        for (key, value) in vars {
+            put(key, value);
+        }
+        let result = run(
+            "hello",
+            "did:key:zPeer",
+            "claude-code",
+            "127.0.0.1:1",
+            None,
+            None,
+            "localhost:8888",
+            None,
+            None,
+            None,
+            &[],
+        );
+        for (key, value) in prev {
+            put(key, value.as_deref());
+        }
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("POLIS_HUMAN_SEED or POLIS_AGENT_KEY"), "{err}");
+        assert!(err.contains("AGENTBRIDGE_HARNESS_DELEGATE=1"), "{err}");
     }
 
     #[test]
