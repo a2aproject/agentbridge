@@ -1889,7 +1889,12 @@ mod transport_tests {
         let message = adapter.task_message("signed", None);
 
         let err = adapter
-            .send_signed_task_slim(&sample_task(), &message, Instant::now())
+            .send_signed_task_slim(
+                &sample_task(),
+                message.clone(),
+                &|| Ok(message.clone()),
+                Instant::now(),
+            )
             .expect_err("out of time");
 
         assert_eq!(err, "no answer from peer within 7 s");
