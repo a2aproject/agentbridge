@@ -308,14 +308,15 @@ enum Cmd {
         #[arg(long)]
         context_id: Option<String>,
 
-        /// Seconds to wait for the peer's answer before giving up.
+        /// Seconds to wait for the peer's answer before giving up. Without it,
+        /// `AGENTBRIDGE_SEND_TIMEOUT_SECS`, else 1800.
         #[arg(
             long,
             value_name = "SECONDS",
-            default_value_t = agentbridge_mas::experiments::DEFAULT_SEND_TIMEOUT.as_secs(),
-            value_parser = clap::value_parser!(u64).range(1..)
+            value_parser = clap::value_parser!(u64)
+                .range(1..=agentbridge_mas::experiments::MAX_SEND_TIMEOUT.as_secs())
         )]
-        timeout: u64,
+        timeout: Option<u64>,
 
         /// Your OpenSSH Ed25519 private key. Each task carries a short-lived
         /// binding it signs for your agent DID, which a listener that admits
@@ -1047,7 +1048,7 @@ fn main() {
             context_id.as_deref(),
             binding,
             human_key,
-            std::time::Duration::from_secs(timeout),
+            timeout.map(std::time::Duration::from_secs),
             // A harness's listener decides these instead.
             &given_flags(
                 &matches,
@@ -1267,27 +1268,37 @@ mod tests {
     }
 
     #[test]
-    fn delegate_waits_half_an_hour_unless_given_a_timeout() {
-        let timeout = |extra: &[&str]| {
+    fn delegate_takes_a_timeout_only_when_given_one() {
+        let parse = |extra: &[&str]| {
             let mut args = vec!["agentbridge", "delegate", "do it", "--to", "peer"];
             args.extend(extra);
-            match Cli::try_parse_from(args).expect("parse").command {
-                Cmd::Delegate { timeout, .. } => timeout,
-                _ => panic!("expected delegate subcommand"),
-            }
+            Cli::try_parse_from(args)
         };
-        assert_eq!(timeout(&[]), 1800);
-        assert_eq!(timeout(&["--timeout", "90"]), 90);
-        assert!(Cli::try_parse_from([
-            "agentbridge",
-            "delegate",
-            "do it",
-            "--to",
-            "peer",
-            "--timeout",
-            "0"
-        ])
-        .is_err());
+        let timeout = |extra: &[&str]| match parse(extra).expect("parse").command {
+            Cmd::Delegate { timeout, .. } => timeout,
+            _ => panic!("expected delegate subcommand"),
+        };
+        assert_eq!(timeout(&[]), None);
+        assert_eq!(timeout(&["--timeout", "90"]), Some(90));
+        assert!(parse(&["--timeout", "0"]).is_err());
+        let year = agentbridge_mas::experiments::MAX_SEND_TIMEOUT.as_secs();
+        assert_eq!(timeout(&["--timeout", &year.to_string()]), Some(year));
+        assert!(parse(&["--timeout", &(year + 1).to_string()]).is_err());
+        assert!(parse(&["--timeout", "18446744073709551615"]).is_err());
+    }
+
+    #[test]
+    fn a_timeout_on_the_command_line_is_reported_as_given() {
+        let matches = |extra: &[&str]| {
+            let mut args = vec!["agentbridge", "delegate", "do it", "--to", "peer"];
+            args.extend(extra);
+            Cli::command().get_matches_from(args)
+        };
+        let given = |matches: &clap::ArgMatches| {
+            given_flags(matches, "delegate", &[("timeout", "--timeout")])
+        };
+        assert_eq!(given(&matches(&["--timeout", "5"])), ["--timeout"]);
+        assert!(given(&matches(&[])).is_empty());
     }
 
     #[test]

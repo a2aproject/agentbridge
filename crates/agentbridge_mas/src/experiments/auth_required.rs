@@ -9,7 +9,7 @@
 //! SLIM. Timeout and repeat bounds deny the task with a reason so the
 //! coordinate/delegate loop cannot hang.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use a2a::{SendMessageResponse, TaskState};
 
@@ -166,10 +166,40 @@ where
 
 /// As [`run_auth_required_loop`], with `sleep` doing the retry-after waits.
 pub fn run_auth_required_loop_with_sleep<S, E, W>(
+    send: S,
+    config: &AuthRequiredConfig,
+    escalate: E,
+    sleep: W,
+) -> Result<SendMessageResponse, String>
+where
+    S: FnMut(Option<&AuthChallenge>) -> Result<SendMessageResponse, String>,
+    E: FnMut() -> Result<String, String>,
+    W: FnMut(Duration),
+{
+    drive(send, config, escalate, sleep, None)
+}
+
+/// As [`run_auth_required_loop`], but a retry-after that would outlast `until`
+/// denies as busy instead of waiting.
+pub fn run_auth_required_loop_until<S, E>(
+    send: S,
+    config: &AuthRequiredConfig,
+    escalate: E,
+    until: Instant,
+) -> Result<SendMessageResponse, String>
+where
+    S: FnMut(Option<&AuthChallenge>) -> Result<SendMessageResponse, String>,
+    E: FnMut() -> Result<String, String>,
+{
+    drive(send, config, escalate, std::thread::sleep, Some(until))
+}
+
+fn drive<S, E, W>(
     mut send: S,
     config: &AuthRequiredConfig,
     mut escalate: E,
     mut sleep: W,
+    until: Option<Instant>,
 ) -> Result<SendMessageResponse, String>
 where
     S: FnMut(Option<&AuthChallenge>) -> Result<SendMessageResponse, String>,
@@ -194,7 +224,9 @@ where
         {
             waits += 1;
             waited = waited.saturating_add(wait);
-            if waits > MAX_RETRY_AFTER_WAITS || waited > config.timeout {
+            let out_of_time =
+                until.is_some_and(|until| until.saturating_duration_since(Instant::now()) < wait);
+            if waits > MAX_RETRY_AFTER_WAITS || waited > config.timeout || out_of_time {
                 let action = AuthRequiredAction::Deny {
                     reason: LISTENER_BUSY.to_string(),
                 };
@@ -680,6 +712,45 @@ mod tests {
         );
         assert!(result.expect_err("too long").contains("listener busy"));
         assert!(slept.is_empty());
+    }
+
+    #[test]
+    fn a_retry_after_longer_than_the_time_left_denies_without_waiting() {
+        let mut slept = Vec::new();
+        let mut sends = 0;
+        let err = drive(
+            |_| {
+                sends += 1;
+                Ok(parked_task_with_retry_after(60))
+            },
+            &reprove(2, Duration::from_secs(600)),
+            || Ok(String::new()),
+            |wait| slept.push(wait),
+            Some(Instant::now() + Duration::from_secs(5)),
+        )
+        .expect_err("a minute does not fit in five seconds");
+        assert!(err.contains("listener busy"), "{err}");
+        assert!(slept.is_empty());
+        assert_eq!(sends, 1);
+    }
+
+    #[test]
+    fn a_retry_after_that_fits_before_the_deadline_still_waits() {
+        let mut slept = Vec::new();
+        let mut responses = vec![
+            parked_task_with_retry_after(5),
+            completed_message(),
+        ]
+        .into_iter();
+        let result = drive(
+            |_| Ok(responses.next().expect("no send past the script")),
+            &reprove(2, Duration::from_secs(600)),
+            || Ok(String::new()),
+            |wait| slept.push(wait),
+            Some(Instant::now() + Duration::from_secs(3600)),
+        );
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(slept, [Duration::from_secs(5)]);
     }
 
     #[test]

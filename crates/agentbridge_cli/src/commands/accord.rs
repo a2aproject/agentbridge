@@ -173,8 +173,9 @@ mod enabled {
                 callers: peers
                     .into_iter()
                     .map(|(name, config)| {
-                        let caller =
-                            caller_adapter(config).with_context_id(Some(session.to_string()));
+                        let caller = caller_adapter(config)
+                            .with_context_id(Some(session.to_string()))
+                            .with_timeout(timeout);
                         (name, Arc::new(caller))
                     })
                     .collect(),
@@ -634,6 +635,25 @@ mod enabled {
             assert!(error.contains("task rejected\\u{1b}[2J"), "{error}");
             assert!(!error.contains('\u{1b}'), "{error:?}");
             assert!(!path.exists());
+        }
+
+        #[test]
+        fn a_send_to_a_specialist_waits_as_long_as_the_run_does() {
+            let config = || LiveA2ATaskAdapterConfig {
+                endpoint: "http://127.0.0.1:9".to_string(),
+                agent_id: "coordinator".to_string(),
+                local_name: None,
+                peer_agent_id: "ops".to_string(),
+                destination: None,
+                a2a_url: None,
+                a2a_binding: None,
+                peer_did: None,
+                pin_peer_did: false,
+            };
+            for timeout in [Duration::from_secs(45), Duration::from_secs(7200)] {
+                let transport = Slim::new(vec![("ops".to_string(), config())], "s1", timeout);
+                assert_eq!(transport.callers[0].1.timeout(), timeout);
+            }
         }
 
         #[test]
