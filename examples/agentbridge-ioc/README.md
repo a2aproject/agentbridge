@@ -191,10 +191,6 @@ star, and calls each specialist on its own. It takes the task and the **key
 terms**, words the specialists may read differently, and goes through these
 phases, each a question to every specialist:
 
-Use the same terminals as above, with the SLIM node, and **only one protocol at
-a time**: both register an agent under the same SLIM name. Stop the CONCORD
-members first.
-
 | Phase | What the specialists are asked |
 |---|---|
 | `convene` | Who they are: roles, capabilities, what they can reach |
@@ -211,6 +207,10 @@ mistaken for one. The initiator has no model: the key terms come from
 `coordinate.sh accord`, and the checks from the objectives the specialists
 state. It stops at the lock and prints the contract. It does not hand out work.
 
+Use the same terminals as above, with the SLIM node, and **only one protocol at
+a time**: both register an agent under the same SLIM name. Stop the CONCORD
+members first.
+
 **2 to 4. The specialists**, one per terminal, each with the token exported:
 
 ```sh
@@ -222,6 +222,12 @@ state. It stops at the lock and prints the contract. It does not hand out work.
 Each prints a warning (what an initiator sends is read by a local tool), then
 `ready — listening on agntcy/agentbridge/<id>-a2a`. They answer any other
 prompt as usual. Wait for all three.
+
+Each specialist writes a lease in `.tmp/agentbridge-local`, where the initiator
+looks its name up. The sandbox lets every specialist write there, so one could
+rewrite another's lease and get its requests. Their `claude` runs with
+`--print` and no permission granted, so it writes no file; keep that in mind
+before you grant one.
 
 **5. The initiator**, which needs no token:
 

@@ -231,7 +231,7 @@ How ACCORD runs:
   type on the wire for now. A specialist has no reply timeout, as in the
   coordination patterns.
 
-A runnable CONCORD example is in `examples/agentbridge-ioc`.
+A runnable example of CONCORD and ACCORD is in `examples/agentbridge-ioc`.
 
 ## `agentbridge request-invite`
 
