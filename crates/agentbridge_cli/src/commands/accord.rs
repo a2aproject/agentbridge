@@ -40,7 +40,9 @@ mod enabled {
 
     use agentbridge::accord::initiator::{self, Brief, Event, Locked, Specialists};
     use agentbridge::mas::{Epoch, PatternKind};
-    use agentbridge_mas::experiments::{LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig};
+    use agentbridge_mas::experiments::{
+        LiveA2ATaskAdapter, LiveA2ATaskAdapterConfig, LiveTaskDispatchRecord,
+    };
     use agentbridge_mas::{TaskAdapter, TaskEnvelope};
     use serde_json::{json, Value};
 
@@ -69,7 +71,7 @@ mod enabled {
         } = opts;
         // Checked before the run, so a path that cannot be written fails now
         // and not once the specialists have done their work.
-        let mut report = report.map(Report::check).transpose()?;
+        let report = report.map(Report::check).transpose()?;
         let session = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         println!("session={session}");
         check_binding_for_slim_agents(agents, || {
@@ -81,20 +83,31 @@ mod enabled {
             .and_then(|secs| u64::try_from(secs).ok())
             .map_or(DEFAULT_TIMEOUT, Duration::from_secs);
         let transport = Slim::new(peers, &session, timeout);
+        run_with(&transport, &session, goal, &names, key_terms, report)
+    }
 
+    /// The run, once the specialists can be reached.
+    fn run_with(
+        transport: &dyn Specialists,
+        session: &str,
+        goal: &str,
+        names: &[String],
+        key_terms: &[String],
+        mut report: Option<Report<'_>>,
+    ) -> anyhow::Result<()> {
         let locked = initiator::run(
             &Brief {
-                specialists: &names,
+                specialists: names,
                 key_terms,
                 task: goal,
             },
-            &transport,
+            transport,
             &mut |event| println!("{}", describe(&event)),
         )
         .map_err(|e| anyhow::anyhow!(printable(&e.to_string())))?;
         println!("\n{}", summary(&locked));
         if let Some(report) = &mut report {
-            let doc = self::report(&session, goal, &names, key_terms, &locked);
+            let doc = self::report(session, goal, names, key_terms, &locked);
             report.write(&(serde_json::to_string_pretty(&doc)? + "\n"))?;
         }
         Ok(())
@@ -184,9 +197,13 @@ mod enabled {
                 correlation_id: None,
                 body: request.as_bytes().to_vec(),
             })?;
-            // by its id: a send that timed out can still finish after a later one
-            caller
-                .dispatches()?
+            Self::reply_of(caller.dispatches()?, &task_id)
+        }
+
+        /// The reply of the task `task_id`, found by its id: a send that timed
+        /// out can still finish after a later one.
+        fn reply_of(records: Vec<LiveTaskDispatchRecord>, task_id: &str) -> Result<String, String> {
+            records
                 .into_iter()
                 .rev()
                 .find(|record| record.task.task_id == task_id)
@@ -498,6 +515,204 @@ mod enabled {
                 error.contains("failed to write report to /no/such/dir/report.json"),
                 "{error}"
             );
+        }
+
+        /// A transport that answers every request as a cooperative specialist.
+        struct Scripted;
+
+        impl Scripted {
+            /// The list a request carries (`OBJECTIVE_CLAUSES`, ...).
+            fn list_in(request: &str, label: &str) -> Vec<String> {
+                let start = request.find(&format!("{label}: ")).unwrap() + label.len() + 2;
+                let end = start + request[start..].find("\n\n").unwrap();
+                serde_json::from_str(&request[start..end]).unwrap()
+            }
+
+            fn answer(agent: &str, request: &str) -> Result<String, String> {
+                let body = if request.contains("CONVENE_REQUEST") {
+                    json!({"agent": agent, "roles": [agent]})
+                } else if request.contains("FRAME_REQUEST") {
+                    json!({"agent": agent, "atoms": [
+                        {"text": "p95 latency below 200ms", "type": "objective"},
+                        {"text": format!("{agent} owns the rollback"), "type": "constraint"}]})
+                } else if request.contains("GROUND_REQUEST") {
+                    json!({"agent": agent, "units": {"latency": "time taken to answer one request"}})
+                } else if request.contains("CLARIFY_REQUEST") {
+                    json!({"agent": agent, "term": "latency",
+                           "extended_definition": format!("{agent}: time to the last byte"),
+                           "distinguishing_context": format!("measured by {agent}")})
+                } else if request.contains("VERIFY_REQUEST") {
+                    let checks: Vec<Value> = Self::list_in(request, "OBJECTIVE_CLAUSES")
+                        .iter()
+                        .map(|c| json!({"criterion": format!("{agent} checks {c}"), "covers": [c]}))
+                        .collect();
+                    json!({"agent": agent, "holds": [], "checks": if agent == "ops" { checks } else { vec![] }})
+                } else {
+                    return Err(format!("a request nobody knows: {request}"));
+                };
+                // the line a receiver echoes, so the reply is known for its request's
+                Ok(format!("{}\n{body}", request.lines().next().unwrap()))
+            }
+        }
+
+        impl Specialists for Scripted {
+            fn ask(&self, requests: &[(String, String)]) -> Vec<Result<String, String>> {
+                requests
+                    .iter()
+                    .map(|(agent, request)| Self::answer(agent, request))
+                    .collect()
+            }
+        }
+
+        /// A transport that reaches nobody, and says why with a hostile cause.
+        struct Down;
+
+        impl Specialists for Down {
+            fn ask(&self, requests: &[(String, String)]) -> Vec<Result<String, String>> {
+                requests
+                    .iter()
+                    .map(|_| Err("task rejected\u{1b}[2J".to_string()))
+                    .collect()
+            }
+        }
+
+        fn names() -> Vec<String> {
+            vec!["ops".to_string(), "dev".to_string()]
+        }
+
+        #[test]
+        fn a_run_that_locks_is_summarised_and_its_report_written() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("contract.json");
+            let path = path.to_str().unwrap();
+            let report = Report::check(path).unwrap();
+            run_with(
+                &Scripted,
+                "s1",
+                "cut latency",
+                &names(),
+                &["latency".to_string()],
+                Some(report),
+            )
+            .unwrap();
+            let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            assert_eq!(doc["protocol"], "accord");
+            assert_eq!(doc["session"], "s1");
+            assert_eq!(doc["specialists"], json!(["ops", "dev"]));
+            assert_eq!(doc["contract"]["status"], "INTENT-LOCKED");
+        }
+
+        #[test]
+        fn a_run_without_a_report_still_runs() {
+            run_with(
+                &Scripted,
+                "s1",
+                "cut latency",
+                &names(),
+                &["latency".to_string()],
+                None,
+            )
+            .unwrap();
+        }
+
+        #[test]
+        fn a_run_that_fails_reports_a_cause_the_terminal_can_show_and_no_report() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("contract.json");
+            let report = Report::check(path.to_str().unwrap()).unwrap();
+            let error = run_with(
+                &Down,
+                "s1",
+                "cut latency",
+                &names(),
+                &["latency".to_string()],
+                Some(report),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains("specialist 'ops' did not answer"), "{error}");
+            assert!(error.contains("task rejected\\u{1b}[2J"), "{error}");
+            assert!(!error.contains('\u{1b}'), "{error:?}");
+            assert!(!path.exists());
+        }
+
+        #[test]
+        fn a_request_to_a_specialist_with_no_caller_fails_alone() {
+            let transport = Slim::new(Vec::new(), "s1", Duration::from_secs(1));
+            let replies = transport.ask(&[("ops".to_string(), "request".to_string())]);
+            assert_eq!(replies, [Err("no caller for 'ops'".to_string())]);
+        }
+
+        #[test]
+        fn a_specialist_that_cannot_be_reached_is_a_failed_reply() {
+            let config = LiveA2ATaskAdapterConfig {
+                // nothing listens here
+                endpoint: "http://127.0.0.1:9".to_string(),
+                agent_id: "coordinator".to_string(),
+                local_name: None,
+                peer_agent_id: "ops".to_string(),
+                destination: Some("agntcy/agentbridge/ops-a2a".to_string()),
+                a2a_url: None,
+                a2a_binding: None,
+                peer_did: None,
+                pin_peer_did: false,
+            };
+            let transport = Slim::new(
+                vec![("ops".to_string(), config)],
+                "s1",
+                Duration::from_secs(3),
+            );
+            let replies = transport.ask(&[("ops".to_string(), "request".to_string())]);
+            assert_eq!(replies.len(), 1);
+            assert!(replies[0].is_err(), "{replies:?}");
+        }
+
+        #[test]
+        fn a_reply_is_found_by_the_id_of_its_task() {
+            let record = |task_id: &str, response: &str| LiveTaskDispatchRecord {
+                task: TaskEnvelope {
+                    task_id: task_id.to_string(),
+                    pattern: PatternKind::Development,
+                    epoch: Epoch(0),
+                    correlation_id: None,
+                    body: Vec::new(),
+                },
+                response: response.to_string(),
+                elapsed_ms: 0.0,
+            };
+            // accord-0 timed out and finished after accord-1 did
+            let records = vec![record("accord-1", "second"), record("accord-0", "first")];
+            assert_eq!(
+                Slim::reply_of(records.clone(), "accord-0"),
+                Ok("first".to_string())
+            );
+            assert_eq!(
+                Slim::reply_of(records.clone(), "accord-1"),
+                Ok("second".to_string())
+            );
+            assert_eq!(
+                Slim::reply_of(records, "accord-2"),
+                Err("the task left no reply".to_string())
+            );
+        }
+
+        #[test]
+        fn a_report_that_cannot_be_opened_or_written_is_an_error() {
+            let dir = tempfile::tempdir().unwrap();
+            // a directory is neither a file to append to nor a missing one
+            let error = Report::check(dir.path().to_str().unwrap())
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.contains("failed to write report to"), "{error}");
+
+            let inner = dir.path().join("inner");
+            std::fs::create_dir(&inner).unwrap();
+            let path = inner.join("contract.json");
+            let mut report = Report::check(path.to_str().unwrap()).unwrap();
+            std::fs::remove_dir_all(&inner).unwrap();
+            let error = report.write("{}\n").unwrap_err().to_string();
+            assert!(error.contains("failed to write report to"), "{error}");
         }
 
         #[test]
