@@ -117,6 +117,7 @@ pub fn register(opts: MemberOptions<'_>) -> anyhow::Result<()> {
 
     let config = collaborate_config(&id, &id, endpoint, opts.peers)?;
     let channel = CollaborateChannel::connect(config).map_err(|e| anyhow!("{e}"))?;
+    let stopping = channel.stopping();
     println!("Joined the CONCORD group as {id}; waiting for a run. Press Ctrl-C to stop.");
     let mut node = Node::new(
         Agent::new(&id)?,
@@ -125,7 +126,7 @@ pub fn register(opts: MemberOptions<'_>) -> anyhow::Result<()> {
         node_config(),
     );
     node.observe(move |event| log_event(event, opts.verbose));
-    stop_on_signal(node.stop_flag(), adapter);
+    stop_on_signal(node.stop_flag(), stopping, adapter);
     match node.run() {
         Ok(report) => finish(&report, None),
         Err(NodeError::Stopped) => {
@@ -142,9 +143,13 @@ fn log_event(event: &Event, verbose: bool) {
     eprintln!("{}", event_line(event, verbose));
 }
 
-/// On Ctrl-C or SIGTERM, tell the node to stop and kill the harness call
-/// in flight, so that no child outlives the agent.
-fn stop_on_signal(stop: Arc<AtomicBool>, adapter: Arc<dyn CliAdapter>) {
+/// On Ctrl-C or SIGTERM, tell the node and its channel to stop and kill the
+/// harness call in flight, so that no child outlives the agent.
+fn stop_on_signal(
+    stop: Arc<AtomicBool>,
+    stopping: Arc<AtomicBool>,
+    adapter: Arc<dyn CliAdapter>,
+) {
     let on_stop = Arc::clone(&stop);
     let for_adapter = Arc::clone(&adapter);
     let spawned = std::thread::Builder::new()
@@ -158,6 +163,7 @@ fn stop_on_signal(stop: Arc<AtomicBool>, adapter: Arc<dyn CliAdapter>) {
             };
             runtime.block_on(wait_for_signal());
             on_stop.store(true, Ordering::SeqCst);
+            stopping.store(true, Ordering::SeqCst);
             for_adapter.kill_in_flight();
             eprintln!("Stopping. Press Ctrl-C again to quit at once.");
             // telling the group waits on the SLIM node, which may be gone
