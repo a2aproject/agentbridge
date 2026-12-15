@@ -36,7 +36,8 @@ def main() -> int:
     vulns = (report.get("vulnerabilities") or {}).get("list") or []
     warnings = report.get("warnings") or {}
 
-    rows = ["## cargo audit"]
+    label = f" ({sys.argv[2]})" if len(sys.argv) > 2 else ""
+    rows = [f"## cargo audit{label}"]
     if not vulns:
         rows.append("")
         rows.append("No vulnerabilities.")
