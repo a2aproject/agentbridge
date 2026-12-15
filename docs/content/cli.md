@@ -245,7 +245,7 @@ How ACCORD runs:
   or is refused by the library is asked for once more; a second failure ends
   the run.
 
-A runnable CONCORD example is in `examples/agentbridge-ioc`.
+A runnable example of CONCORD and ACCORD is in `examples/agentbridge-ioc`.
 
 ## `agentbridge request-invite`
 
