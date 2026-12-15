@@ -1477,7 +1477,7 @@ mod tests {
                 origin: None,
                 hops: 0,
             },
-            Duration::from_secs(1),
+            Some(Duration::from_secs(1)),
             |_, _| announced.set(true),
         )
         .unwrap_err()
@@ -1569,7 +1569,7 @@ mod tests {
             None,
             None,
             None,
-            Duration::from_secs(60),
+            Some(Duration::from_secs(60)),
             &[],
         )
         .unwrap_err()
