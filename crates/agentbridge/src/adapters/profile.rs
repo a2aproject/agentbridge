@@ -3198,7 +3198,7 @@ fi
 
     #[test]
     fn opening_a_profile_adapter_refuses_a_bad_extra_args_value() {
-        let _env = EnvVar::set("CLAUDE_CODE_ARGS", "--model 'oops");
+        let _env = EnvVar::set("CLAUDE_CODE_ARGS", "--model \"oops");
         let err = match open_profile_adapter("claude-code") {
             Err(err) => err.to_string(),
             Ok(_) => panic!("an unbalanced quote opened an adapter"),
