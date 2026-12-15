@@ -254,6 +254,7 @@ impl LiveA2ATaskAdapter {
         message.contains("Session handshake failed")
             || message.contains("failed to add participant to session")
             || message.contains("Connection refused")
+            || message.contains("actively refused")
             || message.contains("data plane is shutting down")
             || message.contains("Session already closed")
             || message.contains("Session closed")
@@ -1293,6 +1294,9 @@ mod transport_tests {
         ));
         assert!(LiveA2ATaskAdapter::is_transient_dispatch_error(
             "Connection refused"
+        ));
+        assert!(LiveA2ATaskAdapter::is_transient_dispatch_error(
+            "No connection could be made because the target machine actively refused it. (os error 10061)"
         ));
         assert!(!LiveA2ATaskAdapter::is_transient_dispatch_error(
             "invalid SLIM name"
