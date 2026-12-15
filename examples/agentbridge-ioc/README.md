@@ -224,8 +224,8 @@ members first.
 ```
 
 Each prints a warning (what an initiator sends is read by a local tool), then
-`ready — listening on agntcy/agentbridge/<id>-a2a`. They answer any other
-prompt as usual. Wait for all three.
+`ready — listening on agntcy/agentbridge/z6Mk…-a2a`, the SLIM name of its DID.
+They answer any other prompt as usual. Wait for all three.
 
 Each specialist writes a lease in `.tmp/agentbridge-local`, where the initiator
 looks its name up. The sandbox lets every specialist write there, so one could
