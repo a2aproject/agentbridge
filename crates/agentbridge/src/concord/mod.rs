@@ -1,0 +1,23 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// Copyright A2A Contributors (https://github.com/a2aproject)
+// SPDX-License-Identifier: Apache-2.0
+
+//! CONCORD negotiation between agents over an A2A group.
+//!
+//! It builds on the `ioc-concord` library:
+//!
+//! - [`binding`] is how a CONCORD message sits in an A2A message. The media
+//!   type and the skill are the library's.
+//! - [`node`] runs the state machine for one agent, with a harness as its
+//!   model.
+//! - [`reply`] turns what the harness writes into a call the library accepts.
+//! - [`channel`] is the broadcast channel a node talks through.
+
+/// The CONCORD library the node is built on, so that a caller uses the
+/// version this crate is pinned to.
+pub use ioc_concord;
+
+pub mod binding;
+pub mod channel;
+pub mod node;
+pub mod reply;
