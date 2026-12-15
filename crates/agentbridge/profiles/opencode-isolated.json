@@ -24,7 +24,8 @@
       "XDG_DATA_HOME": "{config_root}/.local/share",
       "XDG_STATE_HOME": "{config_root}/.local/state",
       "XDG_CACHE_HOME": "{config_root}/.cache"
-    }
+    },
+    "refuse_args": ["--server"]
   },
   "provision": { "skills": { "dir": "{config_root}/.config/opencode/skills" } },
   "execute": {

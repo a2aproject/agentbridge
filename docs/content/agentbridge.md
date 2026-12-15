@@ -99,15 +99,40 @@ the operator's Goose provider files are copied onto that process.
 Each bundled profile takes extra harness flags from an environment variable,
 shared by its plain and `-isolated` variants: `CLAUDE_CODE_ARGS`,
 `COPILOT_ARGS`, `CODEX_ARGS`, `CURSOR_AGENT_ARGS`, `GOOSE_ARGS` and
-`OPENCODE_ARGS`. The value is split as a shell would split it, so quote a
-value with spaces (`CLAUDE_CODE_ARGS='--disallowedTools "Bash(git push:*)"'`);
-an unbalanced quote is an error, and a backslash escapes the next character.
+`OPENCODE_ARGS`. The value is split the way the host's shell reads a command
+line, so quote a value with spaces
+(`CLAUDE_CODE_ARGS='--disallowedTools "Bash(git push:*)"'`). Spaces, tabs and
+line breaks (CR, LF, VT, FF) separate arguments.
+
+- **Linux and macOS:** POSIX shell rules. Single and double quotes group, and a
+  backslash escapes the next character, so write `\\` for a literal backslash.
+  A trailing backslash, an unbalanced quote and an unquoted word starting with
+  `#` (a shell reads the rest of the line as a comment) are errors.
+- **Windows:** double quotes group, and a backslash is literal unless it comes
+  before a double quote, so `--add-dir C:\Users\me\work` keeps its path.
+  `\"` is a literal quote, and `#` and single quotes are ordinary characters.
+
 The flags go where the harness reads them as its own, before a positional
 prompt. For example, `CLAUDE_CODE_ARGS="--disallowedTools Task"` keeps a Claude
-Code listener from starting subagents. An `-isolated` profile refuses a value
-that repeats a flag it sets to run isolated, such as `--setting-sources` or
-`--strict-mcp-config` for `claude-code-isolated`, and `register` exits at
-startup.
+Code listener from starting subagents.
+
+An `-isolated` profile refuses a value that contains a flag that would undo its
+isolation, as `--flag`, `--flag=value` or `-Xvalue`: the flags in the profile's
+`isolation.args`, and those in its `isolation.refuse_args`, which load
+configuration from outside the per-run config root.
+
+| Profile | Refused |
+| --- | --- |
+| `claude-code-isolated` | `--strict-mcp-config`, `--setting-sources`, `--settings`, `--agents`, `--plugin-dir`, `--plugin-url`, `--add-dir` |
+| `copilot-isolated` | `--add-dir`, `--additional-mcp-config`, `--extension-preload`, `--plugin-dir` |
+| `opencode-isolated` | `--server` |
+
+The other isolated profiles isolate through the environment alone and refuse
+nothing. The variable is shared with the plain profile, which has no isolation to
+undo: set it only in the environment of the listener that uses that profile.
+`register`, `coordinate`, `handoff` and `coordinate --protocol concord` check
+the value when they open the harness, before they contact anything, and exit if
+it does not parse or is refused.
 
 Outbound A2A text is wrapped in a DID-proof envelope. Unsigned inbound parks
 as `AUTH_REQUIRED` (re-prove / ask / deny); a forged DID is rejected.
