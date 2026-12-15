@@ -289,10 +289,17 @@ can't sign a task of its own. Start the listener with
   signed as its agent and the harness gets the peer's reply, so skills that call
   `agentbridge delegate` work unchanged. `--a2a-url`, `--a2a-binding`,
   `--binding` and `--human-key` are refused there, and so are `--agent-id`,
-  `--endpoint` and `--runtime` given on the command line: the listener picks
-  the agent, its SLIM node, the address and the human binding. The listener
+  `--endpoint`, `--runtime` and `--timeout` given on the command line: the
+  listener picks the agent, its SLIM node, the address, the human binding and
+  how long to wait. The listener
   logs a send that goes without a human binding, and escapes what the harness
   or a lease gives before printing it.
+- Every send the listener makes (this one, an automatic `NEXT` handoff, and
+  `handoff`, `coordinate` and `request-invite` run on the host) waits 30 minutes
+  for the peer's answer. `AGENTBRIDGE_SEND_TIMEOUT_SECS` changes that, at most
+  to a year; a zero or non-numeric value is ignored with a warning. A peer that
+  does not answer in time fails the send with `no answer from <peer> within <N>
+  s`, and its task is not cancelled.
 - The listener sends only to the DIDs in `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
   (comma-separated); unset, it sends to no one. `--to` may name a listener on
   this host, whose lease gives the DID, but the list holds DIDs only: the
