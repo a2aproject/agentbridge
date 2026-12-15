@@ -298,11 +298,12 @@ can't sign a task of its own. Start the listener with
   the agent, its SLIM node, the address and the human binding. The listener
   logs a send that goes without a human binding, and escapes what the harness
   or a lease gives before printing it.
-- The listener sends only to the DIDs in `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
+- The listener sends only to the `did:key`s in `AGENTBRIDGE_HARNESS_DELEGATE_PEERS`
   (comma-separated); unset, it sends to no one. `--to` may name a listener on
-  this host, whose lease gives the DID, but the list holds DIDs only: the
-  harness can write the leases, and the listener's startup line says when it
-  skipped an entry that isn't one. Under closed admission a peer must be in
+  this host, whose lease gives the DID, but the list holds `did:key`s only: the
+  harness can write the leases, a send is pinned to the key a `did:key`
+  carries, and the listener's startup line says when it skipped an entry that
+  isn't one. Under closed admission a peer must be in
   `SLIM_MEMBER_DIDS` too, and the startup line says how many on the list
   aren't. It sends over SLIM only,
   through its own SLIM node, whatever node a lease or dir-runtime names: the
