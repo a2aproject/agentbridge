@@ -18,7 +18,7 @@
 
 use std::fmt;
 
-use ioc_accord::ingest::parse_responses;
+use ioc_accord::ingest::{ingest_verify, parse_responses};
 use ioc_accord::py;
 use ioc_accord::session::{InitArgs, Session};
 use serde_json::Value;
@@ -128,9 +128,16 @@ fn record(session: &mut Session, phase: &str, agent: &str, text: &str) -> Result
         Some(named) if named != agent => {
             Err(format!("the reply from {agent} names agent '{named}' instead"))
         }
-        _ => session
-            .handle(agent, text, None, None)
-            .map_err(|error| error.to_string()),
+        _ => {
+            // the VERIFY merge reads every reply only once the last has come
+            if phase == "verify" {
+                ingest_verify(&[Value::String(text.to_string())])
+                    .map_err(|error| format!("the reply from {agent} can't be read: {error}"))?;
+            }
+            session
+                .handle(agent, text, None, None)
+                .map_err(|error| error.to_string())
+        }
     }
 }
 
@@ -313,6 +320,8 @@ mod tests {
         Prose,
         /// No reply comes.
         Fails,
+        /// The reply's `holds` is not a list.
+        BadHolds,
     }
 
     impl Script {
@@ -378,6 +387,7 @@ mod tests {
             };
             match fault {
                 Some(Wrong::Names(other)) => body["agent"] = json!(other),
+                Some(Wrong::BadHolds) => body["holds"] = json!(5),
                 Some(Wrong::Prose) => {
                     let line = request.lines().next().unwrap();
                     return Ok(format!("{line}\n\nI had a look and it all seems fine."));
@@ -650,6 +660,23 @@ mod tests {
         assert!(again[0].starts_with("ops: "), "{again:?}");
         assert!(again[0].contains("GROUND needs"), "{again:?}");
         assert_eq!(script.times_asked("ops", "GROUND_REQUEST"), 2);
+    }
+
+    #[test]
+    fn a_verify_reply_that_cannot_be_merged_is_asked_again_of_its_sender() {
+        // ops replies first; the merge only runs on dev's reply
+        let script = Script::with(vec![Fault {
+            agent: "ops",
+            request: "VERIFY_REQUEST",
+            wrong: Wrong::BadHolds,
+            times: 1,
+        }]);
+        let (locked, again) = run_asking_again(&script);
+        assert_eq!(locked.unwrap().contract["status"], "INTENT-LOCKED");
+        assert_eq!(again.len(), 1, "{again:?}");
+        assert!(again[0].starts_with("ops: "), "{again:?}");
+        assert_eq!(script.times_asked("ops", "VERIFY_REQUEST"), 2);
+        assert_eq!(script.times_asked("dev", "VERIFY_REQUEST"), 1);
     }
 
     #[test]
