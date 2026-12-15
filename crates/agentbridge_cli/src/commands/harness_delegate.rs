@@ -1517,9 +1517,15 @@ mod tests {
         let mut got = Vec::new();
         theirs.read_to_end(&mut got).unwrap();
         assert_eq!(got, b"{}\n");
+        // The rest needs a write that waits for the reader: Windows takes a
+        // whole 1 MiB answer at once, so the socket is filled first.
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        if !fill(&ours) {
+            eprintln!("skipped: the socket took {FILL_CAP} bytes without making a write wait");
+            return;
+        }
         // Read a byte at a time: refused at the deadline, well before the
         // reader stops.
-        let (ours, mut theirs) = UnixStream::pair().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let trickle = std::thread::spawn({
             let stop = Arc::clone(&stop);
@@ -1540,9 +1546,10 @@ mod tests {
         stop.store(true, Ordering::SeqCst);
         drop(ours);
         trickle.join().unwrap();
-        // The task ending stops a write under way.
+        // The task ending stops a write waiting for the reader.
         let ended = Arc::new(AtomicBool::new(false));
         let (ours, _theirs) = UnixStream::pair().unwrap();
+        assert!(fill(&ours));
         let ender = std::thread::spawn({
             let ended = Arc::clone(&ended);
             move || {
@@ -1559,4 +1566,24 @@ mod tests {
         ender.join().unwrap();
     }
 
+    /// Most a test fills a socket with, waiting for a write to block.
+    const FILL_CAP: usize = 64 << 20;
+
+    /// Write to `stream` until a write would wait for the reader, so the
+    /// next one does; `false` if it took [`FILL_CAP`] bytes without that.
+    fn fill(mut stream: &UnixStream) -> bool {
+        use std::io::Write as _;
+        stream.set_nonblocking(true).unwrap();
+        let chunk = [0u8; 64 << 10];
+        let mut written = 0;
+        while written < FILL_CAP {
+            match stream.write(&chunk) {
+                Ok(n) => written += n,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return true,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => panic!("couldn't fill the socket: {e}"),
+            }
+        }
+        false
+    }
 }
