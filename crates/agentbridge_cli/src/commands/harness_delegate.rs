@@ -636,7 +636,9 @@ fn answer_connection(stream: UnixStream, task: &Task) {
 }
 
 /// Write `answer` whole, within `timeout` however slowly the harness reads
-/// it, and only while the task runs.
+/// it. Once the task has ended it no longer waits for the harness to read,
+/// but what goes through at once is still written: an answer that fits the
+/// socket's buffer arrives, such as the refusal that says the task ended.
 fn write_answer(
     mut stream: &UnixStream,
     answer: &[u8],
@@ -655,13 +657,6 @@ fn write_answer(
     // Doubled, up to IO_POLL, while the harness reads nothing.
     let mut pause = WRITE_PAUSE;
     while !rest.is_empty() {
-        if ended.load(Ordering::SeqCst) {
-            return Err(TASK_ENDED.to_string());
-        }
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            return Err(format!("the answer was not read within {timeout:?}"));
-        }
         match stream.write(rest) {
             Ok(0) => return Err("the harness stopped reading the answer".to_string()),
             Ok(n) => {
@@ -670,6 +665,13 @@ fn write_answer(
             }
             Err(e) if e.kind() == Interrupted => {}
             Err(e) if e.kind() == WouldBlock => {
+                if ended.load(Ordering::SeqCst) {
+                    return Err(TASK_ENDED.to_string());
+                }
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    return Err(format!("the answer was not read within {timeout:?}"));
+                }
                 std::thread::sleep(pause.min(left));
                 pause = (pause * 2).min(IO_POLL);
             }
@@ -811,6 +813,13 @@ fn ask(socket: &Path, request: &Request) -> Result<Answer, String> {
     BufReader::new(&stream)
         .read_line(&mut reply)
         .map_err(|e| format!("couldn't read the listener's answer: {e}"))?;
+    // An answer ends in a newline. Without one the listener stopped writing
+    // it, as it does when the task ends while the harness waits.
+    if !reply.ends_with('\n') {
+        return Err("the listener closed without a whole answer (the task it was started for \
+                    may have ended), so the send may have gone through"
+            .to_string());
+    }
     serde_json::from_str(&reply).map_err(|e| format!("the listener's answer isn't one: {e}"))
 }
 
@@ -1315,6 +1324,9 @@ mod tests {
         for (name, reply, expected) in [
             ("utf8", b"\xff\n".to_vec(), "couldn't read the listener's answer"),
             ("json", b"not json\n".to_vec(), "the listener's answer isn't one"),
+            // Closed before the whole answer: the task ended while it waited.
+            ("none", Vec::new(), "closed without a whole answer"),
+            ("cut", br#"{"refused":"#.to_vec(), "closed without a whole answer"),
         ] {
             let path = root.0.join(name);
             let listener = fake_listener(&path, reply);
@@ -1496,6 +1508,15 @@ mod tests {
         write_answer(&ours, &answer, &running, Duration::from_secs(30)).unwrap();
         drop(ours);
         assert_eq!(reader.join().unwrap().unwrap(), answer.len());
+        // After the task has ended, an answer that goes through at once is
+        // still written.
+        let ended = AtomicBool::new(true);
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        write_answer(&ours, b"{}\n", &ended, Duration::from_secs(30)).unwrap();
+        drop(ours);
+        let mut got = Vec::new();
+        theirs.read_to_end(&mut got).unwrap();
+        assert_eq!(got, b"{}\n");
         // Read a byte at a time: refused at the deadline, well before the
         // reader stops.
         let (ours, mut theirs) = UnixStream::pair().unwrap();
@@ -1537,4 +1558,5 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
         ender.join().unwrap();
     }
+
 }
