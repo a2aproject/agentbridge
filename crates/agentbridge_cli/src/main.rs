@@ -752,9 +752,17 @@ const LISTENER_FLAGS: &[(&str, &str)] = &[
     ("a2a_binding", "--a2a-binding"),
     ("admission_policy", "--admission-policy"),
     ("dir_publish", "--dir-publish"),
+    ("dir_server", "--dir-server"),
+    ("gh_token", "--gh-token"),
     ("dir_announce", "--dir-announce"),
+    ("dir_announce_dir", "--dir-announce-dir"),
     ("card_listen", "--card-listen"),
     ("record", "--record"),
+    ("record_server", "--record-server"),
+    ("record_oidc_issuer", "--record-oidc-issuer"),
+    ("record_oidc_subject", "--record-oidc-subject"),
+    ("oasf_schema_url", "--oasf-schema-url"),
+    ("oasf_schema_version", "--oasf-schema-version"),
     ("source_record", "--source-record"),
     ("no_source_record", "--no-source-record"),
     ("skills", "--skill"),
@@ -1615,6 +1623,9 @@ mod tests {
             ["--a2a-binding", "jsonrpc"],
             ["--a2a-listen", "127.0.0.1:9000"],
             ["--record", "some-record"],
+            ["--record-server", "localhost:8888"],
+            ["--dir-announce-dir", "runtime"],
+            ["--oasf-schema-version", "0.8.0"],
         ] {
             assert_eq!(concord_refuses(Cli::command(), &flag), [flag[0]]);
         }

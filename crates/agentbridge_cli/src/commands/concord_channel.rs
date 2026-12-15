@@ -15,6 +15,7 @@
 //! when that sender is the member it names (see [`Senders`]).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -40,6 +41,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// sent, beyond the time limit of one Collaborate call, which the last of
 /// them may take in full.
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long `flush` waits once the member is stopping: long enough to tell
+/// the group it left, not to wait out a call.
+const STOP_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The most characters of a dropped message's `from=` that reach the log.
 const MAX_LOGGED_FROM_CHARS: usize = 64;
@@ -167,6 +172,8 @@ pub struct CollaborateChannel {
     failed: Arc<Mutex<Option<String>>>,
     /// How long `flush` waits for `drained`.
     flush_wait: Duration,
+    /// Set when the member is stopping, so `flush` doesn't wait long.
+    stopping: Arc<AtomicBool>,
 }
 
 impl CollaborateChannel {
@@ -203,7 +210,14 @@ impl CollaborateChannel {
             drained,
             failed,
             flush_wait,
+            stopping: Arc::default(),
         })
+    }
+
+    /// Set this when the member is stopping: dropping the channel then waits
+    /// at most a few seconds for what is still queued.
+    pub fn stopping(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.stopping)
     }
 
     fn take_failure(&self) -> Option<String> {
@@ -220,7 +234,12 @@ impl CollaborateChannel {
     pub fn flush(&mut self) -> Result<(), String> {
         // closing the queue lets the thread send what is left and say so
         self.outbound = None;
-        if self.drained.recv_timeout(self.flush_wait).is_err() {
+        let wait = if self.stopping.load(Ordering::SeqCst) {
+            self.flush_wait.min(STOP_FLUSH_TIMEOUT)
+        } else {
+            self.flush_wait
+        };
+        if self.drained.recv_timeout(wait).is_err() {
             return Err("the last messages were not all sent in time".to_string());
         }
         self.take_failure().map_or(Ok(()), Err)
@@ -462,6 +481,7 @@ pub(crate) mod tests {
             drained,
             failed: Arc::default(),
             flush_wait: FLUSH_TIMEOUT,
+            stopping: Arc::default(),
         };
         (channel, inbound_tx, drained_tx, outbound_rx)
     }
@@ -580,6 +600,16 @@ pub(crate) mod tests {
             Duration::from_secs(30) + FLUSH_TIMEOUT
         );
         assert_eq!(flush_wait(None), FLUSH_TIMEOUT);
+    }
+
+    #[test]
+    fn a_member_that_is_stopping_does_not_wait_out_a_call() {
+        let (mut channel, _inbound, _drained, _queue) = unconnected();
+        channel.flush_wait = Duration::from_secs(600);
+        channel.stopping().store(true, Ordering::SeqCst);
+        let started = Instant::now();
+        assert!(channel.flush().is_err());
+        assert!(started.elapsed() < Duration::from_secs(60));
     }
 
     #[test]
