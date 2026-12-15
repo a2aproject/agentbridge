@@ -271,6 +271,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn open_peer_refuses_a_bad_extra_args_value() {
+        let _env = crate::commands::ScopedEnv::set("COPILOT_ARGS", "--model \"oops");
+        let err = open_peer("copilot", "127.0.0.1:47357")
+            .err()
+            .expect("unbalanced quote")
+            .to_string();
+        assert!(err.contains("COPILOT_ARGS has an unbalanced quote"), "{err}");
+    }
+
+    #[test]
     fn open_peer_accepts_native_and_slim_specs() {
         let _env = crate::commands::AdmissionEnv::closed("did:key:zMember");
         let claude = open_peer("claude-code", "127.0.0.1:47357").expect("claude");

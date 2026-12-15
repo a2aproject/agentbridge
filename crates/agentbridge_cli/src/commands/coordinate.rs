@@ -1726,6 +1726,19 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_extra_args_value_is_refused_before_a_member_is_built() {
+        let _env = crate::commands::ScopedEnv::set("CODEX_ARGS", "--model \"oops");
+        let specs = vec!["codex".to_string()];
+        let err = build_agents_with(&specs, "127.0.0.1:47357", "test-session", |_, _| None)
+            .err()
+            .expect("unbalanced quote");
+        assert!(
+            err.to_string().contains("CODEX_ARGS has an unbalanced quote"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn build_agents_refuses_a_slim_spec_without_a_peer_did_under_open_admission() {
         let specs = vec![
             "claude-code".to_string(),
