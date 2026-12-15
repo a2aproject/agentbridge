@@ -77,7 +77,12 @@
         "args": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Put before `execute.args`; `{config_root}` is substituted."
+          "description": "Put before `execute.args`; `{config_root}` is substituted. The profile's extra-args variable may not repeat these flags."
+        },
+        "refuse_args": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Flags the profile's extra-args variable may not contain, besides those in `args`: each loads configuration from outside `{config_root}`. `--flag=value` and `-Xvalue` count as the flag."
         },
         "max_root_len": {
           "type": "integer",

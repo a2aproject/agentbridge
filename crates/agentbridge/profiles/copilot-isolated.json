@@ -27,7 +27,8 @@
       "LOCALAPPDATA": "{config_root}/AppData/Local",
       "XDG_CONFIG_HOME": "{config_root}/.config",
       "COPILOT_HOME": "{config_root}/.copilot"
-    }
+    },
+    "refuse_args": ["--add-dir", "--additional-mcp-config", "--extension-preload", "--plugin-dir"]
   },
   "extra_args_env": "COPILOT_ARGS",
   "provision": { "skills": { "dir": "{config_root}/.copilot/skills" } },

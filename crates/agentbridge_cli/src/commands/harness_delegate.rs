@@ -413,7 +413,7 @@ impl Task {
                 origin: self.inbound.origin.clone(),
                 hops: self.inbound.hops + 1,
             },
-            agentbridge_mas::experiments::DEFAULT_SEND_TIMEOUT,
+            None,
             |_, _| {},
         );
         match delivered {
@@ -1096,6 +1096,10 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.ends_with("drop --runtime, --a2a-url"), "{err}");
+        let err = refuse_listener_owned_flags(&["--timeout"])
+            .unwrap_err()
+            .to_string();
+        assert!(err.ends_with("drop --timeout"), "{err}");
     }
 
     #[test]

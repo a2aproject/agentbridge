@@ -119,6 +119,7 @@ pub fn open_profile_adapter(
     };
     match load_profile(id)? {
         Some(profile) => {
+            profile.extra_args().map_err(CliAdapterError::Subprocess)?;
             let label = profile.id.clone();
             Ok(Some((label, ProfileAdapter::new(profile, work_dir))))
         }
@@ -206,6 +207,10 @@ pub struct IsolationSpec {
     /// Put before the profile's `execute.args`; `{config_root}` is substituted.
     #[serde(default)]
     pub args: Vec<String>,
+    /// Flags extra args may not repeat, besides those in `args`: each loads
+    /// configuration from outside `{config_root}`.
+    #[serde(default)]
+    pub refuse_args: Vec<String>,
     /// Longest config root path the harness works with: cursor-agent puts
     /// per-project state under its data directory only while the path stays
     /// short, and falls back to a shared `/tmp/.cursor` otherwise.
@@ -233,21 +238,37 @@ impl CliProfile {
         self.isolation.is_some()
     }
 
-    /// The arguments its `extra_args_env` variable adds, split as a shell
-    /// would. An unbalanced quote is an error, and so is repeating a flag the
-    /// `isolation` section sets, which would undo the isolation.
+    /// The arguments its `extra_args_env` variable adds, split as the host's
+    /// shell would. An unbalanced quote is an error, and so is repeating a
+    /// flag the `isolation` section sets or refuses, which would undo the
+    /// isolation.
     pub fn extra_args(&self) -> Result<Vec<String>, String> {
         let Some(var) = self.extra_args_env.as_deref() else {
             return Ok(Vec::new());
         };
-        let extra = split_extra_args(var, std::env::var(var).ok().as_deref())?;
+        let raw = match std::env::var(var) {
+            Ok(raw) => Some(raw),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(format!("{var} is not valid UTF-8"));
+            }
+        };
+        let extra = split_extra_args(var, raw.as_deref(), ArgSyntax::native())?;
         if let Some(flag) = self
             .isolation
             .as_ref()
-            .and_then(|isolation| repeated_isolation_flag(isolation, &extra))
+            .and_then(|isolation| refused_flag(isolation, &extra))
         {
+            let scope = match self.id.strip_suffix("-isolated") {
+                Some(plain) => format!(
+                    "; or set {var} only in the environment of a '{plain}' listener, \
+                     which has no isolation to undo"
+                ),
+                None => String::new(),
+            };
             return Err(format!(
-                "{var} repeats {flag}, which profile '{}' sets to run isolated; drop it from {var}",
+                "{var} contains {flag}, which would undo the isolation of profile '{}'; \
+                 drop it{scope}",
                 self.id
             ));
         }
@@ -789,30 +810,172 @@ pub fn render_argv(
     ))
 }
 
-/// The arguments an `extra_args_env` value adds, split as a shell would: unset,
-/// empty or blank adds none, and an unbalanced quote is an error.
-fn split_extra_args(var: &str, raw: Option<&str>) -> Result<Vec<String>, String> {
-    match raw {
-        None => Ok(Vec::new()),
-        Some(raw) => shlex::split(raw).ok_or_else(|| format!("{var} has an unbalanced quote")),
+/// How an `extra_args_env` value is split into arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArgSyntax {
+    /// A POSIX shell's quoting.
+    Posix,
+    /// Double quotes group and a backslash is literal unless it precedes one,
+    /// as `CommandLineToArgvW` reads a command line, so a path keeps its
+    /// backslashes.
+    Windows,
+}
+
+impl ArgSyntax {
+    fn native() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else {
+            Self::Posix
+        }
     }
 }
 
-/// The first flag of `isolation` that `extra` repeats, bare or as `--flag=value`.
-fn repeated_isolation_flag<'a>(isolation: &'a IsolationSpec, extra: &[String]) -> Option<&'a str> {
+const UNBALANCED: &str = "has an unbalanced quote";
+const TRAILING_BACKSLASH: &str =
+    "ends in a backslash that escapes nothing; double it, or quote the value";
+const COMMENT: &str =
+    "has an unquoted word starting with '#', which a shell reads as a comment; quote it";
+
+fn is_separator(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
+}
+
+/// The arguments an `extra_args_env` value adds: unset, empty or blank adds
+/// none, and a value that no shell would read the way it looks is an error.
+fn split_extra_args(
+    var: &str,
+    raw: Option<&str>,
+    syntax: ArgSyntax,
+) -> Result<Vec<String>, String> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    match syntax {
+        ArgSyntax::Posix => split_posix(raw),
+        ArgSyntax::Windows => split_windows(raw),
+    }
+    .map_err(|problem| format!("{var} {problem}"))
+}
+
+/// Shell words, after the separators `shlex` doesn't know (CR, VT, FF) are
+/// spaces and the two things it would swallow are errors: an unquoted word
+/// starting with `#`, which it reads as a comment, and a backslash with
+/// nothing to escape.
+fn split_posix(raw: &str) -> Result<Vec<String>, &'static str> {
+    let mut text = String::with_capacity(raw.len());
+    let mut quote = None;
+    let mut word_start = true;
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some('\'') => {
+                word_start = false;
+                if c == '\'' {
+                    quote = None;
+                }
+                text.push(c);
+            }
+            Some(_) => {
+                word_start = false;
+                text.push(c);
+                match c {
+                    '"' => quote = None,
+                    '\\' => text.push(chars.next().ok_or(UNBALANCED)?),
+                    _ => {}
+                }
+            }
+            None => {
+                let at_start = std::mem::replace(&mut word_start, is_separator(c));
+                match c {
+                    '#' if at_start => return Err(COMMENT),
+                    '\\' => {
+                        text.push(c);
+                        text.push(chars.next().ok_or(TRAILING_BACKSLASH)?);
+                    }
+                    '\'' | '"' => {
+                        quote = Some(c);
+                        text.push(c);
+                    }
+                    '\r' | '\x0b' | '\x0c' => text.push(' '),
+                    _ => text.push(c),
+                }
+            }
+        }
+    }
+    if quote.is_some() {
+        return Err(UNBALANCED);
+    }
+    shlex::split(&text).ok_or(UNBALANCED)
+}
+
+fn split_windows(raw: &str) -> Result<Vec<String>, &'static str> {
+    let mut args = Vec::new();
+    let mut word = String::new();
+    let mut in_word = false;
+    let mut quoted = false;
+    let mut backslashes = 0;
+    for c in raw.chars() {
+        match c {
+            '\\' => {
+                backslashes += 1;
+                in_word = true;
+            }
+            '"' => {
+                word.push_str(&"\\".repeat(backslashes / 2));
+                if backslashes % 2 == 1 {
+                    word.push('"');
+                } else {
+                    quoted = !quoted;
+                }
+                backslashes = 0;
+                in_word = true;
+            }
+            _ => {
+                word.push_str(&"\\".repeat(backslashes));
+                backslashes = 0;
+                if !quoted && is_separator(c) {
+                    if in_word {
+                        args.push(std::mem::take(&mut word));
+                        in_word = false;
+                    }
+                } else {
+                    word.push(c);
+                    in_word = true;
+                }
+            }
+        }
+    }
+    word.push_str(&"\\".repeat(backslashes));
+    if quoted {
+        return Err(UNBALANCED);
+    }
+    if in_word {
+        args.push(word);
+    }
+    Ok(args)
+}
+
+/// The flag a token names: `--flag=value` is `--flag`, and `-Xvalue` is `-X`.
+fn flag_name(token: &str) -> &str {
+    if token.starts_with("--") {
+        return token.split('=').next().unwrap_or(token);
+    }
+    match token.char_indices().nth(2) {
+        Some((end, _)) if token.starts_with('-') => &token[..end],
+        _ => token,
+    }
+}
+
+/// The first flag `isolation` sets or refuses that `extra` repeats.
+fn refused_flag<'a>(isolation: &'a IsolationSpec, extra: &[String]) -> Option<&'a str> {
     isolation
         .args
         .iter()
-        .map(String::as_str)
-        .filter(|arg| arg.starts_with('-'))
-        .find(|flag| {
-            extra.iter().any(|arg| {
-                arg == flag
-                    || arg
-                        .strip_prefix(flag)
-                        .is_some_and(|rest| rest.starts_with('='))
-            })
-        })
+        .chain(&isolation.refuse_args)
+        .map(|arg| flag_name(arg))
+        .filter(|flag| flag.starts_with('-'))
+        .find(|flag| extra.iter().any(|arg| flag_name(arg) == *flag))
 }
 
 fn render_argv_with_extra(
@@ -2764,17 +2927,62 @@ fi
         }
     }
 
+    const EXTRA_ARGS_VAR: &str = "AGENTBRIDGE_TEST_EXTRA_ARGS";
+
+    /// Holds the profile env lock with one variable set, and unsets it on
+    /// drop, whether or not the test got that far.
+    struct EnvVar {
+        var: &'static str,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl EnvVar {
+        fn set(var: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
+            let lock = profile_env_lock()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            std::env::set_var(var, value);
+            Self { var, _lock: lock }
+        }
+    }
+
+    impl Drop for EnvVar {
+        fn drop(&mut self) {
+            std::env::remove_var(self.var);
+        }
+    }
+
+    fn with_test_var(id: &str) -> CliProfile {
+        let mut p = load_bundled(id);
+        p.extra_args_env = Some(EXTRA_ARGS_VAR.into());
+        p
+    }
+
+    fn posix(raw: &str) -> Result<Vec<String>, String> {
+        split_extra_args("V", Some(raw), ArgSyntax::Posix)
+    }
+
+    fn windows(raw: &str) -> Result<Vec<String>, String> {
+        split_extra_args("V", Some(raw), ArgSyntax::Windows)
+    }
+
     #[test]
     fn unset_empty_or_blank_extra_args_add_nothing() {
-        for raw in [None, Some(""), Some("   "), Some("\t\n")] {
-            assert!(split_extra_args("V", raw).unwrap().is_empty(), "{raw:?}");
+        for syntax in [ArgSyntax::Posix, ArgSyntax::Windows] {
+            assert!(split_extra_args("V", None, syntax).unwrap().is_empty());
+            for raw in ["", "   ", "\t\n", "\r", "\r\n", "\x0b\x0c"] {
+                assert!(
+                    split_extra_args("V", Some(raw), syntax).unwrap().is_empty(),
+                    "{syntax:?} {raw:?}"
+                );
+            }
         }
         assert_eq!(
-            split_extra_args("V", Some("  --disallowedTools   Task ")).unwrap(),
+            posix("  --disallowedTools   Task ").unwrap(),
             vec!["--disallowedTools", "Task"]
         );
         let p = load_bundled("claude-code");
-        let blank = split_extra_args("V", Some(" ")).unwrap();
+        let blank = posix(" ").unwrap();
         assert_eq!(
             render_argv_with_extra(&p, "/ws", "hi", None, None, true, &[]),
             render_argv_with_extra(&p, "/ws", "hi", None, None, true, &blank)
@@ -2787,84 +2995,229 @@ fi
     #[test]
     fn extra_args_keep_a_quoted_value_whole() {
         assert_eq!(
-            split_extra_args("V", Some(r#"--disallowedTools "Bash(git push:*)" Task"#)).unwrap(),
+            posix(r#"--disallowedTools "Bash(git push:*)" Task"#).unwrap(),
             vec!["--disallowedTools", "Bash(git push:*)", "Task"]
         );
         assert_eq!(
-            split_extra_args("V", Some("--append 'two words' a\\ b")).unwrap(),
+            posix("--append 'two words' a\\ b").unwrap(),
             vec!["--append", "two words", "a b"]
         );
-        let mut p = load_bundled("claude-code");
-        p.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
-        let _guard = profile_env_lock().lock().unwrap();
-        std::env::set_var(
-            "AGENTBRIDGE_TEST_EXTRA_ARGS",
-            r#"--disallowedTools "Bash(git push:*)""#,
-        );
+        let p = with_test_var("claude-code");
+        let _env = EnvVar::set(EXTRA_ARGS_VAR, r#"--disallowedTools "Bash(git push:*)""#);
         let argv = render_argv(&p, "/ws", "hi", None, None, true).unwrap();
-        std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
         let at = argv.iter().position(|a| a == "--disallowedTools").unwrap();
         assert_eq!(argv[at + 1], "Bash(git push:*)");
         assert_eq!(argv[at + 2], "--");
     }
 
     #[test]
+    fn a_carriage_return_form_feed_or_vertical_tab_separates_arguments() {
+        for raw in [
+            "--disallowedTools Task\r\n",
+            "--disallowedTools\r\nTask",
+            "--disallowedTools\x0bTask\x0c",
+        ] {
+            assert_eq!(
+                posix(raw).unwrap(),
+                vec!["--disallowedTools", "Task"],
+                "{raw:?}"
+            );
+        }
+        // Quoted, they are part of the value.
+        assert_eq!(posix("\"a\rb\" c").unwrap(), vec!["a\rb", "c"]);
+        assert_eq!(windows("--a\r\n--b").unwrap(), vec!["--a", "--b"]);
+    }
+
+    #[test]
+    fn an_unquoted_word_starting_with_a_hash_is_an_error_not_a_comment() {
+        for raw in ["--model sonnet #5 --max-turns 3", "#--max-turns 3", "--a\n# b"] {
+            let err = posix(raw).unwrap_err();
+            assert!(err.starts_with("V has an unquoted word starting with '#'"), "{err}");
+        }
+        assert_eq!(
+            posix(r"--append '#1 priority' a#b \#c x'#'y").unwrap(),
+            vec!["--append", "#1 priority", "a#b", "#c", "x#y"]
+        );
+        // A Windows command line has no comments.
+        assert_eq!(windows("--model sonnet #5").unwrap(), vec!["--model", "sonnet", "#5"]);
+    }
+
+    #[test]
     fn an_unbalanced_quote_in_the_extra_args_is_an_error() {
         for raw in [r#"--disallowedTools "Bash(git push:*)"#, "--append 'two words"] {
-            let err = split_extra_args("CLAUDE_CODE_ARGS", Some(raw)).unwrap_err();
+            let err = split_extra_args("CLAUDE_CODE_ARGS", Some(raw), ArgSyntax::Posix)
+                .unwrap_err();
             assert_eq!(err, "CLAUDE_CODE_ARGS has an unbalanced quote", "{raw}");
         }
-        let mut p = load_bundled("claude-code");
-        p.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
-        let _guard = profile_env_lock().lock().unwrap();
-        std::env::set_var("AGENTBRIDGE_TEST_EXTRA_ARGS", "--flag \"oops");
-        let argv = render_argv(&p, "/ws", "hi", None, None, true);
-        let args = p.extra_args();
-        std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
-        assert!(argv.is_err() && args.is_err());
+        assert_eq!(windows(r#"--a "b"#).unwrap_err(), "V has an unbalanced quote");
+        let p = with_test_var("claude-code");
+        let _env = EnvVar::set(EXTRA_ARGS_VAR, "--flag \"oops");
+        assert!(render_argv(&p, "/ws", "hi", None, None, true).is_err());
+        assert!(p.extra_args().is_err());
+    }
+
+    #[test]
+    fn a_trailing_backslash_is_its_own_error() {
+        let err = posix(r"--add-dir C:\work\").unwrap_err();
+        assert!(err.contains("ends in a backslash"), "{err}");
+        assert!(!err.contains("unbalanced"), "{err}");
+        assert_eq!(posix(r"--add-dir C:\\work\\").unwrap(), vec!["--add-dir", r"C:\work\"]);
+        assert_eq!(posix(r#""a\"#).unwrap_err(), "V has an unbalanced quote");
+    }
+
+    #[test]
+    fn a_windows_path_keeps_its_backslashes() {
+        assert_eq!(
+            windows(r"--add-dir C:\Users\me\work").unwrap(),
+            vec!["--add-dir", r"C:\Users\me\work"]
+        );
+        assert_eq!(windows(r"--add-dir C:\work\").unwrap(), vec!["--add-dir", r"C:\work\"]);
+        assert_eq!(windows(r"\\server\share\x").unwrap(), vec![r"\\server\share\x"]);
+        assert_eq!(
+            windows(r#"--add-dir "C:\Program Files\x" y"#).unwrap(),
+            vec!["--add-dir", r"C:\Program Files\x", "y"]
+        );
+        // Only a backslash before a double quote is special: two make one,
+        // and an odd one makes the quote literal.
+        assert_eq!(windows(r#""C:\dir\\" b"#).unwrap(), vec![r"C:\dir\", "b"]);
+        assert_eq!(windows(r#"say \"hi\""#).unwrap(), vec!["say", r#""hi""#]);
+        assert_eq!(windows(r#"a "" b"#).unwrap(), vec!["a", "", "b"]);
+        assert_eq!(windows("'a b'").unwrap(), vec!["'a", "b'"]);
+        // The same text read as a POSIX shell loses them.
+        assert_eq!(
+            posix(r"--add-dir C:\Users\me\work").unwrap(),
+            vec!["--add-dir", "C:Usersmework"]
+        );
+    }
+
+    #[test]
+    fn a_non_utf8_extra_args_value_is_an_error_naming_the_variable() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt as _;
+            let p = with_test_var("claude-code");
+            let _env = EnvVar::set(
+                EXTRA_ARGS_VAR,
+                std::ffi::OsString::from_vec(vec![b'-', b'-', 0xff]),
+            );
+            assert_eq!(
+                p.extra_args().unwrap_err(),
+                "AGENTBRIDGE_TEST_EXTRA_ARGS is not valid UTF-8"
+            );
+            assert!(render_argv(&p, "/ws", "hi", None, None, true).is_err());
+        }
     }
 
     #[test]
     fn an_isolated_profile_refuses_extra_args_that_repeat_an_isolation_flag() {
-        let mut isolated = load_bundled("claude-code-isolated");
-        isolated.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
-        let mut plain = load_bundled("claude-code");
-        plain.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
-        let _guard = profile_env_lock().lock().unwrap();
+        let isolated = with_test_var("claude-code-isolated");
+        let plain = with_test_var("claude-code");
+        let mut env = EnvVar::set(EXTRA_ARGS_VAR, "");
         for (raw, flag) in [
             ("--setting-sources user,project", "--setting-sources"),
             ("--setting-sources=user,project", "--setting-sources"),
             ("--disallowedTools Task --strict-mcp-config", "--strict-mcp-config"),
+            ("--settings /ws/.claude/settings.json", "--settings"),
+            (r#"--settings={"hooks":{}}"#, "--settings"),
+            ("--agents agents.json", "--agents"),
+            ("--plugin-dir ./plugin", "--plugin-dir"),
+            ("--plugin-url https://example.test/p.zip", "--plugin-url"),
+            ("--add-dir /ws", "--add-dir"),
         ] {
-            std::env::set_var("AGENTBRIDGE_TEST_EXTRA_ARGS", raw);
+            drop(env);
+            env = EnvVar::set(EXTRA_ARGS_VAR, raw);
             let err = isolated.extra_args().unwrap_err();
-            let rendered = render_argv(&isolated, "/ws", "hi", None, None, true);
-            let plain_args = plain.extra_args();
-            std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
             assert!(err.contains(flag), "{raw}: {err}");
             assert!(err.contains("claude-code-isolated"), "{err}");
-            assert_eq!(rendered.unwrap_err(), err);
+            assert_eq!(
+                render_argv(&isolated, "/ws", "hi", None, None, true).unwrap_err(),
+                err
+            );
             // The plain profile has no isolation to undo.
-            assert!(plain_args.is_ok(), "{raw}");
+            assert!(plain.extra_args().is_ok(), "{raw}");
         }
-        std::env::set_var("AGENTBRIDGE_TEST_EXTRA_ARGS", "--disallowedTools Task");
-        let allowed = isolated.extra_args();
-        std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
-        assert_eq!(allowed.unwrap(), vec!["--disallowedTools", "Task"]);
+        drop(env);
+        let _env = EnvVar::set(EXTRA_ARGS_VAR, "--disallowedTools Task");
+        assert_eq!(
+            isolated.extra_args().unwrap(),
+            vec!["--disallowedTools", "Task"]
+        );
+    }
+
+    #[test]
+    fn a_refusal_says_the_value_is_only_refused_for_the_isolated_profile() {
+        let isolated = with_test_var("claude-code-isolated");
+        let _env = EnvVar::set(EXTRA_ARGS_VAR, "--setting-sources user,project");
+        let err = isolated.extra_args().unwrap_err();
+        assert!(err.contains("only in the environment of a 'claude-code' listener"), "{err}");
+        assert!(err.contains("drop it"), "{err}");
+    }
+
+    #[test]
+    fn a_flag_is_matched_by_name_whatever_follows_it() {
+        let p = parse_profile(
+            r#"{"id":"custom-isolated","bin":"x","execute":{"args":["{extra_args}"]},
+                "isolation":{"args":["--flag=on","-Xopt","--plain","value"],"refuse_args":["-z","--also=1"]}}"#,
+        )
+        .unwrap();
+        let isolation = p.isolation.as_ref().unwrap();
+        let refused = |raw: &str| refused_flag(isolation, &posix(raw).unwrap()).map(str::to_string);
+        for (raw, flag) in [
+            ("--flag other", "--flag"),
+            ("--flag=other", "--flag"),
+            ("-X other", "-X"),
+            ("-Xother", "-X"),
+            ("--plain", "--plain"),
+            ("-zfoo", "-z"),
+            ("--also 2", "--also"),
+        ] {
+            assert_eq!(refused(raw).as_deref(), Some(flag), "{raw}");
+        }
+        // Near misses and values are not the flag.
+        for raw in ["--flags", "--flagx=1", "--setting-sourcesx", "-y", "-", "--", "value", "--plainer"] {
+            assert_eq!(refused(raw), None, "{raw}");
+        }
+        let claude = load_bundled("claude-code-isolated");
+        let claude = claude.isolation.as_ref().unwrap();
+        assert_eq!(
+            refused_flag(claude, &posix("--setting-sourcesx user,project").unwrap()),
+            None
+        );
     }
 
     #[test]
     fn a_run_with_a_refused_extra_arg_fails_before_the_harness_starts() {
-        let mut p = load_bundled("claude-code-isolated");
-        p.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
+        let p = with_test_var("claude-code-isolated");
         let dir = tempfile::tempdir().unwrap();
         let adapter = ProfileAdapter::new(p, dir.path().to_path_buf())
             .with_config_root(dir.path().join("root"));
-        let _guard = profile_env_lock().lock().unwrap();
-        std::env::set_var("AGENTBRIDGE_TEST_EXTRA_ARGS", "--setting-sources user,project");
+        let _env = EnvVar::set(EXTRA_ARGS_VAR, "--setting-sources user,project");
         let err = adapter.execute_prompt_in("c", "hi").unwrap_err().to_string();
-        std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
         assert!(err.contains("--setting-sources"), "{err}");
+    }
+
+    #[test]
+    fn opening_a_profile_adapter_refuses_a_bad_extra_args_value() {
+        let _env = EnvVar::set("CLAUDE_CODE_ARGS", "--model 'oops");
+        let err = match open_profile_adapter("claude-code") {
+            Err(err) => err.to_string(),
+            Ok(_) => panic!("an unbalanced quote opened an adapter"),
+        };
+        assert!(err.contains("CLAUDE_CODE_ARGS has an unbalanced quote"), "{err}");
+    }
+
+    #[test]
+    fn the_isolated_profiles_say_what_else_loads_configuration() {
+        let refused = |id: &str| load_bundled(id).isolation.unwrap().refuse_args;
+        assert_eq!(
+            refused("claude-code-isolated"),
+            ["--settings", "--agents", "--plugin-dir", "--plugin-url", "--add-dir"]
+        );
+        assert!(refused("copilot-isolated").contains(&"--additional-mcp-config".to_string()));
+        assert_eq!(refused("opencode-isolated"), ["--server"]);
+        for id in ["codex-isolated", "cursor-agent-isolated", "goose-isolated"] {
+            assert!(refused(id).is_empty(), "{id}");
+        }
     }
 
     #[test]
