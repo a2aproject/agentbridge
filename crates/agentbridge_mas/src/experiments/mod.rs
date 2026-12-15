@@ -246,6 +246,14 @@ impl LiveA2ATaskAdapter {
             || message.contains("unable to reconnect")
     }
 
+    /// Errors raised while the session is set up, which happens before the
+    /// request is published: nothing reached the peer.
+    fn never_sent(message: &str) -> bool {
+        message.contains("Failed to create session")
+            || message.contains("Session handshake failed")
+            || message.contains("failed to add participant to session")
+    }
+
     fn send_task(&self, task: &TaskEnvelope) -> Result<String, String> {
         let span = tracing::info_span!(
             "agentbridge.a2a.send",
@@ -359,12 +367,11 @@ impl LiveA2ATaskAdapter {
                 return self.send_signed_task_unicast(task, &message, &locator, until);
             }
         }
-        // A binding certificate may be replaced while a retry waits, so a
-        // retry that certainly reached no listener signs again.
+        // A binding certificate may be replaced while a retry waits, and the
+        // envelope's timestamp ages, so a retry that certainly reached no
+        // listener signs again.
         let rebind = || -> Result<Message, String> { Ok(self.task_message(&sign()?, task_id)) };
-        let rebind: Option<&dyn Fn() -> Result<Message, String>> =
-            self.binder.is_some().then_some(&rebind);
-        self.send_signed_task_slim(task, message, rebind, until)
+        self.send_signed_task_slim(task, message, &rebind, until)
     }
 
     /// Both transports send this, so the receiver can check the destination
@@ -428,7 +435,7 @@ impl LiveA2ATaskAdapter {
         &self,
         task: &TaskEnvelope,
         message: Message,
-        rebind: Option<&dyn Fn() -> Result<Message, String>>,
+        rebind: &dyn Fn() -> Result<Message, String>,
         until: Instant,
     ) -> Result<SendMessageResponse, String> {
         let access = ClientAccess::from_env(Some(&self.config.agent_id))?;
@@ -536,17 +543,18 @@ impl LiveA2ATaskAdapter {
 
 /// Sends `message`, trying again up to `max_retries` times after a transient
 /// error, `backoff` apart and never past `until`. `attempt` gets the attempt
-/// number, the message to send, and a flag it sets just before the message
-/// leaves.
+/// number, the message to send, and a flag it sets once it starts the send.
 ///
 /// A retry after an attempt that never sent signs again through `rebind`, so
-/// a binding certificate replaced meanwhile is the one that arrives. Once an
-/// attempt may have reached the listener, every later one resends that same
-/// message: the listener's replay check then refuses a duplicate instead of
-/// running the task twice.
+/// a binding certificate replaced meanwhile is the one that arrives. The
+/// flag does not mean the message left: the session is set up inside the
+/// send, and an error from [`LiveA2ATaskAdapter::never_sent`] is raised
+/// before anything is published. Once an attempt may have reached the
+/// listener, every later one resends that same message: the listener's replay
+/// check then refuses a duplicate instead of running the task twice.
 fn retry_send<T>(
     mut message: Message,
-    rebind: Option<&dyn Fn() -> Result<Message, String>>,
+    rebind: &dyn Fn() -> Result<Message, String>,
     max_retries: usize,
     backoff: Duration,
     until: Instant,
@@ -560,15 +568,17 @@ fn retry_send<T>(
             Ok(value) => return Ok(value),
             Err(err) => err,
         };
-        may_have_arrived |= sending.get();
-        if tried == max_retries
-            || !LiveA2ATaskAdapter::is_transient_dispatch_error(&err)
-            || Instant::now() + backoff >= until
-        {
+        may_have_arrived |= sending.get() && !LiveA2ATaskAdapter::never_sent(&err);
+        if tried == max_retries || !LiveA2ATaskAdapter::is_transient_dispatch_error(&err) {
             return Err(err);
         }
+        if Instant::now() + backoff >= until {
+            return Err(format!(
+                "{err} (not retried: the send deadline would pass during the next {backoff:?} wait)"
+            ));
+        }
         thread::sleep(backoff);
-        if let (false, Some(rebind)) = (may_have_arrived, rebind) {
+        if !may_have_arrived {
             message = rebind()?;
         }
         tried += 1;
@@ -1794,6 +1804,10 @@ mod transport_tests {
         Duration::from_millis(1)
     }
 
+    fn second() -> Result<Message, String> {
+        Ok(marked("second"))
+    }
+
     fn in_a_minute() -> Instant {
         Instant::now() + Duration::from_secs(60)
     }
@@ -1808,7 +1822,7 @@ mod transport_tests {
         let mut seen = Vec::new();
         let result = retry_send(
             marked("first"),
-            Some(&rebind),
+            &rebind,
             3,
             soon(),
             in_a_minute(),
@@ -1835,7 +1849,7 @@ mod transport_tests {
         let mut seen = Vec::new();
         let result = retry_send(
             marked("first"),
-            Some(&rebind),
+            &rebind,
             3,
             soon(),
             in_a_minute(),
@@ -1859,7 +1873,7 @@ mod transport_tests {
         let mut seen = Vec::new();
         let result = retry_send(
             marked("first"),
-            Some(&rebind),
+            &rebind,
             3,
             soon(),
             in_a_minute(),
@@ -1880,24 +1894,30 @@ mod transport_tests {
     }
 
     #[test]
-    fn without_a_binder_a_retry_resends_the_message() {
+    fn a_retry_without_a_binder_still_signs_the_message_again() {
+        let _env = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        env_did_mode();
+        let adapter = sample_adapter();
+        let first = adapter.task_message(&adapter.signed_text(b"task").unwrap(), None);
+        let rebind = || Ok(adapter.task_message(&adapter.signed_text(b"task")?, None));
         let mut seen = Vec::new();
-        let result = retry_send(marked("first"), None, 3, soon(), in_a_minute(), |_, message, _| {
+        let result = retry_send(first, &rebind, 3, soon(), in_a_minute(), |_, message, _| {
             seen.push(text_of(message));
             if seen.len() == 1 {
                 return Err(refused());
             }
             Ok(())
         });
+        clear_did_mode();
         assert_eq!(result, Ok(()));
-        assert_eq!(seen, ["first", "first"]);
+        assert_ne!(seen[0], seen[1]);
     }
 
     #[test]
     fn retries_stop_at_the_limit_and_report_the_last_error() {
         let mut attempts = 0;
         let result: Result<(), String> =
-            retry_send(marked("first"), None, 2, soon(), in_a_minute(), |attempt, _, _| {
+            retry_send(marked("first"), &second, 2, soon(), in_a_minute(), |attempt, _, _| {
                 attempts += 1;
                 Err(format!("{} on attempt {attempt}", refused()))
             });
@@ -1906,18 +1926,172 @@ mod transport_tests {
     }
 
     #[test]
-    fn a_retry_that_would_end_past_the_deadline_is_not_made() {
+    fn a_retry_that_would_end_past_the_deadline_is_not_made_and_says_so() {
         let until = Instant::now() + Duration::from_millis(200);
         let mut attempts = 0;
         let started = Instant::now();
         let result: Result<(), String> =
-            retry_send(marked("first"), None, 3, Duration::from_secs(5), until, |_, _, _| {
+            retry_send(marked("first"), &second, 3, Duration::from_secs(5), until, |_, _, _| {
                 attempts += 1;
                 Err(refused())
             });
         assert_eq!(attempts, 1);
-        assert_eq!(result, Err(refused()));
+        let err = result.unwrap_err();
+        assert!(err.starts_with(&refused()), "{err}");
+        assert!(err.contains("not retried") && err.contains("5s"), "{err}");
         assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_one_second_deadline_leaves_no_room_for_the_default_backoff() {
+        let mut attempts = 0;
+        let result: Result<(), String> = retry_send(
+            marked("first"),
+            &second,
+            3,
+            Duration::from_millis(1000),
+            Instant::now() + Duration::from_secs(1),
+            |_, _, _| {
+                attempts += 1;
+                Err(refused())
+            },
+        );
+        assert_eq!(attempts, 1);
+        let err = result.unwrap_err();
+        assert!(err.contains("not retried") && err.contains("1s"), "{err}");
+    }
+
+    #[test]
+    fn a_failure_while_the_session_is_set_up_leaves_the_message_unsent() {
+        for failure in [
+            "failed to send A2A task t: Session handshake failed: peer did not answer",
+            "failed to send A2A task t: failed to add participant to session: timed out",
+        ] {
+            let signed = std::cell::Cell::new(0);
+            let rebind = || {
+                signed.set(signed.get() + 1);
+                Ok(marked("second"))
+            };
+            let mut seen = Vec::new();
+            let result = retry_send(
+                marked("first"),
+                &rebind,
+                3,
+                soon(),
+                in_a_minute(),
+                |_, message, sending| {
+                    seen.push(text_of(message));
+                    sending.set(true);
+                    if seen.len() == 1 {
+                        return Err(failure.to_string());
+                    }
+                    Ok(())
+                },
+            );
+            assert_eq!(result, Ok(()), "{failure}");
+            assert_eq!(seen, ["first", "second"], "{failure}");
+            assert_eq!(signed.get(), 1, "{failure}");
+        }
+    }
+
+    #[test]
+    fn a_failure_after_the_request_is_published_resends_the_same_message() {
+        let mut seen = Vec::new();
+        let result = retry_send(
+            marked("first"),
+            &second,
+            3,
+            soon(),
+            in_a_minute(),
+            |_, message, sending| {
+                seen.push(text_of(message));
+                sending.set(true);
+                if seen.len() == 1 {
+                    return Err(
+                        "failed to send A2A task t: Failed to complete sending svc-run: Session closed"
+                            .to_string(),
+                    );
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["first", "first"]);
+    }
+
+    #[test]
+    fn only_session_setup_failures_are_known_to_have_sent_nothing() {
+        for failure in [
+            "Failed to create session: no route",
+            "Session handshake failed: timed out",
+            "failed to add participant to session: refused",
+        ] {
+            assert!(LiveA2ATaskAdapter::never_sent(failure), "{failure}");
+        }
+        for failure in [
+            "Connection refused",
+            "Session closed",
+            "Failed to complete sending svc-run: dropped",
+        ] {
+            assert!(!LiveA2ATaskAdapter::never_sent(failure), "{failure}");
+        }
+    }
+
+    /// Sets the retry knobs and a token file, so a send needs no client
+    /// certificate, and removes them on drop. Hold `SLIM_ENV` for the whole test.
+    struct RetryEnv;
+
+    impl RetryEnv {
+        fn set(attempts: &str, backoff_ms: &str, token_file: &std::path::Path) -> Self {
+            std::env::set_var("AGENTBRIDGE_LIVE_A2A_RETRY_ATTEMPTS", attempts);
+            std::env::set_var("AGENTBRIDGE_LIVE_A2A_RETRY_BACKOFF_MS", backoff_ms);
+            std::env::set_var("SLIM_AUTH_TOKEN_FILE", token_file);
+            Self
+        }
+    }
+
+    impl Drop for RetryEnv {
+        fn drop(&mut self) {
+            std::env::remove_var("AGENTBRIDGE_LIVE_A2A_RETRY_ATTEMPTS");
+            std::env::remove_var("AGENTBRIDGE_LIVE_A2A_RETRY_BACKOFF_MS");
+            std::env::remove_var("SLIM_AUTH_TOKEN_FILE");
+        }
+    }
+
+    #[test]
+    fn a_refused_connection_binds_the_message_again_through_the_real_send() {
+        let _env = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        env_did_mode();
+        let dir = tempfile::tempdir().unwrap();
+        let token = dir.path().join("token");
+        std::fs::write(&token, "token").unwrap();
+        let _retry = RetryEnv::set("1", "1", &token);
+        // A port nothing listens on.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let bound = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&bound);
+        let binder: Binder = Arc::new(move || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(None)
+        });
+        let adapter = LiveA2ATaskAdapter::new(LiveA2ATaskAdapterConfig {
+            endpoint: format!("127.0.0.1:{port}"),
+            agent_id: "avatar".to_string(),
+            local_name: None,
+            peer_agent_id: "peer".to_string(),
+            destination: None,
+            a2a_url: None,
+            a2a_binding: None,
+            peer_did: None,
+            pin_peer_did: false,
+        })
+        .with_binder(binder);
+
+        let err = adapter.dispatch(sample_task()).expect_err("nothing listens there");
+        clear_did_mode();
+
+        // The first send, and one more for the retry.
+        assert_eq!(bound.load(std::sync::atomic::Ordering::SeqCst), 2, "{err}");
     }
 
     #[test]
@@ -1940,7 +2114,7 @@ mod transport_tests {
         let mut arrived = Vec::new();
         let result = retry_send(
             first,
-            Some(&rebind),
+            &rebind,
             3,
             soon(),
             in_a_minute(),
@@ -1964,6 +2138,8 @@ mod transport_tests {
         assert_eq!(arrived, [(2_000_000_100, b"task".to_vec())]);
     }
 
+    /// Models an admitted first delivery: the listener spends the replay slot
+    /// before the send fails, as it does once admission has passed.
     #[test]
     fn a_resent_envelope_is_refused_as_a_duplicate_by_the_replay_check() {
         let _env = SLIM_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -1983,7 +2159,7 @@ mod transport_tests {
         let mut second_delivery = None;
         let result = retry_send(
             first,
-            Some(&rebind),
+            &rebind,
             3,
             soon(),
             in_a_minute(),
