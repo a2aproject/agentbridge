@@ -922,7 +922,7 @@ fn split_windows(raw: &str) -> Result<Vec<String>, &'static str> {
                 in_word = true;
             }
             '"' => {
-                word.extend(std::iter::repeat('\\').take(backslashes / 2));
+                word.push_str(&"\\".repeat(backslashes / 2));
                 if backslashes % 2 == 1 {
                     word.push('"');
                 } else {
@@ -932,7 +932,7 @@ fn split_windows(raw: &str) -> Result<Vec<String>, &'static str> {
                 in_word = true;
             }
             _ => {
-                word.extend(std::iter::repeat('\\').take(backslashes));
+                word.push_str(&"\\".repeat(backslashes));
                 backslashes = 0;
                 if !quoted && is_separator(c) {
                     if in_word {
@@ -946,7 +946,7 @@ fn split_windows(raw: &str) -> Result<Vec<String>, &'static str> {
             }
         }
     }
-    word.extend(std::iter::repeat('\\').take(backslashes));
+    word.push_str(&"\\".repeat(backslashes));
     if quoted {
         return Err(UNBALANCED);
     }
