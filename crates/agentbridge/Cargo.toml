@@ -28,6 +28,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2.0"
 tracing = "0.1"
 ioc-concord = "0.3.0"
+ioc-accord = "0.1.0"
 
 # Killing a tracked child by pid: signals on unix, TerminateProcess on windows.
 [target.'cfg(unix)'.dependencies]
