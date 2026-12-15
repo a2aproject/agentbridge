@@ -21,19 +21,24 @@ if ! command -v claude >/dev/null 2>&1; then
   echo "claude not found on PATH: install Claude Code first." >&2
   exit 1
 fi
-mkdir -p .run
+# The sandbox runs the installed binary, not the symlink on the PATH
+# (~/.local/bin/claude points into ~/.local/share/claude/versions).
+IOC_CLAUDE="$(python3 -I -c 'import os, shutil; print(os.path.realpath(shutil.which("claude")))')"
+export IOC_CLAUDE
 export AGENTBRIDGE_PROFILES_DIR="$IOC_EXAMPLE/profiles"
-# Each agent keeps its Claude sessions in its own configuration directory.
+# Each agent writes only its own Claude sessions and log.
 export CLAUDE_CONFIG_DIR="$IOC_EXAMPLE/.run/claude-config/$ID"
+CLAUDE_LOG="$IOC_EXAMPLE/.run/claude-$ID.log"
 mkdir -p "$CLAUDE_CONFIG_DIR"
+touch "$CLAUDE_LOG"
 
 export POLIS_AGENT_ID="$ID"
 cd "agents/$ID"
 exec "$SHADICTL" \
-  --allow . --allow "$IOC_EXAMPLE/.run" \
+  --allow . --allow "$CLAUDE_CONFIG_DIR" --allow "$CLAUDE_LOG" \
   --read "$AGENTBRIDGE_TMP_DIR/agentbridge-slim-mtls/ca.crt" \
   --read "$SLIM_TLS_CERT" --read "$SLIM_TLS_KEY" --read "$AGENTBRIDGE_PROFILES_DIR" --read "$IOC_EXAMPLE/bin" \
-  --allow /tmp --allow /private/tmp \
+  --read "$(dirname "$IOC_CLAUDE")" --allow /tmp \
   --net-block --net-allow api.anthropic.com:443 --net-allow "$SLIM_ENDPOINT" -- \
   "$AGENTBRIDGE" register --protocol concord --tool "$ID" --command "$PWD" \
   --slim-endpoint "$SLIM_ENDPOINT" --peer-agent-ids "$PEERS" "${@:3}"

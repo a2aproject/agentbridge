@@ -7,6 +7,7 @@
 //! `coordinate`. Their decisions (the schema, the agent ids, how an event is
 //! written, the report) are in `concord.rs`, which is unit-tested.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,8 +22,8 @@ use agentbridge_transport_slim::client_access::ClientAccess;
 use anyhow::{anyhow, bail};
 
 use super::concord::{
-    agent_ids, event_line, finish, open_adapter, read_schema, CoordinateOptions, MemberOptions,
-    NoModel,
+    agent_ids, event_line, finish, open_adapter, pinned_dids, read_schema, CoordinateOptions,
+    MemberOptions, NoModel, COORDINATOR,
 };
 use super::concord_channel::{CollaborateChannel, CollaborateConfig};
 use super::register::{agent_name, require_sandbox_enforced};
@@ -30,8 +31,17 @@ use super::register::{agent_name, require_sandbox_enforced};
 /// How long one broadcast may take before it is given up.
 const BROADCAST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The agent id the coordinator proves itself as, as for `coordinate`.
-const COORDINATOR: &str = "coordinator";
+/// How long a run may take, from its init, before a node gives up on it. The
+/// run's own timers end it when a member falls silent; this ends one that
+/// never settles.
+const RUN_DEADLINE: Duration = Duration::from_secs(6 * 60 * 60);
+
+fn node_config() -> NodeConfig {
+    NodeConfig {
+        deadline: Some(RUN_DEADLINE),
+        ..NodeConfig::default()
+    }
+}
 
 /// How a member joins the group: its connection to the SLIM node and the
 /// identity it proves, as `register` does for its A2A listener.
@@ -47,7 +57,38 @@ fn collaborate_config(
     let mut config =
         CollaborateConfig::new(access.client_config(endpoint), auth, name_id, peers);
     config.timeout = Some(BROADCAST_TIMEOUT);
+    config.peer_dids = peer_dids(peers);
+    let unpinned: Vec<&str> = peers
+        .iter()
+        .filter(|peer| !config.peer_dids.contains_key(*peer))
+        .map(String::as_str)
+        .collect();
+    if !unpinned.is_empty() {
+        eprintln!(
+            "⚠️  No DID is known ahead for {}: each is taken to be the first member \
+             that writes in its name.",
+            unpinned.join(", ")
+        );
+    }
     Ok(config)
+}
+
+/// [`pinned_dids`] with the seed and the allow-list of the environment. None
+/// without a seed: an agent given its key alone cannot tell another's.
+fn peer_dids(peers: &[String]) -> HashMap<String, String> {
+    let Some(seed) = std::env::var("POLIS_HUMAN_SEED")
+        .ok()
+        .filter(|seed| !seed.trim().is_empty())
+    else {
+        return HashMap::new();
+    };
+    let admitted = std::env::var("SLIM_MEMBER_DIDS").unwrap_or_default();
+    let admitted: Vec<&str> = admitted
+        .split(',')
+        .map(str::trim)
+        .filter(|did| !did.is_empty())
+        .collect();
+    pinned_dids(seed.as_bytes(), &admitted, peers)
 }
 
 /// `register --protocol concord`: join the group and take part in the run
@@ -81,7 +122,7 @@ pub fn register(opts: MemberOptions<'_>) -> anyhow::Result<()> {
         Agent::new(&id)?,
         channel,
         HarnessResponder::new(Arc::clone(&adapter)),
-        NodeConfig::default(),
+        node_config(),
     );
     node.observe(move |event| log_event(event, opts.verbose));
     stop_on_signal(node.stop_flag(), adapter);
@@ -177,7 +218,7 @@ pub fn coordinate(opts: CoordinateOptions<'_>) -> anyhow::Result<()> {
     }
     let config = collaborate_config(&id, COORDINATOR, opts.slim_endpoint, &participants)?;
     let channel = CollaborateChannel::connect(config).map_err(|e| anyhow!("{e}"))?;
-    let mut node = Node::new(Agent::new(&id)?, channel, NoModel, NodeConfig::default());
+    let mut node = Node::new(Agent::new(&id)?, channel, NoModel, node_config());
     node.observe(|event| log_event(event, false));
 
     println!("Frame of the run:");

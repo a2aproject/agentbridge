@@ -12,7 +12,8 @@ split = args.index("--") if "--" in args else len(args)
 flags = args[:split]
 prompt = args[split + 1] if split + 1 < len(args) else ""
 start = time.time()
-proc = subprocess.Popen(["claude", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+claude = os.environ.get("IOC_CLAUDE", "claude")
+proc = subprocess.Popen([claude, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                         text=True, stdin=subprocess.DEVNULL)
 # A SIGTERM to this wrapper must not leave claude running.
 signal.signal(signal.SIGTERM, lambda *_: (proc.terminate(), sys.exit(143)))
