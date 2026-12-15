@@ -236,9 +236,13 @@ pub fn run(
         });
 
         let phase = out["phase"].as_str().unwrap_or_default();
-        let replies = specialists.ask(&requests);
+        let mut replies = specialists.ask(&requests).into_iter();
         let mut last = None;
-        for ((agent, request), reply) in requests.iter().zip(replies) {
+        for (agent, request) in &requests {
+            // one each, in order: what a transport leaves out did not come
+            let reply = replies
+                .next()
+                .unwrap_or_else(|| Err("no reply".to_string()));
             last = Some(handle_reply(
                 &mut session,
                 specialists,
@@ -677,6 +681,62 @@ mod tests {
         assert!(again[0].starts_with("ops: "), "{again:?}");
         assert_eq!(script.times_asked("ops", "VERIFY_REQUEST"), 2);
         assert_eq!(script.times_asked("dev", "VERIFY_REQUEST"), 1);
+    }
+
+    /// A transport that brings back fewer replies than requests.
+    struct Silent;
+
+    impl Specialists for Silent {
+        fn ask(&self, _requests: &[(String, String)]) -> Vec<Result<String, String>> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn a_reply_the_transport_leaves_out_is_a_specialist_that_did_not_answer() {
+        let (specialists, terms) = pair();
+        let mut again = Vec::new();
+        let error = run(&brief(&specialists, &terms), &Silent, &mut |e| {
+            if let Event::AskingAgain { agent, reason } = e {
+                again.push(format!("{agent}: {reason}"));
+            }
+        })
+        .unwrap_err();
+        assert_eq!(
+            error,
+            Error::Specialist {
+                agent: "ops".to_string(),
+                reason: "no reply".to_string()
+            }
+        );
+        assert_eq!(again, ["ops: no reply"]);
+    }
+
+    #[test]
+    fn every_way_a_run_fails_says_what_happened() {
+        let said = |error: Error| error.to_string();
+        assert_eq!(
+            said(Error::Specialist {
+                agent: "ops".to_string(),
+                reason: "no reply in 300s".to_string()
+            }),
+            "specialist 'ops' did not answer: no reply in 300s"
+        );
+        assert_eq!(
+            said(Error::Refused {
+                agent: "ops".to_string(),
+                reason: "not a JSON object".to_string()
+            }),
+            "specialist 'ops' gave no reply that could be used: not a JSON object"
+        );
+        assert_eq!(
+            said(Error::Library("no key term".to_string())),
+            "no key term"
+        );
+        assert_eq!(
+            said(Error::NoLock { rounds: MAX_ROUNDS }),
+            format!("the session did not reach the lock in {MAX_ROUNDS} rounds")
+        );
     }
 
     #[test]
