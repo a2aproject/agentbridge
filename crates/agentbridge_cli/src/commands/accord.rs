@@ -8,9 +8,9 @@
 //! answers the requests of an initiator. `coordinate --protocol accord` drives
 //! a run with no model of its own and reports the locked Intent Contract. The
 //! specialists are reached as `coordinate` reaches a `slim:<name>` agent: a
-//! signed task per request, ACCORD's text as its body. A specialist does not
-//! announce itself for discovery (`--dir-announce` is refused with `--protocol`),
-//! so the initiator reaches it by its SLIM name. See `agentbridge::accord`.
+//! signed task per request, ACCORD's text as its body. The initiator reaches a
+//! specialist by its SLIM name, which its lease on this host gives. See
+//! `agentbridge::accord`.
 
 /// What `coordinate --protocol accord` is given.
 pub struct CoordinateOptions<'a> {
@@ -25,16 +25,14 @@ pub struct CoordinateOptions<'a> {
     pub report: Option<&'a str>,
     /// Seconds a specialist has to answer one request (default 300).
     pub timeout: Option<i64>,
-    /// dir-runtime to look the specialists up in, as for `coordinate`. A
-    /// specialist started by `register --protocol accord` does not announce
-    /// itself there, so for now it is found only by its SLIM name.
+    /// dir-runtime to look the specialists up in, as for `coordinate`, after
+    /// this host's leases.
     pub runtime: &'a str,
 }
 
 pub use enabled::coordinate;
 
 mod enabled {
-    use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::{self, RecvTimeoutError};
     use std::sync::Arc;
@@ -69,20 +67,9 @@ mod enabled {
             timeout,
             runtime,
         } = opts;
-        // Opened before the run, so a path that cannot be written fails now
-        // and not once the specialists have done their work. Emptied only once
-        // there is a contract to write, so a failed run keeps the last one.
-        let mut report = report
-            .map(|path| {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create(true)
-                    .truncate(false)
-                    .open(path)
-                    .map(|file| (path, file))
-                    .map_err(|e| anyhow::anyhow!("failed to write report to {path}: {e}"))
-            })
-            .transpose()?;
+        // Checked before the run, so a path that cannot be written fails now
+        // and not once the specialists have done their work.
+        let mut report = report.map(Report::check).transpose()?;
         let session = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         println!("session={session}");
         check_binding_for_slim_agents(agents, || {
@@ -106,14 +93,52 @@ mod enabled {
         )
         .map_err(|e| anyhow::anyhow!(printable(&e.to_string())))?;
         println!("\n{}", summary(&locked));
-        if let Some((path, file)) = &mut report {
+        if let Some(report) = &mut report {
             let doc = self::report(&session, goal, &names, key_terms, &locked);
-            let text = serde_json::to_string_pretty(&doc)? + "\n";
-            file.set_len(0)
-                .and_then(|()| file.write_all(text.as_bytes()))
-                .map_err(|e| anyhow::anyhow!("failed to write report to {path}: {e}"))?;
+            report.write(&(serde_json::to_string_pretty(&doc)? + "\n"))?;
         }
         Ok(())
+    }
+
+    /// Where `--report` goes. A run that fails leaves an earlier report as it
+    /// was, and no empty file where there was none.
+    struct Report<'a> {
+        path: &'a str,
+        /// The file was made by the check, and nothing is written to it yet.
+        made: bool,
+    }
+
+    impl<'a> Report<'a> {
+        fn check(path: &'a str) -> anyhow::Result<Self> {
+            let fail = |e: std::io::Error| anyhow::anyhow!("failed to write report to {path}: {e}");
+            match std::fs::OpenOptions::new().append(true).open(path) {
+                Ok(_) => Ok(Self { path, made: false }),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(path)
+                        .map_err(fail)?;
+                    Ok(Self { path, made: true })
+                }
+                Err(e) => Err(fail(e)),
+            }
+        }
+
+        fn write(&mut self, text: &str) -> anyhow::Result<()> {
+            std::fs::write(self.path, text)
+                .map_err(|e| anyhow::anyhow!("failed to write report to {}: {e}", self.path))?;
+            self.made = false;
+            Ok(())
+        }
+    }
+
+    impl Drop for Report<'_> {
+        fn drop(&mut self) {
+            if self.made {
+                let _ = std::fs::remove_file(self.path);
+            }
+        }
     }
 
     /// The specialists, reached as `coordinate` reaches a `slim:` agent: one
@@ -427,6 +452,29 @@ mod enabled {
                     Err("the send panicked".to_string()),
                 ]
             );
+        }
+
+        #[test]
+        fn a_run_that_fails_leaves_no_new_report_and_keeps_an_old_one() {
+            let dir = tempfile::tempdir().unwrap();
+            let new = dir.path().join("new.json");
+            let new = new.to_str().unwrap();
+            drop(Report::check(new).unwrap());
+            assert!(!std::path::Path::new(new).exists());
+
+            let old = dir.path().join("old.json");
+            std::fs::write(&old, "{\"earlier\":true}\n").unwrap();
+            drop(Report::check(old.to_str().unwrap()).unwrap());
+            assert_eq!(std::fs::read_to_string(&old).unwrap(), "{\"earlier\":true}\n");
+
+            let mut report = Report::check(old.to_str().unwrap()).unwrap();
+            report.write("{}\n").unwrap();
+            drop(report);
+            assert_eq!(std::fs::read_to_string(&old).unwrap(), "{}\n");
+            let mut report = Report::check(new).unwrap();
+            report.write("{}\n").unwrap();
+            drop(report);
+            assert_eq!(std::fs::read_to_string(new).unwrap(), "{}\n");
         }
 
         #[test]
