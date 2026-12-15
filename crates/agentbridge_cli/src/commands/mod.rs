@@ -86,3 +86,36 @@ impl Drop for AdmissionEnv {
         }
     }
 }
+
+/// Holds `test_env_lock` with one variable set, and puts it back on drop,
+/// whether or not the test got that far.
+#[cfg(test)]
+pub(crate) struct ScopedEnv {
+    key: &'static str,
+    prev: Option<std::ffi::OsString>,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl ScopedEnv {
+    pub(crate) fn set(key: &'static str, value: &str) -> Self {
+        let lock = test_env_lock();
+        let prev = std::env::var_os(key);
+        std::env::set_var(key, value);
+        Self {
+            key,
+            prev,
+            _lock: lock,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for ScopedEnv {
+    fn drop(&mut self) {
+        match self.prev.take() {
+            Some(v) => std::env::set_var(self.key, v),
+            None => std::env::remove_var(self.key),
+        }
+    }
+}

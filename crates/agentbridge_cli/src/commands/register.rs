@@ -111,6 +111,8 @@ pub fn run(
                      pass `--record <CID or name>`, or use a profile without isolation"
                 );
             }
+            // Every task would fail on a bad extra-args variable too.
+            profile.extra_args().map_err(|e| anyhow::anyhow!("{e}"))?;
             let work_dir = work_dir(command);
             let adapter =
                 ProfileAdapter::new(profile, work_dir.clone()).with_agent_id(name.id.clone());
@@ -1539,8 +1541,8 @@ fn agent_card_with(
 }
 
 /// What `run` would refuse anyway, checked before anything is contacted: an
-/// unknown tool, `generic-stdio` without a command, a listener outside a
-/// sandbox.
+/// unknown tool, `generic-stdio` without a command, a bad extra-args
+/// variable, a listener outside a sandbox.
 pub fn preflight(
     tool: &str,
     command: Option<&str>,
@@ -1551,15 +1553,15 @@ pub fn preflight(
         if command.is_none() {
             anyhow::bail!("--command is required for tool type 'generic-stdio'");
         }
-    } else if load_profile(tool)
-        .map_err(|e| anyhow::anyhow!("{e}"))?
-        .is_none()
-    {
-        anyhow::bail!(
-            "Unknown tool type '{tool}'. Bundled profiles: {}. Also: generic-stdio. \
-             Or drop {{name}}.json in AGENTBRIDGE_PROFILES_DIR.",
-            bundled_profile_ids().join(", ")
-        );
+    } else {
+        let Some(profile) = load_profile(tool).map_err(|e| anyhow::anyhow!("{e}"))? else {
+            anyhow::bail!(
+                "Unknown tool type '{tool}'. Bundled profiles: {}. Also: generic-stdio. \
+                 Or drop {{name}}.json in AGENTBRIDGE_PROFILES_DIR.",
+                bundled_profile_ids().join(", ")
+            );
+        };
+        profile.extra_args().map_err(|e| anyhow::anyhow!("{e}"))?;
     }
     if let Some(endpoint) = slim_endpoint.or(a2a_listen) {
         require_sandbox_enforced(tool, endpoint).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -2777,6 +2779,27 @@ async fn http_server(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn preflight_refuses_a_bad_extra_args_value_before_anything_is_contacted() {
+        let _env = crate::commands::ScopedEnv::set("CLAUDE_CODE_ARGS", "--model \"oops");
+        let err = preflight("claude-code", None, None, None)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "CLAUDE_CODE_ARGS has an unbalanced quote");
+    }
+
+    #[test]
+    fn preflight_refuses_an_isolation_flag_in_the_extra_args_of_an_isolated_profile() {
+        let _env = crate::commands::ScopedEnv::set("CLAUDE_CODE_ARGS", "--settings /tmp/s.json");
+        let err = preflight("claude-code-isolated", None, None, None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("--settings"), "{err}");
+        assert!(err.contains("claude-code-isolated"), "{err}");
+        // The plain profile has no isolation to undo.
+        preflight("claude-code", None, None, None).unwrap();
+    }
+
     #[test]
     fn listener_service_name_is_one_slim_accepts() {
         let name = listener_service_name();

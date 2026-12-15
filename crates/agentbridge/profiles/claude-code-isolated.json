@@ -29,7 +29,8 @@
       "LOCALAPPDATA": "{config_root}/AppData/Local",
       "CLAUDE_CONFIG_DIR": "{config_root}/.claude"
     },
-    "args": ["--strict-mcp-config", "--setting-sources", "user"]
+    "args": ["--strict-mcp-config", "--setting-sources", "user"],
+    "refuse_args": ["--settings", "--agents", "--plugin-dir", "--plugin-url", "--add-dir"]
   },
   "extra_args_env": "CLAUDE_CODE_ARGS",
   "provision": { "skills": { "dir": "{config_root}/.claude/skills" } },

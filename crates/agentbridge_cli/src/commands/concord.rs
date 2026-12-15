@@ -90,6 +90,7 @@ pub(super) fn open_adapter(
              --protocol concord does not take; use a profile without isolation"
         );
     }
+    profile.extra_args().map_err(|e| anyhow!("{e}"))?;
     let id = profile.id.clone();
     Ok((
         id,
@@ -363,6 +364,16 @@ mod tests {
             .expect("unknown tool")
             .to_string();
         assert!(error.contains("no-such-tool"), "{error}");
+    }
+
+    #[test]
+    fn a_bad_extra_args_value_is_refused_before_the_run_starts() {
+        let _env = crate::commands::ScopedEnv::set("CLAUDE_CODE_ARGS", "--model \"oops");
+        let error = open_adapter("claude-code", None, &[])
+            .err()
+            .expect("unbalanced quote")
+            .to_string();
+        assert_eq!(error, "CLAUDE_CODE_ARGS has an unbalanced quote");
     }
 
     #[test]
