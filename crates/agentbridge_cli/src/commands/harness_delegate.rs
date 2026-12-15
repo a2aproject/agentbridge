@@ -408,6 +408,7 @@ impl Task {
                 origin: self.inbound.origin.clone(),
                 hops: self.inbound.hops + 1,
             },
+            None,
             |_, _| {},
         );
         match delivered {
@@ -741,7 +742,8 @@ fn refuse_listener_owned_flags(decided: &[&str]) -> anyhow::Result<()> {
     if !decided.is_empty() {
         anyhow::bail!(
             "this harness sends through its listener ({LISTENER_DELEGATE_SOCKET_ENV}), which \
-             picks the agent, its SLIM node, the peer's address and the human binding: drop {}",
+             picks the agent, its SLIM node, the peer's address, the human binding and how long it \
+             waits: drop {}",
             decided.join(", ")
         );
     }
@@ -1100,6 +1102,10 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.ends_with("drop --runtime, --a2a-url"), "{err}");
+        let err = refuse_listener_owned_flags(&["--timeout"])
+            .unwrap_err()
+            .to_string();
+        assert!(err.ends_with("drop --timeout"), "{err}");
     }
 
     #[test]
