@@ -233,6 +233,27 @@ impl CliProfile {
         self.isolation.is_some()
     }
 
+    /// The arguments its `extra_args_env` variable adds, split as a shell
+    /// would. An unbalanced quote is an error, and so is repeating a flag the
+    /// `isolation` section sets, which would undo the isolation.
+    pub fn extra_args(&self) -> Result<Vec<String>, String> {
+        let Some(var) = self.extra_args_env.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let extra = split_extra_args(var, std::env::var(var).ok().as_deref())?;
+        if let Some(flag) = self
+            .isolation
+            .as_ref()
+            .and_then(|isolation| repeated_isolation_flag(isolation, &extra))
+        {
+            return Err(format!(
+                "{var} repeats {flag}, which profile '{}' sets to run isolated; drop it from {var}",
+                self.id
+            ));
+        }
+        Ok(extra)
+    }
+
     /// The directory agent skills are provisioned into, when the profile
     /// declares one: under `config_root` for an isolated run, or under the
     /// harness's `workdir` (e.g. a project's `.claude/skills`). `None` when the
@@ -532,7 +553,8 @@ impl ProfileAdapter {
             effective_system.as_deref().or(system),
             session.as_deref(),
             include_workdir_flags,
-        );
+        )
+        .map_err(CliAdapterError::Subprocess)?;
 
         // An isolated profile without its config root would run the harness
         // with the user's own configuration, which is what it promises not to.
@@ -754,16 +776,9 @@ pub fn render_argv(
     system: Option<&str>,
     session_id: Option<&str>,
     include_workdir_flags: bool,
-) -> Vec<String> {
-    let extra = split_extra_args(
-        profile
-            .extra_args_env
-            .as_deref()
-            .and_then(|key| std::env::var(key).ok())
-            .as_deref(),
-    );
-
-    render_argv_with_extra(
+) -> Result<Vec<String>, String> {
+    let extra = profile.extra_args()?;
+    Ok(render_argv_with_extra(
         profile,
         workdir,
         prompt,
@@ -771,14 +786,33 @@ pub fn render_argv(
         session_id,
         include_workdir_flags,
         &extra,
-    )
+    ))
 }
 
-/// The arguments an `extra_args_env` value adds: split on whitespace, no
-/// quoting; unset, empty or blank adds none.
-fn split_extra_args(raw: Option<&str>) -> Vec<String> {
-    raw.map(|v| v.split_whitespace().map(str::to_string).collect())
-        .unwrap_or_default()
+/// The arguments an `extra_args_env` value adds, split as a shell would: unset,
+/// empty or blank adds none, and an unbalanced quote is an error.
+fn split_extra_args(var: &str, raw: Option<&str>) -> Result<Vec<String>, String> {
+    match raw {
+        None => Ok(Vec::new()),
+        Some(raw) => shlex::split(raw).ok_or_else(|| format!("{var} has an unbalanced quote")),
+    }
+}
+
+/// The first flag of `isolation` that `extra` repeats, bare or as `--flag=value`.
+fn repeated_isolation_flag<'a>(isolation: &'a IsolationSpec, extra: &[String]) -> Option<&'a str> {
+    isolation
+        .args
+        .iter()
+        .map(String::as_str)
+        .filter(|arg| arg.starts_with('-'))
+        .find(|flag| {
+            extra.iter().any(|arg| {
+                arg == flag
+                    || arg
+                        .strip_prefix(flag)
+                        .is_some_and(|rest| rest.starts_with('='))
+            })
+        })
 }
 
 fn render_argv_with_extra(
@@ -1234,14 +1268,9 @@ mod tests {
             .iter()
             .flat_map(|i| i.args.iter().cloned())
             .collect();
-        args.extend(render_argv(
-            &p,
-            "/ws",
-            "hi",
-            None,
-            None,
-            include_workdir_flags,
-        ));
+        args.extend(
+            render_argv(&p, "/ws", "hi", None, None, include_workdir_flags).unwrap(),
+        );
         args
     }
 
@@ -1334,7 +1363,8 @@ mod tests {
             Some("sys"),
             Some("sid-1"),
             true,
-        );
+        )
+        .unwrap();
         assert_eq!(
             argv,
             vec![
@@ -1362,7 +1392,7 @@ mod tests {
         let mut p = load_bundled("claude-code");
         // A *_ARGS value in the host environment must not decide the test.
         p.extra_args_env = None;
-        let argv = render_argv(&p, "/var/workspace", "short goal", None, None, true);
+        let argv = render_argv(&p, "/var/workspace", "short goal", None, None, true).unwrap();
         assert_eq!(
             argv,
             vec![
@@ -1382,7 +1412,7 @@ mod tests {
         let mut p = load_bundled("claude-code");
         // A *_ARGS value in the host environment must not decide the test.
         p.extra_args_env = None;
-        let argv = render_argv(&p, "/var/workspace", "ack", Some("sys"), None, false);
+        let argv = render_argv(&p, "/var/workspace", "ack", Some("sys"), None, false).unwrap();
         assert!(!argv.iter().any(|a| a == "--add-dir"));
         assert_eq!(argv.last().map(String::as_str), Some("ack"));
     }
@@ -1404,7 +1434,7 @@ mod tests {
         let mut p = load_bundled("copilot");
         // A *_ARGS value in the host environment must not decide the test.
         p.extra_args_env = None;
-        let argv = render_argv(&p, "/ws", "do it", None, None, true);
+        let argv = render_argv(&p, "/ws", "do it", None, None, true).unwrap();
         assert_eq!(
             argv,
             vec![
@@ -1423,7 +1453,7 @@ mod tests {
     fn plain_codex_stays_ephemeral_even_with_a_saved_session_id() {
         let mut p = load_bundled("codex");
         p.extra_args_env = None;
-        let argv = render_argv(&p, "/ws", "implement fifo", None, Some("sid-1"), true);
+        let argv = render_argv(&p, "/ws", "implement fifo", None, Some("sid-1"), true).unwrap();
         assert_eq!(
             argv,
             vec![
@@ -1487,7 +1517,7 @@ mod tests {
         let mut p = load_bundled("cursor-agent");
         // A *_ARGS value in the host environment must not decide the test.
         p.extra_args_env = None;
-        let argv = render_argv(&p, "/ws", "hi", None, None, true);
+        let argv = render_argv(&p, "/ws", "hi", None, None, true).unwrap();
         assert_eq!(
             argv,
             vec![
@@ -1506,11 +1536,13 @@ mod tests {
 
     #[test]
     fn goose_argv_is_noninteractive_run() {
-        let p = load_bundled("goose");
+        let mut p = load_bundled("goose");
+        // A *_ARGS value in the host environment must not decide the test.
+        p.extra_args_env = None;
         let _guard = profile_env_lock().lock().unwrap();
         std::env::remove_var("GOOSE_PROVIDER");
         std::env::remove_var("GOOSE_MODEL");
-        let argv = render_argv(&p, "/ws", "summarize src/", Some("be terse"), None, true);
+        let argv = render_argv(&p, "/ws", "summarize src/", Some("be terse"), None, true).unwrap();
         assert_eq!(
             argv,
             vec![
@@ -1648,11 +1680,13 @@ mod tests {
 
     #[test]
     fn goose_env_flags_omit_blank_provider() {
-        let p = load_bundled("goose");
+        let mut p = load_bundled("goose");
+        // A *_ARGS value in the host environment must not decide the test.
+        p.extra_args_env = None;
         let _guard = profile_env_lock().lock().unwrap();
         std::env::set_var("GOOSE_PROVIDER", "   ");
         std::env::remove_var("GOOSE_MODEL");
-        let argv = render_argv(&p, "/ws", "hi", None, None, true);
+        let argv = render_argv(&p, "/ws", "hi", None, None, true).unwrap();
         std::env::remove_var("GOOSE_PROVIDER");
         assert_eq!(
             argv,
@@ -1662,11 +1696,13 @@ mod tests {
 
     #[test]
     fn goose_argv_passes_provider_and_model_from_host_env() {
-        let p = load_bundled("goose");
+        let mut p = load_bundled("goose");
+        // A *_ARGS value in the host environment must not decide the test.
+        p.extra_args_env = None;
         let _guard = profile_env_lock().lock().unwrap();
         std::env::set_var("GOOSE_PROVIDER", "openai");
         std::env::set_var("GOOSE_MODEL", "test-model");
-        let argv = render_argv(&p, "/ws", "hi", None, None, true);
+        let argv = render_argv(&p, "/ws", "hi", None, None, true).unwrap();
         std::env::remove_var("GOOSE_PROVIDER");
         std::env::remove_var("GOOSE_MODEL");
         assert_eq!(
@@ -1688,8 +1724,10 @@ mod tests {
     #[test]
     fn opencode_argv_uses_auto_and_runs_in_the_workdir() {
         // opencode 2.x has no --dir: the harness runs in the work directory.
-        let p = load_bundled("opencode");
-        let argv = render_argv(&p, "/ws", "fix the tests", None, None, true);
+        let mut p = load_bundled("opencode");
+        // A *_ARGS value in the host environment must not decide the test.
+        p.extra_args_env = None;
+        let argv = render_argv(&p, "/ws", "fix the tests", None, None, true).unwrap();
         assert_eq!(argv, vec!["run", "--auto", "fix the tests"]);
         assert!(p.current_dir_workdir);
     }
@@ -1758,7 +1796,7 @@ mod tests {
         assert_eq!(loaded.id, "gemini");
         assert_eq!(loaded.bin, "gemini");
         assert_eq!(
-            render_argv(&loaded, "/ws", "hi", None, None, true),
+            render_argv(&loaded, "/ws", "hi", None, None, true).unwrap(),
             vec!["hi"]
         );
     }
@@ -2666,7 +2704,7 @@ fi
         .unwrap();
         let _guard = profile_env_lock().lock().unwrap();
         std::env::set_var("AGENTBRIDGE_TEST_EXTRA_ARGS", "--flag value");
-        let argv = render_argv(&p, "/ws", "hi", None, None, true);
+        let argv = render_argv(&p, "/ws", "hi", None, None, true).unwrap();
         std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
         assert_eq!(argv, vec!["pre-hi", "--flag", "value", "hi"]);
     }
@@ -2729,20 +2767,104 @@ fi
     #[test]
     fn unset_empty_or_blank_extra_args_add_nothing() {
         for raw in [None, Some(""), Some("   "), Some("\t\n")] {
-            assert!(split_extra_args(raw).is_empty(), "{raw:?}");
+            assert!(split_extra_args("V", raw).unwrap().is_empty(), "{raw:?}");
         }
         assert_eq!(
-            split_extra_args(Some("  --disallowedTools   Task ")),
+            split_extra_args("V", Some("  --disallowedTools   Task ")).unwrap(),
             vec!["--disallowedTools", "Task"]
         );
         let p = load_bundled("claude-code");
+        let blank = split_extra_args("V", Some(" ")).unwrap();
         assert_eq!(
             render_argv_with_extra(&p, "/ws", "hi", None, None, true, &[]),
-            render_argv_with_extra(&p, "/ws", "hi", None, None, true, &split_extra_args(Some(" ")))
+            render_argv_with_extra(&p, "/ws", "hi", None, None, true, &blank)
         );
         assert!(!render_argv_with_extra(&p, "/ws", "hi", None, None, true, &[])
             .iter()
             .any(String::is_empty));
+    }
+
+    #[test]
+    fn extra_args_keep_a_quoted_value_whole() {
+        assert_eq!(
+            split_extra_args("V", Some(r#"--disallowedTools "Bash(git push:*)" Task"#)).unwrap(),
+            vec!["--disallowedTools", "Bash(git push:*)", "Task"]
+        );
+        assert_eq!(
+            split_extra_args("V", Some("--append 'two words' a\\ b")).unwrap(),
+            vec!["--append", "two words", "a b"]
+        );
+        let mut p = load_bundled("claude-code");
+        p.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
+        let _guard = profile_env_lock().lock().unwrap();
+        std::env::set_var(
+            "AGENTBRIDGE_TEST_EXTRA_ARGS",
+            r#"--disallowedTools "Bash(git push:*)""#,
+        );
+        let argv = render_argv(&p, "/ws", "hi", None, None, true).unwrap();
+        std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
+        let at = argv.iter().position(|a| a == "--disallowedTools").unwrap();
+        assert_eq!(argv[at + 1], "Bash(git push:*)");
+        assert_eq!(argv[at + 2], "--");
+    }
+
+    #[test]
+    fn an_unbalanced_quote_in_the_extra_args_is_an_error() {
+        for raw in [r#"--disallowedTools "Bash(git push:*)"#, "--append 'two words"] {
+            let err = split_extra_args("CLAUDE_CODE_ARGS", Some(raw)).unwrap_err();
+            assert_eq!(err, "CLAUDE_CODE_ARGS has an unbalanced quote", "{raw}");
+        }
+        let mut p = load_bundled("claude-code");
+        p.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
+        let _guard = profile_env_lock().lock().unwrap();
+        std::env::set_var("AGENTBRIDGE_TEST_EXTRA_ARGS", "--flag \"oops");
+        let argv = render_argv(&p, "/ws", "hi", None, None, true);
+        let args = p.extra_args();
+        std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
+        assert!(argv.is_err() && args.is_err());
+    }
+
+    #[test]
+    fn an_isolated_profile_refuses_extra_args_that_repeat_an_isolation_flag() {
+        let mut isolated = load_bundled("claude-code-isolated");
+        isolated.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
+        let mut plain = load_bundled("claude-code");
+        plain.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
+        let _guard = profile_env_lock().lock().unwrap();
+        for (raw, flag) in [
+            ("--setting-sources user,project", "--setting-sources"),
+            ("--setting-sources=user,project", "--setting-sources"),
+            ("--disallowedTools Task --strict-mcp-config", "--strict-mcp-config"),
+        ] {
+            std::env::set_var("AGENTBRIDGE_TEST_EXTRA_ARGS", raw);
+            let err = isolated.extra_args().unwrap_err();
+            let rendered = render_argv(&isolated, "/ws", "hi", None, None, true);
+            let plain_args = plain.extra_args();
+            std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
+            assert!(err.contains(flag), "{raw}: {err}");
+            assert!(err.contains("claude-code-isolated"), "{err}");
+            assert_eq!(rendered.unwrap_err(), err);
+            // The plain profile has no isolation to undo.
+            assert!(plain_args.is_ok(), "{raw}");
+        }
+        std::env::set_var("AGENTBRIDGE_TEST_EXTRA_ARGS", "--disallowedTools Task");
+        let allowed = isolated.extra_args();
+        std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
+        assert_eq!(allowed.unwrap(), vec!["--disallowedTools", "Task"]);
+    }
+
+    #[test]
+    fn a_run_with_a_refused_extra_arg_fails_before_the_harness_starts() {
+        let mut p = load_bundled("claude-code-isolated");
+        p.extra_args_env = Some("AGENTBRIDGE_TEST_EXTRA_ARGS".into());
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = ProfileAdapter::new(p, dir.path().to_path_buf())
+            .with_config_root(dir.path().join("root"));
+        let _guard = profile_env_lock().lock().unwrap();
+        std::env::set_var("AGENTBRIDGE_TEST_EXTRA_ARGS", "--setting-sources user,project");
+        let err = adapter.execute_prompt_in("c", "hi").unwrap_err().to_string();
+        std::env::remove_var("AGENTBRIDGE_TEST_EXTRA_ARGS");
+        assert!(err.contains("--setting-sources"), "{err}");
     }
 
     #[test]

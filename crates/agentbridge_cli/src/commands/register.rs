@@ -111,6 +111,8 @@ pub fn run(
                      pass `--record <CID or name>`, or use a profile without isolation"
                 );
             }
+            // Every task would fail on a bad extra-args variable too.
+            profile.extra_args().map_err(|e| anyhow::anyhow!("{e}"))?;
             let work_dir = work_dir(command);
             let adapter =
                 ProfileAdapter::new(profile, work_dir.clone()).with_agent_id(name.id.clone());
