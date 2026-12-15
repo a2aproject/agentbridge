@@ -10,16 +10,20 @@
 //! message. [`CollaborateChannel`] holds both on a thread of its own and gives
 //! the node the blocking [`Channel`] it expects.
 //!
-//! The listener path carries no proven sender, so a message is attributed
-//! only by the author it names inside.
+//! A message names its author in `from=`, which the author writes itself. The
+//! listener has the sender the session proves, and a message is taken only
+//! when that sender is the member it names (see [`Senders`]).
 
+use std::collections::HashMap;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use a2a::Message;
 use agentbridge::concord::binding;
 use agentbridge::concord::channel::Channel;
+use agentbridge::concord::ioc_concord::wire::{locate, peek};
 use futures::channel::mpsc as async_mpsc;
 use futures::StreamExt;
 use agentbridge_a2a::{CollaborateGroup, CollaborateGroupConfig};
@@ -33,8 +37,12 @@ use super::egress;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long dropping the channel waits for the messages still queued to be
-/// sent.
+/// sent, beyond the time limit of one Collaborate call, which the last of
+/// them may take in full.
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The most characters of a dropped message's `from=` that reach the log.
+const MAX_LOGGED_FROM_CHARS: usize = 64;
 
 /// What a member needs to join the group.
 pub struct CollaborateConfig {
@@ -48,6 +56,8 @@ pub struct CollaborateConfig {
     pub peers: Vec<String>,
     /// The time limit of the Collaborate call, or none.
     pub timeout: Option<Duration>,
+    /// The DID each peer that has one known ahead is pinned to; see [`Senders`].
+    pub peer_dids: HashMap<String, String>,
 }
 
 impl CollaborateConfig {
@@ -58,8 +68,83 @@ impl CollaborateConfig {
             agent_id: agent_id.to_string(),
             peers: peers.to_vec(),
             timeout: None,
+            peer_dids: HashMap::new(),
         }
     }
+}
+
+/// Who may write as which member.
+///
+/// A member is known by the DID it is pinned to or, when it has none, by the
+/// sender of its first message, and a sender writes as one member only. A
+/// pinned member is what the session proves; an unpinned one (its key
+/// injected with `POLIS_AGENT_KEY`, or another human's agent) holds from its
+/// first message on: no other member can write as it after that.
+struct Senders {
+    /// Each peer's agent id, and the sender it is known by once known.
+    known: HashMap<String, Option<String>>,
+}
+
+impl Senders {
+    fn new(peers: &[String], pinned: &HashMap<String, String>) -> Self {
+        let known = peers
+            .iter()
+            .map(|peer| (peer.clone(), pinned.get(peer).cloned()))
+            .collect();
+        Self { known }
+    }
+
+    /// Whether `sender` may write as `from`. A member not known yet is known
+    /// by `sender` from now on.
+    fn admit(&mut self, from: &str, sender: &str) -> bool {
+        match self.known.get(from) {
+            None => false,
+            Some(Some(known)) => known == sender,
+            Some(None) => {
+                if self.known.values().flatten().any(|known| known == sender) {
+                    return false;
+                }
+                self.known
+                    .insert(from.to_string(), Some(sender.to_string()));
+                true
+            }
+        }
+    }
+}
+
+/// The CONCORD messages of `message` that `sender` wrote as the member each
+/// one names. The rest are dropped: a member could otherwise open or cancel
+/// a run, score, or write into a harness's prompt as another.
+fn attributed(message: &Message, sender: Option<&str>, senders: &Mutex<Senders>) -> Vec<String> {
+    let mut senders = senders.lock().unwrap_or_else(PoisonError::into_inner);
+    binding::texts(message)
+        .into_iter()
+        .filter(|text| {
+            let from = locate(text)
+                .ok()
+                .and_then(peek)
+                .and_then(|info| info.attrs.get("from").cloned());
+            let taken = match (from.as_deref(), sender) {
+                (Some(from), Some(sender)) => senders.admit(from, sender),
+                _ => false,
+            };
+            if !taken {
+                let from: Option<String> =
+                    from.map(|from| from.chars().take(MAX_LOGGED_FROM_CHARS).collect());
+                tracing::warn!(
+                    ?from,
+                    ?sender,
+                    "concord: dropping a message its sender did not write as the member it names"
+                );
+            }
+            taken
+        })
+        .collect()
+}
+
+/// How long `flush` waits, when one call may take `timeout`.
+fn flush_wait(timeout: Option<Duration>) -> Duration {
+    timeout.map_or(FLUSH_TIMEOUT, |limit| limit + FLUSH_TIMEOUT)
 }
 
 /// The SLIM name a member of a CONCORD group answers to: the listener name
@@ -78,6 +163,10 @@ pub struct CollaborateChannel {
     outbound: Option<async_mpsc::UnboundedSender<Message>>,
     /// Told when everything queued has been sent.
     drained: mpsc::Receiver<()>,
+    /// The first broadcast that failed and was not reported yet.
+    failed: Arc<Mutex<Option<String>>>,
+    /// How long `flush` waits for `drained`.
+    flush_wait: Duration,
 }
 
 impl CollaborateChannel {
@@ -89,9 +178,21 @@ impl CollaborateChannel {
         let (outbound, outbound_rx) = async_mpsc::unbounded();
         let (ready_tx, ready_rx) = mpsc::channel();
         let (drained_tx, drained) = mpsc::channel();
+        let failed = Arc::new(Mutex::new(None));
+        let flush_wait = flush_wait(config.timeout);
+        let failed_in = Arc::clone(&failed);
         thread::Builder::new()
             .name(format!("concord-{}", config.agent_id))
-            .spawn(move || run(config, inbound_tx, outbound_rx, ready_tx, drained_tx))
+            .spawn(move || {
+                run(
+                    config,
+                    inbound_tx,
+                    outbound_rx,
+                    ready_tx,
+                    drained_tx,
+                    failed_in,
+                )
+            })
             .map_err(|e| format!("failed to start the group thread: {e}"))?;
         ready_rx
             .recv_timeout(CONNECT_TIMEOUT)
@@ -100,17 +201,29 @@ impl CollaborateChannel {
             inbound,
             outbound: Some(outbound),
             drained,
+            failed,
+            flush_wait,
         })
+    }
+
+    fn take_failure(&self) -> Option<String> {
+        self.failed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 
 impl CollaborateChannel {
     /// Close the channel for sending and wait for the messages still queued to
-    /// be sent. `false` when they were not all sent in time.
-    pub fn flush(&mut self) -> bool {
+    /// be sent. An error when they were not all sent in time, or one failed.
+    pub fn flush(&mut self) -> Result<(), String> {
         // closing the queue lets the thread send what is left and say so
         self.outbound = None;
-        self.drained.recv_timeout(FLUSH_TIMEOUT).is_ok()
+        if self.drained.recv_timeout(self.flush_wait).is_err() {
+            return Err("the last messages were not all sent in time".to_string());
+        }
+        self.take_failure().map_or(Ok(()), Err)
     }
 }
 
@@ -120,8 +233,11 @@ impl Drop for CollaborateChannel {
     /// agent that reports it) would otherwise take the message down with its
     /// process, and the others would wait for it forever.
     fn drop(&mut self) {
-        if self.outbound.is_some() && !self.flush() {
-            tracing::warn!("concord: the last messages may not have been sent");
+        if self.outbound.is_none() {
+            return;
+        }
+        if let Err(error) = self.flush() {
+            tracing::warn!(%error, "concord: the last messages may not have been sent");
         }
     }
 }
@@ -135,13 +251,28 @@ impl Channel for CollaborateChannel {
             .map_err(|_| "the group channel is closed".to_string())
     }
 
+    /// A broadcast that failed since the last call is its error: the node
+    /// learns of it here, as sending only queues a message.
     fn recv(&mut self, wait: Duration) -> Result<Option<String>, String> {
+        if let Some(error) = self.take_failure() {
+            return Err(format!("a message was not sent to the group: {error}"));
+        }
         match self.inbound.recv_timeout(wait) {
             Ok(text) => Ok(Some(text)),
             Err(RecvTimeoutError::Timeout) => Ok(None),
             Err(RecvTimeoutError::Disconnected) => Err("the group channel is closed".to_string()),
         }
     }
+}
+
+/// Keep the failure of a broadcast for the node to hear of, unless one it
+/// has not heard of yet is kept already.
+fn record_failure(failed: &Mutex<Option<String>>, error: String) {
+    tracing::warn!(%error, "concord: a message was not broadcast");
+    failed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert(error);
 }
 
 /// The thread of a member: connect, listen, and broadcast until the channel
@@ -152,6 +283,7 @@ fn run(
     outbound: async_mpsc::UnboundedReceiver<Message>,
     ready: mpsc::Sender<Result<(), String>>,
     drained: mpsc::Sender<()>,
+    failed: Arc<Mutex<Option<String>>>,
 ) {
     let ready_in = ready.clone();
     let result = (|| -> Result<(), String> {
@@ -161,7 +293,9 @@ fn run(
             agent_id,
             peers,
             timeout,
+            peer_dids,
         } = config;
+        let senders = Mutex::new(Senders::new(&peers, &peer_dids));
         let runtime = TokioRuntimeBuilder::new_current_thread()
             .enable_all()
             .build()
@@ -178,8 +312,8 @@ fn run(
                 agent_id,
                 verifier: egress::policy(),
             },
-            move |message| {
-                for text in binding::texts(&message) {
+            move |message, sender| {
+                for text in attributed(&message, sender, &senders) {
                     // the node is gone: nobody to tell
                     let _ = inbound.send(text);
                 }
@@ -206,14 +340,14 @@ fn run(
                 let replies = match call {
                     Ok(replies) => replies,
                     Err(error) => {
-                        tracing::warn!(%error, "concord: a message was not broadcast");
+                        record_failure(&failed, error);
                         continue;
                     }
                 };
                 futures::pin_mut!(replies);
                 while let Some(reply) = replies.next().await {
                     if let Err(error) = reply {
-                        tracing::warn!(%error, "concord: the group call reported an error");
+                        record_failure(&failed, format!("the group call failed: {error}"));
                     }
                 }
             }
@@ -284,6 +418,11 @@ pub(crate) mod tests {
         CollaborateChannel::connect(config).unwrap()
     }
 
+    /// A CONCORD message written by `from`.
+    fn by(from: &str, body: &str) -> String {
+        format!("<concord-score from=\"{from}\">{body}</concord-score>")
+    }
+
     pub(crate) fn recv_within(channel: &mut CollaborateChannel, limit: Duration) -> Option<String> {
         let start = Instant::now();
         while start.elapsed() < limit {
@@ -315,8 +454,113 @@ pub(crate) mod tests {
             inbound,
             outbound: Some(outbound),
             drained,
+            failed: Arc::default(),
+            flush_wait: FLUSH_TIMEOUT,
         };
         (channel, inbound_tx, drained_tx, outbound_rx)
+    }
+
+    fn senders(peers: &[&str], pinned: &[(&str, &str)]) -> Mutex<Senders> {
+        let peers: Vec<String> = peers.iter().map(ToString::to_string).collect();
+        let pinned = pinned
+            .iter()
+            .map(|(id, did)| (id.to_string(), did.to_string()))
+            .collect();
+        Mutex::new(Senders::new(&peers, &pinned))
+    }
+
+    fn taken(senders: &Mutex<Senders>, text: &str, sender: Option<&str>) -> bool {
+        attributed(&binding::message(text), sender, senders) == [text.to_string()]
+    }
+
+    #[test]
+    fn a_message_from_a_pinned_member_is_taken_only_from_its_did() {
+        let senders = senders(&["coordinator", "b"], &[("coordinator", "did:key:zC")]);
+        assert!(taken(
+            &senders,
+            &by("coordinator", "open"),
+            Some("did:key:zC")
+        ));
+        // b, allow-listed and in the group, writing as the coordinator
+        assert!(!taken(
+            &senders,
+            &by("coordinator", "cancel"),
+            Some("did:key:zB")
+        ));
+        // and a message whose sender the session did not prove
+        assert!(!taken(&senders, &by("coordinator", "open"), None));
+    }
+
+    #[test]
+    fn a_member_without_a_pin_is_known_by_its_first_message() {
+        let senders = senders(&["a", "b"], &[]);
+        assert!(taken(&senders, &by("a", "first"), Some("did:key:zA")));
+        assert!(taken(&senders, &by("a", "again"), Some("did:key:zA")));
+        // another sender cannot write as a once a has written
+        assert!(!taken(&senders, &by("a", "forged"), Some("did:key:zB")));
+        // and a sender writes as one member only
+        assert!(!taken(&senders, &by("b", "as b"), Some("did:key:zA")));
+        assert!(taken(&senders, &by("b", "as b"), Some("did:key:zB")));
+    }
+
+    #[test]
+    fn a_pinned_did_cannot_be_learned_for_another_member() {
+        let senders = senders(&["a", "b"], &[("a", "did:key:zA")]);
+        assert!(!taken(&senders, &by("b", "as b"), Some("did:key:zA")));
+    }
+
+    #[test]
+    fn a_message_that_names_no_member_of_the_group_is_dropped() {
+        let senders = senders(&["a"], &[]);
+        assert!(!taken(&senders, &by("stranger", "hi"), Some("did:key:zS")));
+        assert!(!taken(
+            &senders,
+            "<concord-score>no author</concord-score>",
+            Some("did:key:zS")
+        ));
+        assert!(!taken(&senders, "not concord at all", Some("did:key:zS")));
+        // what was dropped taught the group nothing: zS can still be a
+        assert!(taken(&senders, &by("a", "hi"), Some("did:key:zS")));
+    }
+
+    #[test]
+    fn of_a_message_of_several_parts_only_those_its_sender_wrote_are_taken() {
+        let senders = senders(&["a", "b"], &[("a", "did:key:zA"), ("b", "did:key:zB")]);
+        let message = Message::new(
+            a2a::Role::Agent,
+            vec![
+                binding::part(&by("a", "mine")),
+                binding::part(&by("b", "not mine")),
+            ],
+        );
+        assert_eq!(
+            attributed(&message, Some("did:key:zA"), &senders),
+            [by("a", "mine")]
+        );
+    }
+
+    #[test]
+    fn a_broadcast_that_failed_is_an_error_of_the_next_recv_and_of_the_flush() {
+        let (mut channel, _inbound, drained, _queue) = unconnected();
+        record_failure(&channel.failed, "the peer did not answer".to_string());
+        record_failure(&channel.failed, "a later failure".to_string());
+        let error = channel.recv(Duration::from_millis(1)).unwrap_err();
+        assert!(error.contains("the peer did not answer"), "{error}");
+        // reported once
+        assert_eq!(channel.recv(Duration::from_millis(1)).unwrap(), None);
+
+        record_failure(&channel.failed, "the result was lost".to_string());
+        drained.send(()).unwrap();
+        assert_eq!(channel.flush().unwrap_err(), "the result was lost");
+    }
+
+    #[test]
+    fn a_flush_waits_at_least_the_time_limit_of_one_call() {
+        assert_eq!(
+            flush_wait(Some(Duration::from_secs(30))),
+            Duration::from_secs(30) + FLUSH_TIMEOUT
+        );
+        assert_eq!(flush_wait(None), FLUSH_TIMEOUT);
     }
 
     #[test]
@@ -328,6 +572,7 @@ pub(crate) mod tests {
             &[],
         );
         assert_eq!(config.timeout, None);
+        assert!(config.peer_dids.is_empty());
         let error = CollaborateChannel::connect(config).err().expect("no group");
         assert!(error.contains("at least one peer"), "{error}");
     }
@@ -340,7 +585,7 @@ pub(crate) mod tests {
         assert_eq!(binding::texts(&message), ["<concord-score/>".to_string()]);
         // flush closes the queue and waits for the thread to say it is empty
         drained.send(()).unwrap();
-        assert!(channel.flush());
+        channel.flush().unwrap();
         let error = channel.broadcast("<concord-score/>").unwrap_err();
         assert_eq!(error, "the group channel is closed");
     }
@@ -376,7 +621,8 @@ pub(crate) mod tests {
         let (mut channel, _inbound, drained, _queue) = unconnected();
         // the thread is gone without having said the queue is empty
         drop(drained);
-        assert!(!channel.flush());
+        let error = channel.flush().unwrap_err();
+        assert!(error.contains("not all sent in time"), "{error}");
         // dropping a channel that was not flushed does not panic either
         let (channel, _inbound, drained, _queue) = unconnected();
         drop(drained);
@@ -417,16 +663,14 @@ pub(crate) mod tests {
         let mut b = member(&url, "b", &ids, None);
         let mut c = member(&url, "c", &ids, None);
         std::thread::sleep(Duration::from_secs(2));
-        a.broadcast("<concord-init>hello</concord-init>").unwrap();
+        let hello = by("a", "hello");
+        a.broadcast(&hello).unwrap();
         let limit = Duration::from_secs(10);
-        assert_eq!(
-            recv_within(&mut b, limit).as_deref(),
-            Some("<concord-init>hello</concord-init>")
-        );
-        assert_eq!(
-            recv_within(&mut c, limit).as_deref(),
-            Some("<concord-init>hello</concord-init>")
-        );
+        assert_eq!(recv_within(&mut b, limit), Some(hello.clone()));
+        assert_eq!(recv_within(&mut c, limit), Some(hello));
+        // b writing as a: c knows a by the sender of its first message
+        b.broadcast(&by("a", "forged")).unwrap();
+        assert_eq!(recv_within(&mut c, Duration::from_secs(3)), None);
         assert_eq!(
             recv_within(&mut a, Duration::from_secs(1)),
             None,
@@ -447,18 +691,17 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_secs(2));
         // the last messages of a node, as it ends: the process goes right after
         for n in 1..=3 {
-            a.broadcast(&format!("<concord-result>{n}</concord-result>"))
-                .unwrap();
+            a.broadcast(&by("a", &n.to_string())).unwrap();
         }
-        assert!(a.flush(), "the queued messages were not all sent");
+        a.flush().expect("the queued messages were all sent");
         assert!(
             a.broadcast("late").is_err(),
             "a closed channel takes nothing"
         );
         for n in 1..=3 {
             assert_eq!(
-                recv_within(&mut b, Duration::from_secs(5)).as_deref(),
-                Some(format!("<concord-result>{n}</concord-result>").as_str())
+                recv_within(&mut b, Duration::from_secs(5)),
+                Some(by("a", &n.to_string()))
             );
         }
     }
@@ -474,13 +717,14 @@ pub(crate) mod tests {
         let mut a = member(&url, "a", &ids, Some(Duration::from_secs(10)));
         let mut b = member(&url, "b", &ids, Some(Duration::from_secs(10)));
         std::thread::sleep(Duration::from_secs(2));
-        for n in 1..=5 {
-            a.broadcast(&format!("m{n}")).unwrap();
+        let sent: Vec<String> = (1..=5).map(|n| by("a", &format!("m{n}"))).collect();
+        for text in &sent {
+            a.broadcast(text).unwrap();
         }
         let got: Vec<_> = (0..5)
             .filter_map(|_| recv_within(&mut b, Duration::from_secs(20)))
             .collect();
-        assert_eq!(got, ["m1", "m2", "m3", "m4", "m5"]);
+        assert_eq!(got, sent);
     }
 
     #[cfg(not(windows))]
@@ -494,23 +738,26 @@ pub(crate) mod tests {
         let mut a = member(&url, "a", &ids, Some(Duration::from_secs(10)));
         let mut b = member(&url, "b", &ids, Some(Duration::from_secs(10)));
         std::thread::sleep(Duration::from_secs(2));
-        a.broadcast("early").unwrap();
+        a.broadcast(&by("a", "early")).unwrap();
         assert_eq!(
-            recv_within(&mut b, Duration::from_secs(10)).as_deref(),
-            Some("early")
+            recv_within(&mut b, Duration::from_secs(10)),
+            Some(by("a", "early"))
         );
         std::thread::sleep(Duration::from_secs(12));
-        a.broadcast("late").unwrap();
+        a.broadcast(&by("a", "late")).unwrap();
         assert_eq!(
-            recv_within(&mut b, Duration::from_secs(10)).as_deref(),
-            Some("late")
+            recv_within(&mut b, Duration::from_secs(10)),
+            Some(by("a", "late"))
         );
-        b.broadcast("reply").unwrap();
+        b.broadcast(&by("b", "reply")).unwrap();
         assert_eq!(
-            recv_within(&mut a, Duration::from_secs(10)).as_deref(),
-            Some("reply")
+            recv_within(&mut a, Duration::from_secs(10)),
+            Some(by("b", "reply"))
         );
     }
+
+    /// What a member of a group received, and from whom.
+    type Got = Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
 
     /// A member of a group, driven by the caller: what it receives lands in `got`.
     fn group(
@@ -518,7 +765,7 @@ pub(crate) mod tests {
         url: &str,
         id: &str,
         peer: &str,
-        got: Arc<std::sync::Mutex<Vec<String>>>,
+        got: Got,
     ) -> CollaborateGroup {
         let group = CollaborateGroup::join(
             rt.handle(),
@@ -532,7 +779,13 @@ pub(crate) mod tests {
                 peers: vec![member_name(peer)],
                 verifier: egress::policy(),
             },
-            move |message| got.lock().unwrap().extend(binding::texts(&message)),
+            move |message, sender| {
+                let sender = sender.map(str::to_string);
+                let texts = binding::texts(&message).into_iter();
+                got.lock()
+                    .unwrap()
+                    .extend(texts.map(|text| (text, sender.clone())));
+            },
         )
         .unwrap();
         let server = group.server();
@@ -592,7 +845,9 @@ pub(crate) mod tests {
         let _b = group(&rt, &url, "b", "a", got.clone());
         rt.block_on(done).unwrap();
         wait_until(Duration::from_secs(10), || got.lock().unwrap().len() == 1);
-        assert_eq!(*got.lock().unwrap(), ["early"]);
+        let got = got.lock().unwrap();
+        assert_eq!(got[0].0, "early");
+        assert!(got[0].1.is_some(), "the session proves who sent it");
     }
 
     #[cfg(not(windows))]
@@ -623,6 +878,14 @@ pub(crate) mod tests {
         // the replies are over after one answer round, long before m4 was sent
         assert!(replies.len() <= 1);
         wait_until(Duration::from_secs(20), || got.lock().unwrap().len() == 4);
-        assert_eq!(*got.lock().unwrap(), ["m1", "m2", "m3", "m4"]);
+        let got = got.lock().unwrap();
+        let texts: Vec<&str> = got.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(texts, ["m1", "m2", "m3", "m4"]);
+        // only the first message of a call has a sender the session proves
+        assert!(got[0].1.is_some());
+        assert!(
+            got[1..].iter().all(|(_, sender)| sender.is_none()),
+            "{got:?}"
+        );
     }
 }
