@@ -742,6 +742,83 @@ pub fn parse_peer_did(query: &str) -> Option<String> {
     did_from_slim_name(trimmed)
 }
 
+/// Why [`resolve_adapter_peer`] found no peer. Each variant carries the
+/// message shown to the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PeerLookupError {
+    /// More than one agent matches.
+    Ambiguous(String),
+    /// The Directory answered that it has no record for the DID.
+    NotInDirectory(String),
+    /// The Directory has records for the DID, or answered, but what it gave
+    /// couldn't be pulled or read: not an answer that it has none.
+    Unreadable(String),
+    /// The Directory couldn't be asked: no `dirctl`, the gateway down, auth.
+    CouldNotAsk(String),
+    /// Anything else: a name nothing here knows, or no Directory to ask.
+    Other(String),
+}
+
+impl PeerLookupError {
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Ambiguous(m)
+            | Self::NotInDirectory(m)
+            | Self::Unreadable(m)
+            | Self::CouldNotAsk(m)
+            | Self::Other(m) => m,
+        }
+    }
+
+    /// Whether a DID with a SLIM name may be sent to there instead: nothing
+    /// knows it (the Directory has no record, or couldn't be asked). Every
+    /// other failure stays an error, so a new variant has to be placed here.
+    pub fn allows_slim_name_fallback(&self) -> bool {
+        match self {
+            Self::NotInDirectory(_) | Self::CouldNotAsk(_) => true,
+            Self::Ambiguous(_) | Self::Unreadable(_) | Self::Other(_) => false,
+        }
+    }
+}
+
+impl std::fmt::Display for PeerLookupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
+impl std::error::Error for PeerLookupError {}
+
+/// Why a Directory search gave no CIDs to read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DirSearchError {
+    /// `dirctl` couldn't be run, or the Directory couldn't be asked.
+    CouldNotAsk(String),
+    /// `dirctl` answered, but not with a list of CIDs.
+    Unreadable(String),
+}
+
+impl std::fmt::Display for DirSearchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CouldNotAsk(m) | Self::Unreadable(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for DirSearchError {}
+
+impl From<DirSearchError> for PeerLookupError {
+    fn from(err: DirSearchError) -> Self {
+        match err {
+            DirSearchError::CouldNotAsk(m) => Self::CouldNotAsk(m),
+            DirSearchError::Unreadable(m) => Self::Unreadable(m),
+        }
+    }
+}
+
 /// Resolve an agent by DID (portable name) or local adapter name.
 ///
 /// Order: on-host leases, then Agent Directory by author DID. A URL is never
@@ -750,59 +827,70 @@ pub fn resolve_adapter_peer(
     query: &str,
     registry: &crate::local_registry::LocalAdapterRegistry,
     dir: Option<&DirLookupOptions>,
-) -> Result<CandidateMember, String> {
+) -> Result<CandidateMember, PeerLookupError> {
     match registry.resolve_live(query) {
         Ok(record) => return Ok(record.to_candidate()),
-        Err(err) if crate::local_registry::is_ambiguous(&err) => return Err(err),
+        Err(err) if crate::local_registry::is_ambiguous(&err) => {
+            return Err(PeerLookupError::Ambiguous(err))
+        }
         Err(_) => {}
     }
     let Some(did) = parse_peer_did(query) else {
-        return Err(format!(
+        return Err(PeerLookupError::Other(format!(
             "no live adapter named '{query}' on this host or at the dir-runtime. Use \
              its DID from `agentbridge list` (`--to did:key:…`) so a URL change still \
              finds the same agent"
-        ));
+        )));
     };
     let Some(dir) = dir else {
-        return Err(format!(
+        return Err(PeerLookupError::Other(format!(
             "DID {did} is not listening on this host. Publish it to DIR or \
              pass --a2a-url as a locator override (the DID remains the name)"
-        ));
+        )));
     };
     let (members, records) = resolve_via_dirctl_query_counted(&["--author", &did], dir)?;
     let unread = records.saturating_sub(members.len());
-    if let Some(peer) = members.into_iter().find(|c| c.did == did) {
+    let mut mine = members.into_iter().filter(|c| c.did == did);
+    if let Some(peer) = mine.next() {
+        let mut addresses = vec![peer.locators()];
+        for other in mine {
+            let locators = other.locators();
+            if !addresses.contains(&locators) {
+                addresses.push(locators);
+            }
+        }
+        if addresses.len() > 1 {
+            let listed = addresses
+                .iter()
+                .map(|locators| match locators.as_slice() {
+                    [] => "no address".to_string(),
+                    _ => locators
+                        .iter()
+                        .map(A2ALocator::display_uri)
+                        .collect::<Vec<_>>()
+                        .join(" + "),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(PeerLookupError::Ambiguous(format!(
+                "the Agent Directory has records by DID {did} that point at different \
+                 addresses ({listed}). Pass --a2a-url to pick one"
+            )));
+        }
         return Ok(peer);
     }
     if unread > 0 {
         // Records that couldn't be pulled or read: not an answer that the
         // Directory has none, so callers don't fall back to another source.
-        return Err(format!(
-            "{unread} Agent Directory record(s) by DID {did} {UNREADABLE_IN_DIRECTORY} \
-             (see above)"
-        ));
+        return Err(PeerLookupError::Unreadable(format!(
+            "{unread} Agent Directory record(s) by DID {did} could not be read as an A2A \
+             agent (see above)"
+        )));
     }
-    Err(format!(
-        "DID {did} {NOT_IN_DIRECTORY}. \
+    Err(PeerLookupError::NotInDirectory(format!(
+        "DID {did} was not found locally or in the Agent Directory. \
          Re-register the adapter (new URL, same DID) or pass --a2a-url"
-    ))
-}
-
-const NOT_IN_DIRECTORY: &str = "was not found locally or in the Agent Directory";
-const UNREADABLE_IN_DIRECTORY: &str = "could not be read as an A2A agent";
-
-/// Whether [`resolve_adapter_peer`]'s error says the Directory answered and has
-/// no record for the DID, as opposed to the lookup failing (no `dirctl`, the
-/// gateway down, auth).
-pub fn not_in_directory(err: &str) -> bool {
-    err.contains(NOT_IN_DIRECTORY)
-}
-
-/// Whether [`resolve_adapter_peer`]'s error says the Directory has records for
-/// the DID that couldn't be pulled or read: an answer that it has some, unlike
-/// a lookup that failed (no `dirctl`, the gateway down, auth).
-pub fn unreadable_in_directory(err: &str) -> bool {
-    err.contains(UNREADABLE_IN_DIRECTORY)
+    )))
 }
 
 /// Resolve a portable name (DID, tool name, or SLIM channel) to locators.
@@ -814,7 +902,7 @@ pub fn resolve_locator(
     registry: &crate::local_registry::LocalAdapterRegistry,
     dir: Option<&DirLookupOptions>,
 ) -> Result<(CandidateMember, Vec<A2ALocator>), String> {
-    let peer = resolve_adapter_peer(query, registry, dir)?;
+    let peer = resolve_adapter_peer(query, registry, dir).map_err(|e| e.to_string())?;
     let locators = peer.locators();
     Ok((peer, locators))
 }
@@ -825,7 +913,7 @@ pub fn resolve_unicast_locator(
     registry: &crate::local_registry::LocalAdapterRegistry,
     dir: Option<&DirLookupOptions>,
 ) -> Result<(CandidateMember, Option<A2ALocator>), String> {
-    let peer = resolve_adapter_peer(query, registry, dir)?;
+    let peer = resolve_adapter_peer(query, registry, dir).map_err(|e| e.to_string())?;
     let locator = peer.unicast_locator();
     Ok((peer, locator))
 }
@@ -862,7 +950,9 @@ fn resolve_via_dirctl_query(
     query_args: &[&str],
     dir: &DirLookupOptions,
 ) -> Result<Vec<CandidateMember>, String> {
-    resolve_via_dirctl_query_counted(query_args, dir).map(|(members, _)| members)
+    resolve_via_dirctl_query_counted(query_args, dir)
+        .map(|(members, _)| members)
+        .map_err(|e| e.to_string())
 }
 
 /// [`resolve_via_dirctl_query`], with how many records the search returned
@@ -870,7 +960,7 @@ fn resolve_via_dirctl_query(
 fn resolve_via_dirctl_query_counted(
     query_args: &[&str],
     dir: &DirLookupOptions,
-) -> Result<(Vec<CandidateMember>, usize), String> {
+) -> Result<(Vec<CandidateMember>, usize), DirSearchError> {
     let cids = search_cids(query_args, dir)?;
     let found = cids.len();
     let mut members = Vec::with_capacity(cids.len());
@@ -891,8 +981,12 @@ fn resolve_via_dirctl_query_counted(
     Ok((members, found))
 }
 
-/// The CIDs `dirctl search <query_args>` finds.
-pub fn search_cids(query_args: &[&str], dir: &DirLookupOptions) -> Result<Vec<String>, String> {
+/// The CIDs `dirctl search <query_args>` finds. A line that isn't a CID is an
+/// error, not a record that isn't there.
+pub fn search_cids(
+    query_args: &[&str],
+    dir: &DirLookupOptions,
+) -> Result<Vec<String>, DirSearchError> {
     let mut cmd = Command::new(dirctl_binary());
     cmd.arg("search");
     for arg in query_args {
@@ -908,21 +1002,38 @@ pub fn search_cids(query_args: &[&str], dir: &DirLookupOptions) -> Result<Vec<St
 
     let output = match cmd.output() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err("dirctl not found in PATH".to_string());
+            return Err(DirSearchError::CouldNotAsk("dirctl not found in PATH".to_string()));
         }
-        Err(e) => return Err(format!("dirctl search failed: {e}")),
+        Err(e) => {
+            return Err(DirSearchError::CouldNotAsk(format!("dirctl search failed: {e}")));
+        }
         Ok(o) => o,
     };
     if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(DirSearchError::CouldNotAsk(match stderr.trim() {
+            "" => format!("dirctl search failed: {}", output.status),
+            _ => stderr.into_owned(),
+        }));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(stdout
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .filter_map(|l| serde_json::from_str::<String>(l.trim()).ok())
-        .collect())
+    let mut cids = Vec::new();
+    let mut unreadable = Vec::new();
+    for line in stdout.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        match serde_json::from_str::<String>(line) {
+            Ok(cid) => cids.push(cid),
+            Err(_) => unreadable.push(line),
+        }
+    }
+    if let Some(first) = unreadable.first() {
+        let shown: String = first.chars().take(80).collect();
+        return Err(DirSearchError::Unreadable(format!(
+            "dirctl search printed {} line(s) that aren't a CID, first {shown:?}",
+            unreadable.len()
+        )));
+    }
+    Ok(cids)
 }
 
 /// The OASF record `dirctl pull` returns for `cid`.
@@ -1224,8 +1335,9 @@ mod tests {
     fn resolve_adapter_peer_requires_dir_for_unknown_did() {
         let (_dir, registry) = temp_registry();
         let err = resolve_adapter_peer("did:key:zMissing", &registry, None).unwrap_err();
-        assert!(err.contains("not listening on this host"), "{err}");
-        assert!(err.contains("did:key:zMissing"), "{err}");
+        assert!(matches!(err, PeerLookupError::Other(_)), "{err:?}");
+        assert!(err.message().contains("not listening on this host"), "{err}");
+        assert!(err.message().contains("did:key:zMissing"), "{err}");
     }
 
     fn temp_registry() -> (tempfile::TempDir, crate::local_registry::LocalAdapterRegistry) {
@@ -1447,9 +1559,10 @@ mod tests {
             ))
             .unwrap();
         let err = resolve_adapter_peer("did:key:zShared", &registry, None).unwrap_err();
-        assert!(err.contains("ambiguous"), "{err}");
+        assert!(matches!(err, PeerLookupError::Ambiguous(_)), "{err:?}");
+        assert!(err.message().contains("ambiguous"), "{err}");
         let missing = resolve_adapter_peer("goose", &registry, None).unwrap_err();
-        assert!(missing.contains("did:key"), "{missing}");
+        assert!(missing.message().contains("did:key"), "{missing}");
     }
 
     #[test]
@@ -1517,7 +1630,7 @@ mod tests {
         std::fs::write(
             &path,
             format!(
-                "#!/bin/sh\nenv | grep -E '^(POLIS_AGENT_KEY|POLIS_HUMAN_SEED|DIRECTORY_CLIENT_GITHUB_TOKEN)=' >> '{}'\necho '[]'\n",
+                "#!/bin/sh\nenv | grep -E '^(POLIS_AGENT_KEY|POLIS_HUMAN_SEED|DIRECTORY_CLIENT_GITHUB_TOKEN)=' >> '{}'\ncase \"$1\" in search) ;; *) echo '[]' ;; esac\n",
                 log.display()
             ),
         )
@@ -1890,6 +2003,30 @@ esac
         (path, dir)
     }
 
+    /// A fake `dirctl` whose `search` prints `search_lines` and whose `pull`
+    /// answers each CID in `records` with its JSON.
+    #[cfg(unix)]
+    fn fake_dirctl_script_records(
+        search_lines: &[&str],
+        records: &[(&str, &str)],
+    ) -> (std::path::PathBuf, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("fake_dirctl.sh");
+        let search: String = search_lines.iter().map(|l| format!("echo '{l}'\n")).collect();
+        let pulls: String = records
+            .iter()
+            .map(|(cid, json)| format!("    {cid}) echo '{json}' ;;\n"))
+            .collect();
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in\n  search)\n{search}  ;;\n  pull)\n  case \"$2\" in\n{pulls}    *) exit 1 ;;\n  esac ;;\n  *) exit 1 ;;\nesac\n"
+        );
+        std::fs::write(&path, script).expect("write script");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        wait_until_executable(&path);
+        (path, dir)
+    }
+
     #[test]
     #[cfg(unix)]
     fn skill_search_source_resolves_candidate_via_search_then_pull() {
@@ -1927,7 +2064,8 @@ esac
         std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
 
         let err = result.unwrap_err();
-        assert!(err.contains("boom"));
+        assert!(matches!(err, DirSearchError::CouldNotAsk(_)), "{err:?}");
+        assert!(err.to_string().contains("boom"));
     }
 
     #[test]
@@ -1999,8 +2137,9 @@ esac
         let (_tmp, registry) = temp_registry();
         let err = resolve_adapter_peer("did:key:zWanted", &registry, Some(&test_dir())).unwrap_err();
         std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
-        assert!(err.contains("was not found"), "{err}");
-        assert!(err.contains("did:key:zWanted"), "{err}");
+        assert!(matches!(err, PeerLookupError::NotInDirectory(_)), "{err:?}");
+        assert!(err.message().contains("was not found"), "{err}");
+        assert!(err.message().contains("did:key:zWanted"), "{err}");
     }
 
     #[test]
@@ -2012,9 +2151,121 @@ esac
         let (_tmp, registry) = temp_registry();
         let err = resolve_adapter_peer("did:key:zWanted", &registry, Some(&test_dir())).unwrap_err();
         std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
-        assert!(err.contains("could not be read"), "{err}");
-        assert!(!not_in_directory(&err), "{err}");
-        assert!(unreadable_in_directory(&err), "{err}");
+        assert!(matches!(err, PeerLookupError::Unreadable(_)), "{err:?}");
+        assert!(err.message().contains("could not be read"), "{err}");
+        assert!(!err.allows_slim_name_fallback());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_directory_that_cannot_be_asked_is_not_a_missing_record() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = env_lock().lock().expect("lock");
+        let silent = tempfile::tempdir().expect("tempdir");
+        let silent_script = silent.path().join("dirctl_silent.sh");
+        std::fs::write(&silent_script, "#!/bin/sh\nexit 1\n").expect("write script");
+        std::fs::set_permissions(&silent_script, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod");
+        wait_until_executable(&silent_script);
+        let (loud_script, _loud) = fake_dirctl_script_search_fails();
+        let (_tmp, registry) = temp_registry();
+        let mut messages = Vec::new();
+        for script in [&loud_script, &silent_script] {
+            std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", script);
+            let err =
+                resolve_adapter_peer("did:key:zWanted", &registry, Some(&test_dir())).unwrap_err();
+            std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
+            assert!(matches!(err, PeerLookupError::CouldNotAsk(_)), "{err:?}");
+            assert!(err.allows_slim_name_fallback());
+            messages.push(err.to_string());
+        }
+        assert!(messages[0].contains("boom"), "{messages:?}");
+        assert!(
+            !messages[1].trim().is_empty() && messages[1].contains("dirctl search failed"),
+            "{messages:?}"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_search_that_prints_something_else_is_not_a_missing_record() {
+        let _guard = env_lock().lock().expect("lock");
+        let (script, _dir) = fake_dirctl_script_records(&["no matches\u{7}"], &[]);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
+        let (_tmp, registry) = temp_registry();
+        let searched = search_cids(&["--author", "did:key:zWanted"], &test_dir());
+        let err = resolve_adapter_peer("did:key:zWanted", &registry, Some(&test_dir())).unwrap_err();
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
+        let searched = searched.unwrap_err();
+        assert!(matches!(searched, DirSearchError::Unreadable(_)), "{searched:?}");
+        assert!(searched.to_string().contains("1 line(s)"), "{searched}");
+        assert!(searched.to_string().contains("\\u{7}"), "control characters are escaped");
+        assert!(matches!(err, PeerLookupError::Unreadable(_)), "{err:?}");
+        assert!(!err.allows_slim_name_fallback());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_search_with_no_lines_is_no_record() {
+        let _guard = env_lock().lock().expect("lock");
+        let (script, _dir) = fake_dirctl_script_records(&[], &[]);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
+        let (_tmp, registry) = temp_registry();
+        let err = resolve_adapter_peer("did:key:zWanted", &registry, Some(&test_dir())).unwrap_err();
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
+        assert!(matches!(err, PeerLookupError::NotInDirectory(_)), "{err:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn records_by_one_did_at_different_addresses_are_ambiguous() {
+        let _guard = env_lock().lock().expect("lock");
+        let old = a2a_record("copilot", "did:key:zWanted", "127.0.0.1:47357").to_string();
+        let new = a2a_record("copilot", "did:key:zWanted", "127.0.0.1:47360").to_string();
+        let (script, _dir) = fake_dirctl_script_records(
+            &["\"cid-old\"", "\"cid-new\""],
+            &[("cid-old", &old), ("cid-new", &new)],
+        );
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
+        let (_tmp, registry) = temp_registry();
+        let err = resolve_adapter_peer("did:key:zWanted", &registry, Some(&test_dir())).unwrap_err();
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
+        assert!(matches!(err, PeerLookupError::Ambiguous(_)), "{err:?}");
+        assert!(err.message().contains("127.0.0.1:47357"), "{err}");
+        assert!(err.message().contains("127.0.0.1:47360"), "{err}");
+        assert!(err.message().contains("--a2a-url"), "{err}");
+        assert!(!err.allows_slim_name_fallback());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn records_by_one_did_at_one_address_are_one_peer() {
+        let _guard = env_lock().lock().expect("lock");
+        let record = a2a_record("copilot", "did:key:zWanted", "127.0.0.1:47357").to_string();
+        let (script, _dir) = fake_dirctl_script_records(
+            &["\"cid-a\"", "\"cid-b\""],
+            &[("cid-a", &record), ("cid-b", &record)],
+        );
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &script);
+        let (_tmp, registry) = temp_registry();
+        let peer = resolve_adapter_peer("did:key:zWanted", &registry, Some(&test_dir()));
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
+        let peer = peer.expect("one peer");
+        assert_eq!(peer.slim_endpoint.as_deref(), Some("127.0.0.1:47357"));
+    }
+
+    #[test]
+    fn only_a_missing_record_or_a_failed_ask_allows_the_slim_name() {
+        let kinds = [
+            (PeerLookupError::NotInDirectory(String::new()), true),
+            (PeerLookupError::CouldNotAsk(String::new()), true),
+            (PeerLookupError::Ambiguous(String::new()), false),
+            (PeerLookupError::Unreadable(String::new()), false),
+            (PeerLookupError::Other(String::new()), false),
+        ];
+        for (err, allowed) in kinds {
+            assert_eq!(err.allows_slim_name_fallback(), allowed, "{err:?}");
+        }
     }
 
     #[test]

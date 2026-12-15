@@ -884,11 +884,22 @@ fn pinned_member_auth(
     let members = members
         .filter(|m| !m.trim().is_empty())
         .ok_or_else(|| "POLIS_AUTH=did requires SLIM_MEMBER_DIDS".to_string())?;
+    let listed: Vec<&str> = members
+        .split(',')
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .collect();
+    if listed.is_empty() {
+        return Err(
+            polis_identity::IdentityError::Config("member DID allow-list is empty".to_string())
+                .to_string(),
+        );
+    }
     let own = matches!(
         &auth,
         agentbridge_transport_slim::auth::SlimAuth::Did { did, .. } if did == peer_did
     );
-    if own || members.split(',').any(|m| m.trim() == peer_did) {
+    if own || listed.contains(&peer_did) {
         Ok(auth)
     } else {
         Err(format!(
@@ -1618,6 +1629,16 @@ mod transport_tests {
         let err = slim_app_auth("avatar", Some(&peer), true).err().expect("no allow-list");
         assert!(err.contains("requires SLIM_MEMBER_DIDS"), "{err}");
         drop(_env);
+        // Only separators: an empty list, not a list the peer is missing from,
+        // as for the peer's own DID too.
+        for members in [",", " , ,"] {
+            let _env = AdmissionEnv::set(None, Some(members));
+            for pinned in [&peer, &own] {
+                let err = slim_app_auth("avatar", Some(pinned), true).err().expect("empty list");
+                assert!(err.contains("allow-list is empty"), "{members:?}: {err}");
+                assert!(!err.contains("isn't in SLIM_MEMBER_DIDS"), "{members:?}: {err}");
+            }
+        }
         clear_did_mode();
     }
 

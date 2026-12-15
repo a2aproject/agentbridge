@@ -109,7 +109,7 @@ agentbridge delegate --to did:key:z6Mk... "write the parser tests"
 | `--to <TO>` | Agent DID, or a local alias from `list --local`. **The DID is the portable name; URLs are locators and can change** |
 | `--agent-id <ID>` | Your local agent ID (`POLIS_AGENT_ID`, default `avatar`) |
 | `--endpoint <ADDR>` | SLIM node (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
-| `--a2a-url <URL>` | Locator override (`grpc://`, `jsonrpc://`, `http+json://`, or a bare `http(s)://`). Does **not** identify the peer — still pass `--to did:key:…` |
+| `--a2a-url <URL>` | Locator override (`grpc://`, `jsonrpc://`, `http+json://`, or a bare `http(s)://`). Does **not** identify the peer — still pass `--to did:key:…`. A DID that no lease, Directory record or dir-runtime backs is pinned: only it may answer, which over SLIM needs a `did:key` |
 | `--a2a-binding <B>` | Binding for a bare `--a2a-url http://…` (`grpc` by default). Ignored when the URL has a locator scheme |
 | `--runtime <ADDR>` | dir-runtime that `--to` is looked up in when it is not a listener on this host (default `localhost:8888`) |
 | `--context-id <ID>` | A2A context to send in. Tasks in one context continue a single harness session on the peer. Omitted, it derives one from `IOC_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_SESSION_ID`; pass empty for an independent task |

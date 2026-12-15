@@ -35,12 +35,12 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::delegate::{self, Delivery, Sender};
+use super::delegate::{self, shown, Delivery, Sender};
 
 /// Turns onward sends for the harness on (`1` or `true`).
 pub(crate) const ENABLE_ENV: &str = "AGENTBRIDGE_HARNESS_DELEGATE";
-/// The DIDs the listener sends to for its harness, comma-separated. Unset or
-/// blank: none.
+/// The `did:key`s the listener sends to for its harness, comma-separated.
+/// Unset or blank: none.
 pub(crate) const PEERS_ENV: &str = "AGENTBRIDGE_HARNESS_DELEGATE_PEERS";
 /// Longest request a harness may send.
 const MAX_REQUEST_BYTES: usize = 4 << 20;
@@ -104,7 +104,7 @@ pub(crate) struct Settings {
     own_did: Option<String>,
     endpoint: String,
     allowed: Vec<String>,
-    /// Entries on the list that aren't DIDs, skipped.
+    /// Entries on the list that aren't `did:key`s, skipped.
     ignored: usize,
     /// DIDs on the list closed admission can't reach: not in
     /// `SLIM_MEMBER_DIDS`.
@@ -158,12 +158,12 @@ impl Settings {
         };
         if self.ignored > 0 {
             let what = if self.ignored == 1 {
-                "entry that isn't a DID"
+                "entry that isn't a did:key"
             } else {
-                "entries that aren't DIDs"
+                "entries that aren't did:keys"
             };
             line.push_str(&format!(
-                "; skipped {} {what}: list DIDs, not names",
+                "; skipped {} {what}: list did:keys, not names",
                 self.ignored
             ));
         }
@@ -209,8 +209,9 @@ fn enabled(raw: Option<&str>) -> bool {
 }
 
 /// The DIDs on [`PEERS_ENV`], in the form a request's `to` is compared in.
-/// Entries that aren't DIDs are skipped: a name would be only as good as the
-/// leases in `AGENTBRIDGE_TMP_DIR`, which the harness can write.
+/// Entries that aren't `did:key`s are skipped: a name would be only as good
+/// as the leases in `AGENTBRIDGE_TMP_DIR`, which the harness can write, and
+/// the send is pinned to the key a `did:key` carries.
 fn allowed_peers(peers: Option<&str>) -> (Vec<String>, usize) {
     let entries: Vec<&str> = peers
         .unwrap_or("")
@@ -218,7 +219,11 @@ fn allowed_peers(peers: Option<&str>) -> (Vec<String>, usize) {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect();
-    let allowed: Vec<String> = entries.iter().filter_map(|s| parse_peer_did(s)).collect();
+    let allowed: Vec<String> = entries
+        .iter()
+        .filter_map(|s| parse_peer_did(s))
+        .filter(|did| polis_identity::parse_did_key(did).is_ok())
+        .collect();
     let ignored = entries.len() - allowed.len();
     (allowed, ignored)
 }
@@ -452,20 +457,6 @@ fn over_slim(mut peer: CandidateMember) -> Result<CandidateMember, String> {
     peer.a2a_url = None;
     peer.a2a_binding = None;
     Ok(peer)
-}
-
-/// At most `max` characters of `text` for the listener's terminal, control
-/// characters escaped: the harness or a lease may have written it.
-fn shown(text: &str, max: usize) -> String {
-    let mut out = String::new();
-    for c in text.chars().take(max) {
-        if c.is_control() {
-            out.extend(c.escape_default());
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 fn refused(error: &str) -> Answer {
@@ -905,6 +896,9 @@ mod tests {
     fn the_peers_are_the_dids_listed() {
         let peers = format!("{A}, spec ,");
         assert_eq!(allowed_peers(Some(&peers)), (vec![A.to_string()], 1));
+        // A send is pinned to the key a did:key carries: any other DID is skipped.
+        let peers = format!("{A}, did:web:example.com, did:key:zNotAKey");
+        assert_eq!(allowed_peers(Some(&peers)), (vec![A.to_string()], 2));
         // Nothing listed is no one, whatever SLIM_MEMBER_DIDS holds.
         assert_eq!(allowed_peers(Some("  ")), (Vec::new(), 0));
         assert_eq!(allowed_peers(None), (Vec::new(), 0));
@@ -923,8 +917,8 @@ mod tests {
             not_members,
         };
         assert!(!settings(&[A], 0, 0).describe().contains("skipped"));
-        assert!(settings(&[A], 1, 0).describe().contains("skipped 1 entry that isn't a DID"));
-        assert!(settings(&[A], 2, 0).describe().contains("skipped 2 entries that aren't DIDs"));
+        assert!(settings(&[A], 1, 0).describe().contains("skipped 1 entry that isn't a did:key"));
+        assert!(settings(&[A], 2, 0).describe().contains("skipped 2 entries that aren't did:keys"));
         assert!(settings(&[], 0, 0).describe().contains("lists no DIDs, so it sends to no one"));
         let line = settings(&[A, B], 0, 1).describe();
         assert!(line.contains("1 of them isn't in SLIM_MEMBER_DIDS"), "{line}");

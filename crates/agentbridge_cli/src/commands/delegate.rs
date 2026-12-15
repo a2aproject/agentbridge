@@ -5,7 +5,8 @@
 use agentbridge::adapters::profile::DELEGATE_SESSION_ENV;
 use agentbridge::local_registry::LocalAdapterRegistry;
 use agentbridge::member_source::{
-    find_running_peer_at, has_locator, not_in_directory, parse_peer_did, runtime_not_running, resolve_adapter_peer, unreadable_in_directory, CandidateMember, DirLookupOptions,
+    find_running_peer_at, has_locator, parse_peer_did, runtime_not_running, resolve_adapter_peer,
+    CandidateMember, DirLookupOptions, PeerLookupError,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
@@ -139,7 +140,7 @@ pub fn run(
         endpoint,
         context_id,
         // Nothing vouches for where the named DID listens: only it may answer.
-        found == Found::Named,
+        found.pins_peer_did(),
         binder,
         Sender::Cli,
         timeout,
@@ -153,6 +154,20 @@ pub fn run(
     .map_err(no_key_hint)?;
     print_delivery(&peer.name, &delivery);
     Ok(())
+}
+
+/// A SLIM send pins the answering peer to its key, which only a `did:key`
+/// carries.
+fn ensure_pinnable(did: &str) -> anyhow::Result<()> {
+    polis_identity::parse_did_key(did).map(|_| ()).map_err(|_| {
+        anyhow::anyhow!("{did} isn't a valid did:key, and a SLIM send needs the peer's did:key")
+    })
+}
+
+/// Under open admission every SLIM send pins the peer, whatever `pin` says.
+fn slim_admission_is_open() -> bool {
+    agentbridge_transport_slim::auth::slim_admission_from_env().ok()
+        == Some(agentbridge_transport_slim::auth::SlimAdmission::Open)
 }
 
 /// A send that failed for want of an agent key says how a harness gets one
@@ -230,21 +245,14 @@ pub(crate) fn deliver(
         Some(loc) => (endpoint.to_string(), Some(loc.clone())),
         None => (endpoint.to_string(), None),
     };
+    if (pin || slim_admission_is_open()) && unicast.is_none() {
+        ensure_pinnable(&peer.did)?;
+    }
     if sender == Sender::Cli && unicast.is_none() {
         std::env::set_var("SLIM_ENDPOINT", &slim_node);
     }
 
-    let config = LiveA2ATaskAdapterConfig {
-        endpoint: slim_node.clone(),
-        agent_id: local_agent_id.to_string(),
-        local_name: None,
-        peer_agent_id: peer.name.clone(),
-        destination: Some(agentbridge::member_source::slim_destination(peer)),
-        a2a_url: unicast.as_ref().map(|l| l.url.clone()),
-        a2a_binding: unicast.as_ref().map(|l| l.binding),
-        peer_did: Some(peer.did.clone()),
-        pin_peer_did: pin,
-    };
+    let config = adapter_config(peer, local_agent_id, &slim_node, unicast.as_ref(), pin);
     let adapter = match sender {
         Sender::Cli => super::egress::caller_adapter(config),
         Sender::Listener { origin, hops } => {
@@ -282,6 +290,26 @@ pub(crate) fn deliver(
         elapsed_ms: record.map_or(0.0, |r| r.elapsed_ms),
         response: record.map(|r| r.response.clone()),
     })
+}
+
+fn adapter_config(
+    peer: &CandidateMember,
+    local_agent_id: &str,
+    slim_node: &str,
+    unicast: Option<&A2ALocator>,
+    pin: bool,
+) -> LiveA2ATaskAdapterConfig {
+    LiveA2ATaskAdapterConfig {
+        endpoint: slim_node.to_string(),
+        agent_id: local_agent_id.to_string(),
+        local_name: None,
+        peer_agent_id: peer.name.clone(),
+        destination: Some(agentbridge::member_source::slim_destination(peer)),
+        a2a_url: unicast.map(|l| l.url.clone()),
+        a2a_binding: unicast.map(|l| l.binding),
+        peer_did: Some(peer.did.clone()),
+        pin_peer_did: pin,
+    }
 }
 
 pub(crate) fn delegate_context_id(
@@ -324,6 +352,12 @@ pub(crate) enum Found {
     /// SLIM name on the configured node, or the `--a2a-url` given. The send
     /// trusts only that DID (`pin_peer_did`), under closed admission too.
     Named,
+}
+
+impl Found {
+    fn pins_peer_did(self) -> bool {
+        matches!(self, Found::Named)
+    }
 }
 
 
@@ -373,7 +407,7 @@ fn resolve_peer_with(
     to: &str,
     leased: Result<String, String>,
     running: impl FnOnce() -> Result<Option<CandidateMember>, String>,
-    fallback: impl FnOnce() -> Result<CandidateMember, String>,
+    fallback: impl FnOnce() -> Result<CandidateMember, PeerLookupError>,
     a2a_url_override: Option<&str>,
     a2a_binding: Option<A2ABinding>,
     runtime: &str,
@@ -401,7 +435,7 @@ fn resolve_peer_found(
     to: &str,
     leased: Result<String, String>,
     running: impl FnOnce() -> Result<Option<CandidateMember>, String>,
-    fallback: impl FnOnce() -> Result<CandidateMember, String>,
+    fallback: impl FnOnce() -> Result<CandidateMember, PeerLookupError>,
     a2a_url_override: Option<&str>,
     a2a_binding: Option<A2ABinding>,
     runtime: &str,
@@ -411,7 +445,9 @@ fn resolve_peer_found(
     let ask_runtime = |running: Box<dyn FnOnce() -> Result<Option<CandidateMember>, String> + '_>| {
         match running() {
             Ok(found) => Ok(found),
-            Err(e) if agentbridge::local_registry::is_ambiguous(&e) => Err(e),
+            Err(e) if agentbridge::local_registry::is_ambiguous(&e) => {
+                Err(PeerLookupError::Ambiguous(e))
+            }
             // No dir-runtime running is normal (it's optional); report
             // anything else.
             Err(e) if runtime_not_running(&e) => Ok(None),
@@ -423,7 +459,9 @@ fn resolve_peer_found(
     };
 
     let resolved = match leased {
-        Err(err) if agentbridge::local_registry::is_ambiguous(&err) => Err(err),
+        Err(err) if agentbridge::local_registry::is_ambiguous(&err) => {
+            Err(PeerLookupError::Ambiguous(err))
+        }
         // A DID: its published record, which took DIR access to publish,
         // before what dir-runtime reports, which anything on the host can.
         // dir-runtime only when DIR answered that it has no such record, never
@@ -431,7 +469,7 @@ fn resolve_peer_found(
         // did:key, apply_locator_override then sends to the DID's SLIM name.
         Err(_) if is_did => match fallback() {
             Ok(peer) => Ok((peer, Found::Directory)),
-            Err(not_in_dir) if not_in_directory(&not_in_dir) => {
+            Err(not_in_dir @ PeerLookupError::NotInDirectory(_)) => {
                 match ask_runtime(Box::new(running)) {
                     Ok(Some(peer)) => Ok((peer, Found::Runtime)),
                     Ok(None) => Err(not_in_dir),
@@ -446,12 +484,14 @@ fn resolve_peer_found(
             Err(e) => Err(e),
         },
         Ok(lease_did) if !is_did => match running() {
-            Ok(Some(other)) if other.did != lease_did => Err(format!(
+            Ok(Some(other)) if other.did != lease_did => Err(PeerLookupError::Ambiguous(format!(
                 "ambiguous: '{to}' is a local listener ({lease_did}) and a running agent at \
                  dir-runtime {runtime} ({}). Pass --to <did> to pick one",
                 other.did
-            )),
-            Err(e) if agentbridge::local_registry::is_ambiguous(&e) => Err(e),
+            ))),
+            Err(e) if agentbridge::local_registry::is_ambiguous(&e) => {
+                Err(PeerLookupError::Ambiguous(e))
+            }
             // One agent, leased here and announced there. The lease wins,
             // unless --a2a-url names the announced listener alone: taking
             // the lease would drop the binding it announced.
@@ -508,7 +548,7 @@ fn apply_parsed_locator(peer: &mut CandidateMember, locator: A2ALocator) {
 
 fn apply_locator_override(
     to: &str,
-    resolved: Result<CandidateMember, String>,
+    resolved: Result<CandidateMember, PeerLookupError>,
     a2a_url_override: Option<&str>,
     a2a_binding: Option<A2ABinding>,
 ) -> Result<CandidateMember, String> {
@@ -563,9 +603,7 @@ fn apply_locator_override(
                      (the DID stays valid when the URL changes)"
                 ))
             } else if let Some(did) = parse_peer_did(to).filter(|did| {
-                agentbridge::member_source::did_slim_name(did).is_some()
-                    && !unreadable_in_directory(&err)
-                    && !agentbridge::local_registry::is_ambiguous(&err)
+                polis_identity::parse_did_key(did).is_ok() && err.allows_slim_name_fallback()
             }) {
                 // Nothing here knows the DID and the Directory has no record
                 // or couldn't be asked, but the listener's SLIM name comes from
@@ -573,18 +611,7 @@ fn apply_locator_override(
                 // trusts only the DID (Found::Named), so if the Directory would
                 // have named another address, it fails rather than reach
                 // someone else.
-                if not_in_directory(&err) {
-                    eprintln!(
-                        "[agentbridge] {did} isn't known here or in the Agent Directory; \
-                         sending to its SLIM name on the configured endpoint"
-                    );
-                } else {
-                    eprintln!(
-                        "[agentbridge] couldn't ask the Agent Directory about {did} ({}); \
-                         sending to its SLIM name on the configured endpoint",
-                        err.trim()
-                    );
-                }
+                eprintln!("[agentbridge] {}", slim_name_fallback_note(&did, &err));
                 Ok(CandidateMember {
                     name: did.clone(),
                     did,
@@ -594,15 +621,55 @@ fn apply_locator_override(
                     slim_name: None,
                 })
             } else {
-                Err(err)
+                Err(err.to_string())
             }
         }
     }
 }
 
+/// At most `max` characters of `text` for a terminal, control characters
+/// escaped: a lease, a Directory or the harness may have written it.
+pub(crate) fn shown(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for c in text.chars().take(max) {
+        if c.is_control() {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn slim_name_fallback_note(did: &str, err: &PeerLookupError) -> String {
+    let why = match err {
+        PeerLookupError::NotInDirectory(_) => {
+            return format!(
+                "{did} isn't known here or in the Agent Directory; sending to its SLIM name \
+                 on the configured endpoint"
+            )
+        }
+        other => match shown(other.message().trim(), 300).as_str() {
+            "" => String::new(),
+            reason => format!(" ({reason})"),
+        },
+    };
+    format!(
+        "couldn't ask the Agent Directory about {did}{why}; sending to its SLIM name on the \
+         configured endpoint"
+    )
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::AdmissionEnv;
     use super::*;
+
+    fn not_in_directory(did: &str) -> PeerLookupError {
+        PeerLookupError::NotInDirectory(format!(
+            "DID {did} was not found locally or in the Agent Directory"
+        ))
+    }
 
     #[test]
     fn explicit_context_including_empty_overrides_session_env() {
@@ -774,7 +841,7 @@ mod tests {
             "did:key:zTwice",
             Err("no live adapter".to_string()),
             || Ok(Some(instance(1))),
-            || Err("DID did:key:zTwice was not found locally or in the Agent Directory".to_string()),
+            || Err(not_in_directory("did:key:zTwice")),
             None,
             None,
             "localhost:8888",
@@ -805,7 +872,7 @@ mod tests {
                 to,
                 Err("no live adapter".to_string()),
                 || Err("ambiguous: 2 running agents match".to_string()),
-                || Err("DID did:key:zTwice was not found locally or in the Agent Directory".to_string()),
+                || Err(not_in_directory("did:key:zTwice")),
                 url,
                 Some(A2ABinding::HttpJson),
                 "localhost:8888",
@@ -833,7 +900,7 @@ mod tests {
             "did:key:zTwice",
             Err("no live adapter".to_string()),
             || Ok(Some(slim.clone())),
-            || Err("DID did:key:zTwice was not found locally or in the Agent Directory".to_string()),
+            || Err(not_in_directory("did:key:zTwice")),
             Some("slim://node-b:47357"),
             None,
             "localhost:8888",
@@ -848,7 +915,7 @@ mod tests {
             "did:key:zTwice",
             Err("no live adapter".to_string()),
             || Ok(Some(instance(2))),
-            || Err("DID did:key:zTwice was not found locally or in the Agent Directory".to_string()),
+            || Err(not_in_directory("did:key:zTwice")),
             Some("http://127.0.0.1:2"),
             None,
             "localhost:8888",
@@ -860,39 +927,44 @@ mod tests {
 
     #[test]
     fn a_did_nothing_knows_goes_to_its_slim_name_on_the_configured_endpoint() {
+        let did = peer_did();
         let peer = resolve_peer_with(
-            "did:key:zUnlisted",
+            &did,
             Err("no live adapter".to_string()),
             || Ok(None),
-            || {
-                Err(
-                    "DID did:key:zUnlisted was not found locally or in the Agent Directory"
-                        .to_string(),
-                )
-            },
+            || Err(not_in_directory(&did)),
             None,
             None,
             "localhost:8888",
         )
         .unwrap();
-        assert_eq!(peer.did, "did:key:zUnlisted");
+        assert_eq!(peer.did, did);
         assert_eq!(peer.preferred_locator(), None);
         assert_eq!(
             agentbridge::member_source::slim_destination(&peer),
-            "agntcy/agentbridge/zUnlisted-a2a"
+            format!("agntcy/agentbridge/{}-a2a", did.trim_start_matches("did:key:"))
         );
+
+        // A did:key that doesn't parse has no SLIM name worth trying: it fails
+        // with the lookup's own message, and nothing says it is being sent to.
+        let err = resolve_peer_with(
+            "did:key:zTypo",
+            Err("no live adapter".to_string()),
+            || Ok(None),
+            || Err(not_in_directory("did:key:zTypo")),
+            None,
+            None,
+            "localhost:8888",
+        )
+        .unwrap_err();
+        assert!(err.contains("was not found"), "{err}");
 
         // Only a did:key has a SLIM name to try.
         let err = resolve_peer_with(
             "did:web:example.com",
             Err("no live adapter".to_string()),
             || Ok(None),
-            || {
-                Err(
-                    "DID did:web:example.com was not found locally or in the Agent Directory"
-                        .to_string(),
-                )
-            },
+            || Err(not_in_directory("did:web:example.com")),
             None,
             None,
             "localhost:8888",
@@ -908,22 +980,23 @@ mod tests {
             "Error: failed to search CIDs: failed to create search CIDs stream: rpc error: \
              code = Unavailable desc = name resolver error: produced zero addresses",
         ] {
+            let did = peer_did();
             let (peer, found) = resolve_peer_found(
-                "did:key:zTwice",
+                &did,
                 Err("no live adapter".to_string()),
                 || panic!("dir-runtime must not be asked after a failed Directory lookup"),
-                || Err(failure.to_string()),
+                || Err(PeerLookupError::CouldNotAsk(failure.to_string())),
                 None,
                 None,
                 "localhost:8888",
             )
             .unwrap();
             assert_eq!(found, Found::Named, "{failure}");
-            assert_eq!(peer.did, "did:key:zTwice");
+            assert_eq!(peer.did, did);
             assert_eq!(peer.preferred_locator(), None, "{failure}");
             assert_eq!(
                 agentbridge::member_source::slim_destination(&peer),
-                "agntcy/agentbridge/zTwice-a2a"
+                format!("agntcy/agentbridge/{}-a2a", did.trim_start_matches("did:key:"))
             );
         }
     }
@@ -969,9 +1042,10 @@ mod tests {
         for (key, value) in vars {
             put(key, value);
         }
+        let peer = peer_did();
         let result = run(
             "hello",
-            "did:key:zPeer",
+            &peer,
             "claude-code",
             "127.0.0.1:1",
             None,
@@ -997,7 +1071,7 @@ mod tests {
             "did:web:example.com",
             Err("no live adapter".to_string()),
             || panic!("dir-runtime must not be asked after a failed Directory lookup"),
-            || Err("dirctl not found in PATH".to_string()),
+            || Err(PeerLookupError::CouldNotAsk("dirctl not found in PATH".to_string())),
             None,
             None,
             "localhost:8888",
@@ -1013,9 +1087,11 @@ mod tests {
             Err("no live adapter".to_string()),
             || panic!("dir-runtime must not be asked about an unreadable Directory record"),
             || {
-                Err("1 Agent Directory record(s) by DID did:key:zTwice could not be read as an \
+                Err(PeerLookupError::Unreadable(
+                    "1 Agent Directory record(s) by DID did:key:zTwice could not be read as an \
                      A2A agent (see above)"
-                    .to_string())
+                        .to_string(),
+                ))
             },
             None,
             None,
@@ -1031,7 +1107,7 @@ mod tests {
             "did:key:zTwice",
             Err("no live adapter".to_string()),
             || Ok(Some(instance(2))),
-            || Err("DID did:key:zTwice was not found locally or in the Agent Directory".to_string()),
+            || Err(not_in_directory("did:key:zTwice")),
             Some("jsonrpc://127.0.0.1:2"),
             None,
             "localhost:8888",
@@ -1059,7 +1135,7 @@ mod tests {
     fn locator_override_keeps_did_as_the_name() {
         let peer = apply_locator_override(
             "did:key:zMoved",
-            Err("not on this host".to_string()),
+            Err(PeerLookupError::Other("not on this host".to_string())),
             Some("http://127.0.0.1:50052"),
             None,
         )
@@ -1073,7 +1149,7 @@ mod tests {
     fn url_override_without_did_is_rejected() {
         let err = apply_locator_override(
             "copilot",
-            Err("no live adapter named 'copilot'".to_string()),
+            Err(PeerLookupError::Other("no live adapter named 'copilot'".to_string())),
             Some("http://127.0.0.1:9"),
             None,
         )
@@ -1128,7 +1204,7 @@ mod tests {
     fn locator_override_parses_jsonrpc_uri() {
         let peer = apply_locator_override(
             "did:key:zJson",
-            Err("not on this host".to_string()),
+            Err(PeerLookupError::Other("not on this host".to_string())),
             Some("jsonrpc://127.0.0.1:8080"),
             None,
         )
@@ -1166,7 +1242,7 @@ mod tests {
     fn locator_override_parses_slim_node() {
         let peer = apply_locator_override(
             "did:key:zSlim",
-            Err("not on this host".to_string()),
+            Err(PeerLookupError::Other("not on this host".to_string())),
             Some("slim://127.0.0.1:47357/agntcy/agentbridge/copilot-a2a"),
             None,
         )
@@ -1178,5 +1254,326 @@ mod tests {
             peer.preferred_locator().unwrap().display_uri(),
             "slim://127.0.0.1:47357"
         );
+    }
+
+    #[test]
+    fn a_lookup_failure_that_is_not_a_failed_ask_is_not_hidden_by_the_slim_name() {
+        let err = resolve_peer_with(
+            "did:key:zTwice",
+            Err("no live adapter".to_string()),
+            || panic!("dir-runtime must not be asked after a failed Directory lookup"),
+            || {
+                Err(PeerLookupError::Other(
+                    "the record's signature check failed".to_string(),
+                ))
+            },
+            None,
+            None,
+            "localhost:8888",
+        )
+        .unwrap_err();
+        assert_eq!(err, "the record's signature check failed");
+    }
+
+    #[test]
+    fn a_failed_ask_is_reported_with_its_reason_only_when_it_has_one() {
+        let did = "did:key:zTwice";
+        let asked = |reason: &str| {
+            slim_name_fallback_note(did, &PeerLookupError::CouldNotAsk(reason.to_string()))
+        };
+        assert_eq!(
+            asked("dirctl not found in PATH\n"),
+            "couldn't ask the Agent Directory about did:key:zTwice (dirctl not found in PATH); \
+             sending to its SLIM name on the configured endpoint"
+        );
+        for silent in ["", " \n"] {
+            let note = asked(silent);
+            assert!(!note.contains("()"), "{note}");
+            assert_eq!(
+                note,
+                "couldn't ask the Agent Directory about did:key:zTwice; sending to its SLIM \
+                 name on the configured endpoint"
+            );
+        }
+        let missing = slim_name_fallback_note(did, &not_in_directory(did));
+        assert!(missing.contains("isn't known here or in the Agent Directory"), "{missing}");
+    }
+
+    /// dirctl's stderr is the Directory's to write: its control characters are
+    /// escaped and a long one is cut.
+    #[test]
+    fn the_reason_a_directory_gave_is_escaped_and_capped() {
+        let did = "did:key:zTwice";
+        let note = slim_name_fallback_note(
+            did,
+            &PeerLookupError::CouldNotAsk("down\n\u{1b}]0;x\u{7}".to_string()),
+        );
+        assert!(note.contains("(down\\n\\u{1b}]0;x\\u{7})"), "{note}");
+        assert!(!note.contains('\u{1b}') && !note.contains('\n'), "{note:?}");
+        let long = slim_name_fallback_note(did, &PeerLookupError::CouldNotAsk("x".repeat(5000)));
+        assert!(long.len() < 500, "{}", long.len());
+    }
+
+    #[test]
+    fn only_a_peer_nothing_vouches_for_is_pinned() {
+        let found = |to: &str,
+                     leased: Result<String, String>,
+                     running: Option<CandidateMember>,
+                     fallback: Result<CandidateMember, PeerLookupError>,
+                     url: Option<&str>| {
+            resolve_peer_found(
+                to,
+                leased,
+                move || Ok(running),
+                move || fallback,
+                url,
+                None,
+                "localhost:8888",
+            )
+            .unwrap()
+            .1
+        };
+        let slim_url = Some("slim://127.0.0.1:47357/agntcy/agentbridge/copilot-a2a");
+        let nothing = |did: &str| not_in_directory(did);
+
+        let lease = found(
+            "did:key:zTwice",
+            Ok("did:key:zTwice".to_string()),
+            None,
+            Ok(instance(1)),
+            None,
+        );
+        let directory = found(
+            "did:key:zTwice",
+            Err("no live adapter".to_string()),
+            None,
+            Ok(instance(1)),
+            None,
+        );
+        let runtime = found(
+            "did:key:zTwice",
+            Err("no live adapter".to_string()),
+            Some(instance(1)),
+            Err(nothing("did:key:zTwice")),
+            None,
+        );
+        let did = peer_did();
+        let named = found(
+            &did,
+            Err("no live adapter".to_string()),
+            None,
+            Err(nothing(&did)),
+            None,
+        );
+        let named_with_url = found(
+            "did:key:zTwice",
+            Err("no live adapter".to_string()),
+            None,
+            Err(nothing("did:key:zTwice")),
+            slim_url,
+        );
+        let named_without_slim_name = found(
+            "did:web:example.com",
+            Err("no live adapter".to_string()),
+            None,
+            Err(nothing("did:web:example.com")),
+            slim_url,
+        );
+        assert_eq!(
+            [lease, directory, runtime, named, named_with_url, named_without_slim_name],
+            [
+                Found::Local,
+                Found::Directory,
+                Found::Runtime,
+                Found::Named,
+                Found::Named,
+                Found::Named
+            ]
+        );
+        assert_eq!(
+            [lease, directory, runtime, named, named_with_url, named_without_slim_name]
+                .map(Found::pins_peer_did),
+            [false, false, false, true, true, true]
+        );
+    }
+
+    fn peer_did() -> String {
+        polis_identity::AgentIdentity::derive(b"human", "peer")
+            .unwrap()
+            .did()
+    }
+
+    fn peer_at(did: &str, slim: Option<&str>, url: Option<&str>) -> CandidateMember {
+        CandidateMember {
+            name: did.to_string(),
+            did: did.to_string(),
+            slim_endpoint: slim.map(str::to_string),
+            a2a_url: url.map(str::to_string),
+            a2a_binding: url.map(|_| A2ABinding::Jsonrpc),
+            slim_name: None,
+        }
+    }
+
+    /// Sets variables for a test and puts them back, whatever the test does.
+    struct ScopedVars(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+    impl ScopedVars {
+        fn set(vars: &[(&'static str, Option<&str>)]) -> Self {
+            let prev = vars.iter().map(|(k, _)| (*k, std::env::var_os(k))).collect();
+            for (key, value) in vars {
+                match value {
+                    Some(v) => std::env::set_var(key, v),
+                    None => std::env::remove_var(key),
+                }
+            }
+            Self(prev)
+        }
+    }
+
+    impl Drop for ScopedVars {
+        fn drop(&mut self) {
+            for (key, value) in self.0.drain(..) {
+                match value {
+                    Some(v) => std::env::set_var(key, v),
+                    None => std::env::remove_var(key),
+                }
+            }
+        }
+    }
+
+    /// No agent key and no Directory, so a send that passes the checks before
+    /// it fails at once, on the key.
+    fn no_key_no_directory() -> ScopedVars {
+        ScopedVars::set(&[
+            ("POLIS_HUMAN_SEED", None),
+            ("POLIS_AGENT_KEY", None),
+            ("AGENTBRIDGE_DELEGATE_SOCKET", None),
+            ("AGENTBRIDGE_HUMAN_KEY", None),
+            ("AGENTBRIDGE_HUMAN_BINDING", None),
+            ("AGENTBRIDGE_HUMAN_BINDING_STRICT", None),
+            ("AGENTBRIDGE_DIRCTL_BINARY", Some("/nonexistent/agentbridge_test_dirctl")),
+        ])
+    }
+
+    /// What `deliver` says to `peer`, and whether it got as far as announcing
+    /// the send.
+    fn sent_to(peer: &CandidateMember, pin: bool) -> (String, bool) {
+        let binder = agentbridge::human_binding::flags_or_env_binder(
+            None,
+            None,
+            "claude-code".to_string(),
+            std::sync::Arc::new(|_| {}),
+        );
+        let announced = std::cell::Cell::new(false);
+        let err = deliver(
+            peer,
+            "hello",
+            "claude-code",
+            "127.0.0.1:1",
+            None,
+            pin,
+            binder,
+            Sender::Listener {
+                origin: None,
+                hops: 0,
+            },
+            Some(Duration::from_secs(1)),
+            |_, _| announced.set(true),
+        )
+        .unwrap_err()
+        .to_string();
+        (err, announced.get())
+    }
+
+    const NOT_A_KEY: &str = "isn't a valid did:key";
+
+    /// Only a `did:key` has a key a SLIM send can pin the peer to.
+    #[test]
+    fn a_slim_send_to_a_did_that_is_not_a_did_key_is_refused_before_anything_is_sent() {
+        let _admission = AdmissionEnv::closed("");
+        let _env = no_key_no_directory();
+        assert!(ensure_pinnable(&peer_did()).is_ok());
+        let err = ensure_pinnable("did:web:example.com").unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "did:web:example.com isn't a valid did:key, and a SLIM send needs the peer's did:key"
+        );
+
+        let web = peer_at("did:web:example.com", Some("127.0.0.1:1"), None);
+        let (err, announced) = sent_to(&web, true);
+        assert!(err.contains(NOT_A_KEY), "{err}");
+        assert!(!announced, "nothing is announced for a send that is refused");
+        let malformed = peer_at("did:key:zNotAKey", Some("127.0.0.1:1"), None);
+        let (err, announced) = sent_to(&malformed, true);
+        assert!(err.contains(NOT_A_KEY) && !announced, "{err}");
+
+        // A valid did:key, and a peer not pinned under closed admission,
+        // get as far as the key.
+        let (err, announced) = sent_to(&peer_at(&peer_did(), Some("127.0.0.1:1"), None), true);
+        assert!(!err.contains(NOT_A_KEY) && announced, "{err}");
+        let (err, announced) = sent_to(&web, false);
+        assert!(!err.contains(NOT_A_KEY) && announced, "{err}");
+    }
+
+    /// Open admission pins every SLIM send to the peer's key, so a `did:web`
+    /// that a lease or a Directory record names (not pinned by `run`) is refused
+    /// before the connection too, not after it.
+    #[test]
+    fn under_open_admission_every_slim_send_needs_a_did_key() {
+        let _admission = AdmissionEnv::open();
+        let _env = no_key_no_directory();
+        let web = peer_at("did:web:example.com", Some("127.0.0.1:1"), None);
+        let (err, announced) = sent_to(&web, false);
+        assert!(err.contains(NOT_A_KEY) && !announced, "{err}");
+        let (err, announced) = sent_to(&peer_at(&peer_did(), Some("127.0.0.1:1"), None), false);
+        assert!(!err.contains(NOT_A_KEY) && announced, "{err}");
+    }
+
+    /// A unicast peer isn't sent over SLIM, so its DID needs no key to pin to.
+    #[test]
+    fn a_did_web_peer_at_a_unicast_address_is_sent_to() {
+        let _admission = AdmissionEnv::closed("");
+        let _env = no_key_no_directory();
+        let web = peer_at("did:web:example.com", None, Some("http://127.0.0.1:1"));
+        for pin in [true, false] {
+            let (err, announced) = sent_to(&web, pin);
+            assert!(!err.contains(NOT_A_KEY) && announced, "pin={pin}: {err}");
+        }
+    }
+
+    #[test]
+    fn the_pin_reaches_the_adapter() {
+        let peer = peer_at(&peer_did(), Some("127.0.0.1:1"), None);
+        assert!(adapter_config(&peer, "claude-code", "127.0.0.1:1", None, true).pin_peer_did);
+        assert!(!adapter_config(&peer, "claude-code", "127.0.0.1:1", None, false).pin_peer_did);
+        let url = A2ALocator::new(A2ABinding::Jsonrpc, "http://127.0.0.1:2");
+        let config = adapter_config(&peer, "claude-code", "127.0.0.1:1", Some(&url), true);
+        assert_eq!(config.a2a_url.as_deref(), Some("http://127.0.0.1:2"));
+        assert_eq!(config.a2a_binding, Some(A2ABinding::Jsonrpc));
+    }
+
+    /// `run` pins the DID a caller names with nothing to vouch for its address
+    /// ([`Found::Named`]): a `did:web` at a SLIM address is refused as such.
+    #[test]
+    fn run_pins_a_named_did_and_nothing_else() {
+        let _admission = AdmissionEnv::closed("");
+        let _env = no_key_no_directory();
+        let err = run(
+            "hello",
+            "did:web:example.com",
+            "claude-code",
+            "127.0.0.1:1",
+            Some("slim://127.0.0.1:1"),
+            None,
+            "localhost:8888",
+            None,
+            None,
+            None,
+            Some(Duration::from_secs(60)),
+            &[],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains(NOT_A_KEY), "{err}");
     }
 }
