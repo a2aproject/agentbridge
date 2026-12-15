@@ -2,8 +2,12 @@
 // Copyright A2A Contributors (https://github.com/a2aproject)
 // SPDX-License-Identifier: Apache-2.0
 
+pub mod accord;
 pub mod announce;
 pub mod card;
+pub mod concord;
+pub mod concord_channel;
+pub mod concord_run;
 pub mod coordinate;
 pub mod delegate;
 pub mod dir;
@@ -12,6 +16,7 @@ pub mod handoff;
 pub mod harness_delegate;
 pub mod list;
 pub mod names;
+pub mod protocol;
 pub mod record;
 pub mod register;
 pub mod request_invite;

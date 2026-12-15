@@ -38,7 +38,8 @@ enum Cmd {
         /// name (agntcy/agentbridge/<NAME>-a2a), the name `delegate --to` reaches it
         /// by, and, with POLIS_HUMAN_SEED, its DID, so each name is its own
         /// identity. ASCII letters, digits, '-' and '_', at most 64. Defaults to
-        /// `<record name>-<tool>` with --record, else to --tool.
+        /// `<record name>-<tool>` with --record, else to --tool. With --protocol
+        /// concord it is the agent's id in the group.
         #[arg(long, value_name = "NAME")]
         name: Option<String>,
 
@@ -196,6 +197,26 @@ enum Cmd {
         /// (`dirctl verify --oidc-subject`).
         #[arg(long, value_name = "SUBJECT", requires = "record_oidc_issuer")]
         record_oidc_subject: Option<String>,
+
+        /// Run a protocol. `concord`: take part in a group instead of serving
+        /// prompts, negotiating one outcome with the other members over A2A
+        /// Collaborate, with this tool as the model. Needs --slim-endpoint and
+        /// --peer-agent-ids.
+        /// `accord`: serve prompts as an ACCORD specialist, answering the
+        /// requests of an initiator as the protocol's guidance says and any
+        /// other prompt as usual. Needs --slim-endpoint.
+        #[arg(long, value_enum, requires_if("concord", "peer_agent_ids"))]
+        protocol: Option<commands::protocol::Protocol>,
+
+        /// Agent ids of the other members of the group, the coordinator
+        /// included (with --protocol).
+        #[arg(
+            long,
+            value_delimiter = ',',
+            value_name = "ID1,ID2,...",
+            requires = "protocol"
+        )]
+        peer_agent_ids: Vec<String>,
     },
 
     /// List running agents (on this machine or in dir-runtime).
@@ -394,7 +415,10 @@ enum Cmd {
 
         /// Identifier for this coordination run. Scopes the coordinator's SLIM
         /// name so concurrent runs on one node do not collide, and keys the
-        /// report. Generated when omitted.
+        /// report. Generated when omitted, except with --protocol concord: there
+        /// the coordinator is `coordinator-<SESSION>` when it is given, and the
+        /// members must list that id in --peer-agent-ids; without it, it is
+        /// `coordinator`, and two runs on one node collide.
         #[arg(long)]
         session: Option<String>,
 
@@ -404,9 +428,65 @@ enum Cmd {
 
         /// dir-runtime to look `slim:<agent-id>` specs up in when they aren't
         /// listeners on this host (agents announced with
-        /// `register --dir-announce`).
+        /// `register --dir-announce`). Not used with --protocol concord.
         #[arg(long, value_name = "ADDR", default_value = agentbridge::member_source::DEFAULT_RUNTIME_ADDR)]
         runtime: String,
+
+        /// Run a group protocol instead of the coordination patterns.
+        /// `concord`: open a run that looks for one outcome every participant
+        /// rates above a threshold. The goal is the problem; needs
+        /// --agents (agent ids, or `slim:<id>`), --reject and --ideal, and uses no
+        /// model of its own. `accord`: align the specialists on one shared model
+        /// and lock its Intent Contract. The goal is the task; needs --agents
+        /// (slim:<name> specs) and --key-terms, and uses no model of its own.
+        #[arg(
+            long,
+            value_enum,
+            conflicts_with_all = ["quorum", "max_rounds", "output", "require_human", "pattern", "assembly"]
+        )]
+        protocol: Option<commands::protocol::Protocol>,
+
+        /// The terms the specialists define in ACCORD's GROUND phase, because
+        /// they could read them in different senses (with --protocol accord).
+        #[arg(
+            long,
+            value_delimiter = ',',
+            value_name = "TERM1,TERM2,...",
+            requires = "protocol"
+        )]
+        key_terms: Vec<String>,
+
+        /// The worst outcome, as a state and not as a proposal (with --protocol concord).
+        #[arg(long, requires = "protocol", required_if_eq("protocol", "concord"))]
+        reject: Option<String>,
+
+        /// The best outcome, as a state and not as a proposal (with --protocol concord).
+        #[arg(long, requires = "protocol", required_if_eq("protocol", "concord"))]
+        ideal: Option<String>,
+
+        /// What one candidate is (with --protocol concord): `default` or `open`
+        /// for open text (the default), a list of options (`a,b,c`) to choose
+        /// among, or a JSON Schema, inline or the path of a file.
+        #[arg(long, requires = "protocol")]
+        schema: Option<String>,
+
+        /// Score every participant must reach, above 0 and at most 1 (with --protocol concord; default 0.6).
+        #[arg(long, requires = "protocol")]
+        threshold: Option<String>,
+
+        /// Repair rounds before the run settles for the best outcome found (with --protocol concord; default 8).
+        #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(0..))]
+        budget: Option<i64>,
+
+        /// Seconds a participant waits for a message it is owed before asking
+        /// again (with --protocol concord), or a specialist has to answer one
+        /// request (with --protocol accord). Default 300.
+        #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(1..))]
+        timeout: Option<i64>,
+
+        /// Times a participant asks again before the run is aborted (with --protocol concord; default 3).
+        #[arg(long, requires = "protocol", value_parser = clap::value_parser!(i64).range(0..))]
+        retries: Option<i64>,
     },
     /// Native SLIM helpers and the A2A-over-SLIMRPC surface.
     Slim {
@@ -415,6 +495,120 @@ enum Cmd {
     },
     /// Interact with the AGNTCY Agent Directory via dirctl.
     Dir(commands::dir::DirCli),
+}
+
+/// The flags of a group protocol given without `--protocol`. clap's `requires`
+/// does not catch them next to an argument that conflicts with `--protocol`
+/// (`coordinate --agents x --budget 3`), and the command would then run the
+/// other algorithm and ignore the flag.
+fn misplaced_protocol_flags(command: &Cmd) -> Option<&'static str> {
+    match command {
+        Cmd::Register {
+            protocol: None,
+            peer_agent_ids,
+            ..
+        } if !peer_agent_ids.is_empty() => Some("--peer-agent-ids needs --protocol concord"),
+        Cmd::Coordinate {
+            protocol: None,
+            key_terms,
+            ..
+        } if !key_terms.is_empty() => Some("--key-terms needs --protocol accord"),
+        Cmd::Register {
+            protocol: Some(commands::protocol::Protocol::Accord),
+            peer_agent_ids,
+            ..
+        } if !peer_agent_ids.is_empty() => Some(
+            "--peer-agent-ids is for --protocol concord: an ACCORD specialist is called by the initiator and needs no peers",
+        ),
+        Cmd::Coordinate {
+            protocol: None,
+            reject,
+            ideal,
+            schema,
+            threshold,
+            budget,
+            timeout,
+            retries,
+            ..
+        } if reject.is_some()
+            || ideal.is_some()
+            || schema.is_some()
+            || threshold.is_some()
+            || budget.is_some()
+            || timeout.is_some()
+            || retries.is_some() =>
+        {
+            Some(
+                "--reject, --ideal, --schema, --threshold, --budget, --timeout and --retries \
+                 need --protocol concord (--timeout also --protocol accord)",
+            )
+        }
+        _ => None,
+    }
+}
+
+/// What `--protocol` does not take, which clap cannot say because a conflict
+/// does not depend on the value: `concord` and `accord` share these flags and
+/// each refuses the other's. Only what the protocol needs is checked here; a
+/// problem with the value of a flag is the command's to report.
+fn incompatible_protocol_flags(command: &Cmd) -> Option<&'static str> {
+    use commands::protocol::Protocol::{Accord, Concord};
+    match command {
+        Cmd::Register {
+            protocol: Some(Accord),
+            slim_endpoint: None,
+            ..
+        } => Some(
+            "--protocol accord needs --slim-endpoint: the initiator calls the specialist over SLIM",
+        ),
+        Cmd::Coordinate {
+            protocol: Some(Concord),
+            key_terms,
+            ..
+        } if !key_terms.is_empty() => Some("--key-terms is for --protocol accord"),
+        Cmd::Coordinate {
+            protocol: Some(Accord),
+            reject,
+            ideal,
+            schema,
+            threshold,
+            budget,
+            retries,
+            ..
+        } if reject.is_some()
+            || ideal.is_some()
+            || schema.is_some()
+            || threshold.is_some()
+            || budget.is_some()
+            || retries.is_some() =>
+        {
+            Some(
+                "--reject, --ideal, --schema, --threshold, --budget and --retries \
+                 are for --protocol concord: accord takes --key-terms and uses no model",
+            )
+        }
+        Cmd::Coordinate {
+            protocol: Some(Accord),
+            agents,
+            key_terms,
+            ..
+        } if agents.is_empty() || key_terms.is_empty() => {
+            Some("--protocol accord needs --agents (slim:<name> specs) and --key-terms")
+        }
+        Cmd::Coordinate {
+            protocol: Some(Accord),
+            agents,
+            ..
+        } if agents.iter().any(|agent| !agent.starts_with("slim:")) => Some(
+            "--protocol accord takes only slim:<name> specs in --agents: the specialists are reached over SLIM",
+        ),
+        _ => None,
+    }
+}
+
+/// The problem with the flags of `--protocol`, if there is one.
+fn protocol_flag_problem(command: &Cmd) -> Option<&'static str> {
+    misplaced_protocol_flags(command).or_else(|| incompatible_protocol_flags(command))
 }
 
 /// The console keeps RUST_LOG, warn by default. Traces go to the collector
@@ -560,6 +754,46 @@ fn given_flags(
         .collect()
 }
 
+/// The flags of a listener, which `register --protocol concord` doesn't start.
+const LISTENER_FLAGS: &[(&str, &str)] = &[
+    ("slim_advertise", "--slim-advertise"),
+    ("a2a_listen", "--a2a-listen"),
+    ("a2a_binding", "--a2a-binding"),
+    ("admission_policy", "--admission-policy"),
+    ("dir_publish", "--dir-publish"),
+    ("dir_server", "--dir-server"),
+    ("gh_token", "--gh-token"),
+    ("dir_announce", "--dir-announce"),
+    ("dir_announce_dir", "--dir-announce-dir"),
+    ("card_listen", "--card-listen"),
+    ("record", "--record"),
+    ("record_server", "--record-server"),
+    ("record_oidc_issuer", "--record-oidc-issuer"),
+    ("record_oidc_subject", "--record-oidc-subject"),
+    ("oasf_schema_url", "--oasf-schema-url"),
+    ("oasf_schema_version", "--oasf-schema-version"),
+    ("source_record", "--source-record"),
+    ("no_source_record", "--no-source-record"),
+    ("skills", "--skill"),
+    ("domains", "--domain"),
+    ("agent_version", "--version"),
+    ("advertise_url", "--advertise-url"),
+    ("skip_oasf_validation", "--skip-oasf-validation"),
+];
+
+/// The [`LISTENER_FLAGS`] given to `register --protocol concord`. Only the
+/// command line counts, unlike clap's conflicts: AGENTBRIDGE_ADMISSION_POLICY,
+/// exported for the listeners, would otherwise stop every member.
+fn concord_listener_flags(command: &Cmd, matches: &clap::ArgMatches) -> Vec<&'static str> {
+    match command {
+        Cmd::Register {
+            protocol: Some(commands::protocol::Protocol::Concord),
+            ..
+        } => given_flags(matches, "register", LISTENER_FLAGS),
+        _ => Vec::new(),
+    }
+}
+
 fn main() {
     subscriber().init();
     // a2a-grpc enables rustls `ring` beside SLIM aws-lc-rs.
@@ -574,6 +808,18 @@ fn main() {
         eprintln!("error: {err}");
         std::process::exit(2);
     }
+    if let Some(message) = protocol_flag_problem(&cli.command) {
+        eprintln!("error: {message}");
+        std::process::exit(2);
+    }
+    let listener_flags = concord_listener_flags(&cli.command, &matches);
+    if !listener_flags.is_empty() {
+        eprintln!(
+            "error: --protocol concord starts no listener, so it doesn't take {}",
+            listener_flags.join(", ")
+        );
+        std::process::exit(2);
+    }
 
     let result = match cli.command {
         Cmd::Slim { command } => commands::slim::run(command),
@@ -584,6 +830,25 @@ fn main() {
                 std::process::exit(code);
             }
         },
+        Cmd::Register {
+            protocol: Some(commands::protocol::Protocol::Concord),
+            tool,
+            name,
+            command,
+            args,
+            slim_endpoint,
+            peer_agent_ids,
+            verbose,
+            ..
+        } => commands::concord::register(commands::concord::MemberOptions {
+            tool: &tool,
+            name: name.as_deref(),
+            command: command.as_deref(),
+            args: &args,
+            slim_endpoint: slim_endpoint.as_deref(),
+            peers: &peer_agent_ids,
+            verbose,
+        }),
         Cmd::Register {
             tool,
             name,
@@ -614,7 +879,10 @@ fn main() {
             record_server,
             record_oidc_issuer,
             record_oidc_subject,
+            protocol: protocol @ (None | Some(commands::protocol::Protocol::Accord)),
+            peer_agent_ids: _,
         } => {
+            let accord = protocol.is_some();
             let admission_policy = admission_policy.or_else(|| {
                 agentbridge_transport_slim::env::var_os(&agentbridge_transport_slim::env::ADMISSION_POLICY)
                     .map(PathBuf::from)
@@ -727,6 +995,7 @@ fn main() {
                         admission_policy: admission_policy.as_deref(),
                         verbose,
                     },
+                    accord,
                 )
             });
             // Also when configuring the card failed after provisioning.
@@ -809,6 +1078,56 @@ fn main() {
             owner_did.as_deref(),
         ),
         Cmd::Coordinate {
+            protocol: Some(commands::protocol::Protocol::Accord),
+            goal,
+            agents,
+            key_terms,
+            slim_endpoint,
+            session,
+            report,
+            timeout,
+            runtime,
+            ..
+        } => commands::accord::coordinate(commands::accord::CoordinateOptions {
+            goal: &goal,
+            agents: &agents,
+            key_terms: &key_terms,
+            slim_endpoint: &slim_endpoint,
+            session,
+            report: report.as_deref(),
+            timeout,
+            runtime: &runtime,
+        }),
+        Cmd::Coordinate {
+            protocol: Some(commands::protocol::Protocol::Concord),
+            goal,
+            slim_endpoint,
+            session,
+            report,
+            agents,
+            reject,
+            ideal,
+            schema,
+            threshold,
+            budget,
+            timeout,
+            retries,
+            ..
+        } => commands::concord::coordinate(commands::concord::CoordinateOptions {
+            goal: &goal,
+            agents: &agents,
+            reject: reject.as_deref(),
+            ideal: ideal.as_deref(),
+            schema: schema.as_deref(),
+            threshold: threshold.as_deref(),
+            budget,
+            timeout,
+            retries,
+            slim_endpoint: &slim_endpoint,
+            session: session.as_deref(),
+            report: report.as_deref(),
+        }),
+        Cmd::Coordinate {
             goal,
             agents,
             quorum,
@@ -821,6 +1140,7 @@ fn main() {
             session,
             report,
             runtime,
+            ..
         } => commands::coordinate::run(commands::coordinate::Options {
             goal: &goal,
             agent_specs: &agents,
@@ -968,6 +1288,588 @@ mod tests {
             "0"
         ])
         .is_err());
+    }
+
+    #[test]
+    fn parses_register_concord() {
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "claude-code",
+            "--slim-endpoint",
+            "127.0.0.1:47357",
+            "--protocol",
+            "concord",
+            "--peer-agent-ids",
+            "copilot,codex,coordinator",
+        ])
+        .expect("parse");
+        match cli.command {
+            Cmd::Register {
+                protocol,
+                peer_agent_ids,
+                ..
+            } => {
+                assert_eq!(protocol, Some(commands::protocol::Protocol::Concord));
+                assert_eq!(peer_agent_ids, ["copilot", "codex", "coordinator"]);
+            }
+            _ => panic!("expected register subcommand"),
+        }
+    }
+
+    #[test]
+    fn register_concord_takes_the_name_of_the_member() {
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "claude-code",
+            "--name",
+            "microservices",
+            "--slim-endpoint",
+            "127.0.0.1:47357",
+            "--protocol",
+            "concord",
+            "--peer-agent-ids",
+            "monolith,coordinator",
+        ])
+        .expect("--name is the id of the member in the group");
+        match cli.command {
+            Cmd::Register { name, .. } => assert_eq!(name.as_deref(), Some("microservices")),
+            _ => panic!("expected register subcommand"),
+        }
+    }
+
+    /// The problem `main` would report for these arguments.
+    fn problem(args: &[&str]) -> Option<&'static str> {
+        let cli = Cli::try_parse_from(args).expect("clap accepts it");
+        protocol_flag_problem(&cli.command)
+    }
+
+    const REGISTER_ACCORD: [&str; 8] = [
+        "agentbridge",
+        "register",
+        "--tool",
+        "claude-code",
+        "--slim-endpoint",
+        "127.0.0.1:47357",
+        "--protocol",
+        "accord",
+    ];
+
+    const COORDINATE_ACCORD: [&str; 6] = [
+        "agentbridge",
+        "coordinate",
+        "--goal",
+        "decide",
+        "--protocol",
+        "accord",
+    ];
+
+    #[test]
+    fn register_accord_needs_no_peers() {
+        let cli = Cli::try_parse_from(REGISTER_ACCORD.iter().copied().chain(["--name", "ops"]))
+            .expect("an ACCORD specialist is called, so it needs no peers");
+        match &cli.command {
+            Cmd::Register {
+                protocol,
+                name,
+                peer_agent_ids,
+                ..
+            } => {
+                assert_eq!(*protocol, Some(commands::protocol::Protocol::Accord));
+                assert_eq!(name.as_deref(), Some("ops"));
+                assert!(peer_agent_ids.is_empty());
+            }
+            _ => panic!("expected register subcommand"),
+        }
+        assert_eq!(protocol_flag_problem(&cli.command), None);
+    }
+
+    #[test]
+    fn register_accord_refuses_peers_and_takes_the_flags_of_a_listener() {
+        let with_peers = problem(
+            &REGISTER_ACCORD
+                .iter()
+                .copied()
+                .chain(["--peer-agent-ids", "a,b"])
+                .collect::<Vec<_>>(),
+        );
+        assert!(with_peers.is_some_and(|m| m.contains("--peer-agent-ids")));
+        // a specialist is a listener: it takes the gate on who may call it
+        let args: Vec<&str> = REGISTER_ACCORD
+            .iter()
+            .copied()
+            .chain(["--admission-policy", "policy.json", "--a2a-listen", "127.0.0.1:9000"])
+            .collect();
+        let matches = Cli::command().try_get_matches_from(&args).expect("parse");
+        let cli = Cli::from_arg_matches(&matches).expect("cli");
+        assert_eq!(protocol_flag_problem(&cli.command), None);
+        assert!(concord_listener_flags(&cli.command, &matches).is_empty());
+    }
+
+    #[test]
+    fn register_accord_needs_an_endpoint_to_be_called_on() {
+        // `--slim-endpoint` also reads SLIM_ENDPOINT, so there is nothing to
+        // say when the environment gives one
+        if std::env::var_os("SLIM_ENDPOINT").is_some() {
+            return;
+        }
+        let message = problem(&[
+            "agentbridge",
+            "register",
+            "--tool",
+            "claude-code",
+            "--protocol",
+            "accord",
+        ]);
+        assert!(message.is_some_and(|m| m.contains("--slim-endpoint")));
+    }
+
+    #[test]
+    fn coordinate_accord_takes_its_specialists_and_key_terms() {
+        let args: Vec<&str> = COORDINATE_ACCORD
+            .iter()
+            .copied()
+            .chain([
+                "--agents",
+                "slim:ops,slim:dev",
+                "--key-terms",
+                "latency,error rate",
+            ])
+            .collect();
+        let cli = Cli::try_parse_from(&args).expect("parse");
+        match &cli.command {
+            Cmd::Coordinate {
+                protocol,
+                agents,
+                key_terms,
+                ..
+            } => {
+                assert_eq!(*protocol, Some(commands::protocol::Protocol::Accord));
+                assert_eq!(agents, &["slim:ops", "slim:dev"]);
+                assert_eq!(key_terms, &["latency", "error rate"]);
+            }
+            _ => panic!("expected coordinate subcommand"),
+        }
+        assert_eq!(protocol_flag_problem(&cli.command), None);
+    }
+
+    #[test]
+    fn coordinate_accord_needs_specialists_and_key_terms() {
+        let only = |extra: &[&'static str]| {
+            problem(
+                &COORDINATE_ACCORD
+                    .iter()
+                    .copied()
+                    .chain(extra.iter().copied())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        for extra in [
+            &[][..],
+            &["--agents", "slim:ops"],
+            &["--key-terms", "latency"],
+        ] {
+            let message = only(extra);
+            assert!(
+                message.is_some_and(|m| m.contains("--agents") && m.contains("--key-terms")),
+                "{extra:?}: {message:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn coordinate_accord_reaches_its_specialists_over_slim() {
+        let message = problem(
+            &COORDINATE_ACCORD
+                .iter()
+                .copied()
+                .chain(["--agents", "slim:ops,claude-code", "--key-terms", "latency"])
+                .collect::<Vec<_>>(),
+        );
+        assert!(
+            message.is_some_and(|m| m.contains("slim:<name>")),
+            "{message:?}"
+        );
+    }
+
+    #[test]
+    fn coordinate_accord_refuses_what_belongs_to_concord() {
+        for flag in [
+            ["--reject", "none"],
+            ["--ideal", "all"],
+            ["--schema", "{}"],
+            ["--threshold", "0.7"],
+            ["--budget", "3"],
+            ["--retries", "2"],
+        ] {
+            let cli = Cli::try_parse_from(
+                COORDINATE_ACCORD
+                    .iter()
+                    .copied()
+                    .chain(["--agents", "slim:ops", "--key-terms", "latency"])
+                    .chain(flag),
+            );
+            let message = protocol_flag_problem(&cli.expect("parses").command);
+            assert!(
+                message.is_some_and(|m| m.contains("for --protocol concord")),
+                "{flag:?}: {message:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn coordinate_accord_takes_a_timeout() {
+        let cli = Cli::try_parse_from(COORDINATE_ACCORD.iter().copied().chain([
+            "--agents",
+            "slim:ops",
+            "--key-terms",
+            "latency",
+            "--timeout",
+            "60",
+        ]))
+        .expect("parses");
+        assert_eq!(protocol_flag_problem(&cli.command), None);
+        match cli.command {
+            Cmd::Coordinate { timeout, .. } => assert_eq!(timeout, Some(60)),
+            _ => panic!("expected coordinate subcommand"),
+        }
+    }
+
+    #[test]
+    fn coordinate_accord_does_not_mix_with_the_other_algorithms() {
+        for flag in [
+            ["--quorum", "2"],
+            ["--max-rounds", "3"],
+            ["--pattern", "preference"],
+            ["--output", "out.rs"],
+        ] {
+            let err = Cli::try_parse_from(COORDINATE_ACCORD.iter().copied().chain(flag));
+            assert!(err.is_err(), "{flag:?} must conflict with --protocol");
+        }
+    }
+
+    #[test]
+    fn coordinate_concord_refuses_what_belongs_to_accord() {
+        let message = problem(&[
+            "agentbridge",
+            "coordinate",
+            "--goal",
+            "g",
+            "--protocol",
+            "concord",
+            "--agents",
+            "a,b",
+            "--reject",
+            "x",
+            "--ideal",
+            "y",
+            "--key-terms",
+            "latency",
+        ]);
+        assert!(
+            message.is_some_and(|m| m.contains("for --protocol accord")),
+            "{message:?}"
+        );
+    }
+
+    #[test]
+    fn key_terms_without_a_protocol_are_refused() {
+        // `requires = "protocol"`: clap itself refuses them, with or without --agents
+        for extra in [&[][..], &["--agents", "slim:ops"][..]] {
+            let cli = Cli::try_parse_from(
+                ["agentbridge", "coordinate", "--goal", "g", "--key-terms", "latency"]
+                    .into_iter()
+                    .chain(extra.iter().copied()),
+            );
+            assert!(cli.is_err(), "{extra:?}");
+        }
+    }
+
+    #[test]
+    fn register_concord_needs_its_peers_and_peers_need_concord() {
+        let base = ["agentbridge", "register", "--tool", "claude-code"];
+        assert!(
+            Cli::try_parse_from(base.iter().copied().chain(["--protocol", "concord"])).is_err()
+        );
+        assert!(
+            Cli::try_parse_from(base.iter().copied().chain(["--peer-agent-ids", "a,b"])).is_err()
+        );
+    }
+
+    #[test]
+    fn coordinate_concord_needs_the_anchors_and_takes_the_schema_as_it_comes() {
+        let base = [
+            "agentbridge",
+            "coordinate",
+            "--goal",
+            "decide",
+            "--protocol",
+            "concord",
+            "--agents",
+            "a,b",
+        ];
+        assert!(Cli::try_parse_from(base).is_err(), "no anchors");
+        assert!(Cli::try_parse_from(base.iter().copied().chain(["--reject", "x"])).is_err());
+        let cli = Cli::try_parse_from(
+            base.iter()
+                .copied()
+                .chain(["--reject", "x", "--ideal", "y"]),
+        )
+        .expect("the anchors are enough");
+        match cli.command {
+            Cmd::Coordinate { schema, .. } => assert!(schema.is_none()),
+            _ => panic!("expected coordinate subcommand"),
+        }
+    }
+
+    /// The listener flags `register --protocol concord` refuses among `extra`.
+    fn concord_refuses(command: clap::Command, extra: &[&str]) -> Vec<&'static str> {
+        let matches = command
+            .try_get_matches_from(
+                [
+                    "agentbridge",
+                    "register",
+                    "--tool",
+                    "claude-code",
+                    "--protocol",
+                    "concord",
+                    "--peer-agent-ids",
+                    "a,b",
+                ]
+                .iter()
+                .chain(extra),
+            )
+            .expect("parse");
+        let cli = Cli::from_arg_matches(&matches).expect("cli");
+        concord_listener_flags(&cli.command, &matches)
+    }
+
+    #[test]
+    fn register_concord_refuses_the_flags_of_a_listener() {
+        for flag in [
+            ["--admission-policy", "policy.json"],
+            ["--skill", "some/skill"],
+            ["--domain", "some/domain"],
+            ["--version", "1.2.0"],
+            ["--advertise-url", "http://localhost:9000"],
+            ["--source-record", "some-cid"],
+            ["--a2a-binding", "jsonrpc"],
+            ["--a2a-listen", "127.0.0.1:9000"],
+            ["--record", "some-record"],
+            ["--record-server", "localhost:8888"],
+            ["--dir-announce-dir", "runtime"],
+            ["--oasf-schema-version", "0.8.0"],
+        ] {
+            assert_eq!(concord_refuses(Cli::command(), &flag), [flag[0]]);
+        }
+        assert_eq!(
+            concord_refuses(Cli::command(), &["--dir-announce", "--skip-oasf-validation"]),
+            ["--dir-announce", "--skip-oasf-validation"]
+        );
+        assert!(concord_refuses(Cli::command(), &[]).is_empty());
+    }
+
+    /// AGENTBRIDGE_ADMISSION_POLICY, exported for the listeners, doesn't stop a
+    /// member. The flag reads a variable of this test's own, so no other test
+    /// sees it.
+    #[test]
+    fn register_concord_ignores_an_admission_policy_from_the_environment() {
+        const VAR: &str = "AGENTBRIDGE_TEST_CONCORD_ADMISSION_POLICY";
+        std::env::set_var(VAR, "policy.json");
+        let command = Cli::command().mut_subcommand("register", |register| {
+            register.mut_arg("admission_policy", |arg| arg.env(VAR))
+        });
+        let refused = concord_refuses(command, &[]);
+        std::env::remove_var(VAR);
+        assert!(refused.is_empty(), "refused {refused:?}");
+    }
+
+    #[test]
+    fn parses_coordinate_concord() {
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "coordinate",
+            "--protocol",
+            "concord",
+            "--goal",
+            "choose the evacuation city",
+            "--agents",
+            "a,slim:b,c",
+            "--reject",
+            "the evacuation fails",
+            "--ideal",
+            "everyone is safe",
+            "--schema",
+            r#"{"type":"string"}"#,
+            "--threshold",
+            "0.7",
+            "--budget",
+            "4",
+        ])
+        .expect("parse");
+        match cli.command {
+            Cmd::Coordinate {
+                protocol,
+                agents,
+                threshold,
+                budget,
+                timeout,
+                ..
+            } => {
+                assert_eq!(protocol, Some(commands::protocol::Protocol::Concord));
+                assert_eq!(agents, ["a", "slim:b", "c"]);
+                assert_eq!(threshold.as_deref(), Some("0.7"));
+                assert_eq!(budget, Some(4));
+                assert_eq!(timeout, None);
+            }
+            _ => panic!("expected coordinate subcommand"),
+        }
+    }
+
+    #[test]
+    fn coordinate_concord_does_not_mix_with_the_other_algorithms() {
+        for flag in [
+            ["--quorum", "2"],
+            ["--max-rounds", "3"],
+            ["--pattern", "preference"],
+            ["--output", "out.rs"],
+        ] {
+            let err = Cli::try_parse_from(
+                [
+                    "agentbridge",
+                    "coordinate",
+                    "--goal",
+                    "g",
+                    "--protocol",
+                    "concord",
+                ]
+                .into_iter()
+                .chain(flag),
+            );
+            assert!(err.is_err(), "{flag:?} must conflict with --protocol");
+        }
+    }
+
+    #[test]
+    fn register_concord_takes_a_name() {
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "claude-code",
+            "--protocol",
+            "concord",
+            "--peer-agent-ids",
+            "b,coordinator",
+            "--name",
+            "ops",
+        ])
+        .expect("two members started with the same tool need their own names");
+        match cli.command {
+            Cmd::Register { name, .. } => assert_eq!(name.as_deref(), Some("ops")),
+            _ => panic!("expected register subcommand"),
+        }
+    }
+
+    #[test]
+    fn the_numbers_of_a_run_cannot_be_negative() {
+        let base = [
+            "agentbridge",
+            "coordinate",
+            "--goal",
+            "g",
+            "--protocol",
+            "concord",
+            "--agents",
+            "a,b",
+            "--reject",
+            "x",
+            "--ideal",
+            "y",
+        ];
+        for flag in [["--budget", "-1"], ["--timeout", "0"], ["--retries", "-2"]] {
+            assert!(
+                Cli::try_parse_from(base.iter().copied().chain(flag)).is_err(),
+                "{flag:?}"
+            );
+        }
+        assert!(Cli::try_parse_from(base.iter().copied().chain(["--budget", "0"])).is_ok());
+    }
+
+    #[test]
+    fn coordinate_without_a_protocol_is_unchanged() {
+        let cli = Cli::try_parse_from([
+            "agentbridge",
+            "coordinate",
+            "--goal",
+            "g",
+            "--agents",
+            "goose",
+        ])
+        .expect("parse");
+        assert_eq!(misplaced_protocol_flags(&cli.command), None);
+        match cli.command {
+            Cmd::Coordinate {
+                protocol,
+                quorum,
+                pattern,
+                ..
+            } => {
+                assert_eq!(protocol, None);
+                assert_eq!(quorum, 2);
+                assert_eq!(pattern, agentbridge_mas::PatternKind::Development);
+            }
+            _ => panic!("expected coordinate subcommand"),
+        }
+    }
+
+    #[test]
+    fn concord_flags_without_a_protocol_are_refused_even_next_to_quorum() {
+        // `--quorum` conflicts with `--protocol`, which makes clap skip `requires`
+        for flag in [
+            ["--reject", "x"],
+            ["--ideal", "x"],
+            ["--schema", "{}"],
+            ["--threshold", "0.5"],
+            ["--budget", "3"],
+            ["--timeout", "9"],
+            ["--retries", "1"],
+        ] {
+            let cli = Cli::try_parse_from(
+                [
+                    "agentbridge",
+                    "coordinate",
+                    "--goal",
+                    "g",
+                    "--quorum",
+                    "2",
+                ]
+                .into_iter()
+                .chain(flag),
+            )
+            .expect("clap alone lets it through");
+            assert!(
+                misplaced_protocol_flags(&cli.command).is_some(),
+                "{flag:?} must be refused without --protocol"
+            );
+        }
+        // nothing on `register` conflicts with `--protocol`, so `requires` holds
+        let Err(err) = Cli::try_parse_from([
+            "agentbridge",
+            "register",
+            "--tool",
+            "claude-code",
+            "--a2a-listen",
+            "127.0.0.1:9000",
+            "--peer-agent-ids",
+            "a",
+        ]) else {
+            panic!("--peer-agent-ids without --protocol was accepted");
+        };
+        assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument);
     }
 
     #[test]

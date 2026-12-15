@@ -78,12 +78,16 @@ impl<'a> ListenerOptions<'a> {
 /// service over SLIMRPC, reachable at `agntcy/agentbridge/<name>-a2a`. When
 /// `a2a_listen` is provided it is exposed on an official A2A unicast binding
 /// (`grpc`, `jsonrpc`, or `http+json`) at that `host:port`.
+///
+/// With `accord`, the harness answers ACCORD requests as the library's guidance
+/// says (see `agentbridge::accord::specialist`).
 pub fn run(
     tool: &str,
     name: &AgentName,
     command: Option<&str>,
     args: &[String],
     listeners: ListenerOptions,
+    accord: bool,
 ) -> anyhow::Result<()> {
     let ListenerOptions {
         slim_endpoint,
@@ -120,7 +124,7 @@ pub fn run(
                 name.source.describe(),
                 work_dir.display()
             );
-            return serve_registered(&name.id, adapter, listeners);
+            return serve_registered(&name.id, as_specialist(adapter, accord), listeners);
         }
     }
 
@@ -138,7 +142,7 @@ pub fn run(
                 name.source.describe()
             );
             if slim_endpoint.is_some() || a2a_listen.is_some() {
-                start_listeners(agent_id, adapter, listeners)?;
+                start_listeners(agent_id, as_specialist(adapter, accord), listeners)?;
             } else {
                 println!("Adapter is running. Press Ctrl-C to stop.");
                 std::thread::park();
@@ -307,6 +311,14 @@ pub fn work_dir(command: Option<&str>) -> PathBuf {
     command
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| ".".into()))
+}
+
+/// `adapter`, answering ACCORD requests as the guidance says when `accord`.
+fn as_specialist(adapter: Arc<dyn CliAdapter>, accord: bool) -> Arc<dyn CliAdapter> {
+    if accord {
+        return Arc::new(agentbridge::accord::specialist::Specialist::new(adapter));
+    }
+    adapter
 }
 
 fn serve_registered(
@@ -642,7 +654,18 @@ fn relayed_reason(session_peer: &SessionPeer, did: &str) -> Option<String> {
 }
 
 fn preview(s: &str, max: usize) -> String {
-    let first_line = s.lines().find(|l| !l.trim().is_empty()).unwrap_or(s);
+    // an ACCORD message opens with its delivery line, which says nothing a reader
+    // can use: what follows it is the request, or the reply. Only at the very
+    // start, as the library reads it.
+    let body = match s.strip_prefix("<accord-delivery") {
+        Some(rest) => rest.split_once('\n').map_or("", |(_, body)| body),
+        None => s,
+    };
+    let first_line = body
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .or_else(|| s.lines().find(|l| !l.trim().is_empty()))
+        .unwrap_or(s);
     if first_line.len() > max {
         let end = first_line.floor_char_boundary(max);
         format!("{}…", &first_line[..end])
@@ -1049,11 +1072,11 @@ impl AgentExecutor for AgentBridgeExecutor {
 
         let respond = async move {
             let started = std::time::Instant::now();
-            let response_text = if is_peer_handoff_packet(&prompt) {
+            let outcome: Result<String, String> = if is_peer_handoff_packet(&prompt) {
                 // Do not run the coding CLI on a peer handoff. The last run
                 // asked the model to "acknowledge" empty context; Claude
                 // died on stdin and Copilot said no files were shared.
-                format!("stored handoff ({})", preview(&prompt, 80))
+                Ok(format!("stored handoff ({})", preview(&prompt, 80)))
             } else {
                 let prompt_for_cli = prompt;
                 let conversation = conversation_key(sender_did.as_deref(), &context_id);
@@ -1094,14 +1117,21 @@ impl AgentExecutor for AgentBridgeExecutor {
                 })
                 .await
                 {
-                    Ok(Ok(text)) => text,
-                    Ok(Err(e)) => format!("agentbridge error: {e}"),
+                    Ok(Ok(text)) => Ok(text),
+                    Ok(Err(e)) => Err(format!("agentbridge error: {e}")),
                     Err(join_err) => {
-                        format!("agentbridge error: adapter task panicked: {join_err}")
+                        Err(format!("agentbridge error: adapter task panicked: {join_err}"))
                     }
                 };
                 drop(broker);
                 text
+            };
+            // A failed run is a failed task, not a reply that says so: the
+            // caller sees the cause, not text it must parse. The cause holds
+            // the harness's stderr, so it passes the egress policy too.
+            let (response_text, failed) = match outcome {
+                Ok(text) => (text, false),
+                Err(reason) => (reason, true),
             };
             let elapsed_ms = started.elapsed().as_millis();
 
@@ -1142,9 +1172,26 @@ impl AgentExecutor for AgentBridgeExecutor {
 
             agentbridge_a2a::message_content::record_output(&tracing::Span::current(), &response_text);
 
-            println!("\n┌─ A2A send [{agent_id}] ({} ms)", elapsed_ms);
+            let sent = if failed { "failed" } else { "send" };
+            println!("\n┌─ A2A {sent} [{agent_id}] ({} ms)", elapsed_ms);
             print_body(&response_text, 120, verbose);
             println!("└─────────────────────────────────────────────────────────\n");
+
+            if failed {
+                tracing::Span::current().record("a2a.outcome", "failed");
+                return vec![Ok(StreamResponse::Task(Task {
+                    id: task_id,
+                    context_id,
+                    status: TaskStatus {
+                        state: TaskState::Failed,
+                        message: Some(response),
+                        timestamp: None,
+                    },
+                    artifacts: None,
+                    history,
+                    metadata: None,
+                }))];
+            }
 
             if let Some(peer) = next_peer_to_forward(&agent_id, &inbound_prompt, &response_text) {
                 let from = agent_id.clone();
@@ -1529,7 +1576,7 @@ pub fn preflight(
 /// whatever CLI tool an adapter spawns to run a task — no sandboxing code is
 /// needed in agentbridge itself. Any sandbox that achieves it will do; see
 /// [`agentbridge::confinement::network_confined`].
-fn require_sandbox_enforced(agent_id: &str, endpoint: &str) -> Result<(), String> {
+pub(super) fn require_sandbox_enforced(agent_id: &str, endpoint: &str) -> Result<(), String> {
     if agentbridge::confinement::network_confined() {
         return Ok(());
     }
@@ -2923,6 +2970,7 @@ mod tests {
                 admission_policy: None,
                 verbose: false,
             },
+            false,
         )
         .expect_err("no gemini profile");
         let msg = err.to_string();
@@ -2958,6 +3006,20 @@ mod tests {
     fn preview_truncates_to_first_nonblank_line() {
         assert_eq!(preview("\n\nhello world", 5), "hello…");
         assert_eq!(preview("short", 20), "short");
+    }
+
+    #[test]
+    fn preview_skips_the_delivery_line_of_an_accord_message() {
+        let line = r#"<accord-delivery state="1e94fc00" check="71b512c8"></accord-delivery>"#;
+        assert_eq!(
+            preview(&format!("{line}\nGROUND_REQUEST for you"), 40),
+            "GROUND_REQUEST for you"
+        );
+        // nothing else in it: the line is all there is
+        assert_eq!(preview(line, 200), line);
+        // only at the very start: a body that quotes it keeps that line
+        assert_eq!(preview(&format!("see:\n{line}"), 200), "see:");
+        assert_eq!(preview(&format!("\n{line}\nx"), 200), line);
     }
 
     #[test]
@@ -4101,10 +4163,18 @@ test push ... FAILED
 
     /// Run one signed task through a listener whose replies pass `policy`.
     async fn reply_through(policy: Arc<dyn AgentVerifier>) -> (Task, String) {
+        let adapter = ReplyAdapter(agentbridge_mas::AgentId("claude-code".to_string()));
+        task_through(Arc::new(adapter), policy).await
+    }
+
+    async fn task_through(
+        adapter: Arc<dyn CliAdapter>,
+        policy: Arc<dyn AgentVerifier>,
+    ) -> (Task, String) {
         let sender = polis_identity::AgentIdentity::generate().unwrap();
         let envelope = polis_identity::seal_and_sign(&sender, None, b"hello", None).unwrap();
         let handler = AgentBridgeRequestHandler::new(
-            Arc::new(ReplyAdapter(agentbridge_mas::AgentId("claude-code".to_string()))),
+            adapter,
             "claude-code",
             None,
             None,
@@ -4136,6 +4206,39 @@ test push ... FAILED
         assert_eq!(text, "the reply");
     }
 
+    /// A harness whose every run fails.
+    struct FailingAdapter(agentbridge_mas::AgentId);
+
+    impl CliAdapter for FailingAdapter {
+        fn agent_id(&self) -> &agentbridge_mas::AgentId {
+            &self.0
+        }
+        fn snapshot_context(
+            &self,
+        ) -> Result<agentbridge::ContextPacket, agentbridge::CliAdapterError> {
+            Err(agentbridge::CliAdapterError::Subprocess("not used".into()))
+        }
+        fn inject_context(
+            &self,
+            _: &agentbridge::ContextPacket,
+        ) -> Result<(), agentbridge::CliAdapterError> {
+            Ok(())
+        }
+        fn execute_prompt(&self, _: &str) -> Result<String, agentbridge::CliAdapterError> {
+            Err(agentbridge::CliAdapterError::Subprocess("exited with 1".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_harness_that_fails_fails_the_task_instead_of_replying() {
+        let adapter = FailingAdapter(agentbridge_mas::AgentId("claude-code".to_string()));
+        let (task, _) = task_through(Arc::new(adapter), egress::policy()).await;
+        assert_eq!(task.status.state, TaskState::Failed);
+        let text = extract_text(task.status.message.as_ref().expect("a reason"));
+        assert_eq!(text, "agentbridge error: subprocess error: exited with 1");
+        assert!(task.artifacts.is_none(), "{:?}", task.artifacts);
+    }
+
     #[tokio::test]
     async fn a_reply_the_egress_policy_refuses_is_withheld() {
         let policy = egress_policy(false);
@@ -4146,6 +4249,17 @@ test push ... FAILED
         assert!(!text.contains("the reply"), "leaked: {text}");
         let seen = policy.seen.lock().unwrap().clone().expect("checked");
         assert!(text.contains(seen.evaluation_id()), "{text}");
+    }
+
+    #[tokio::test]
+    async fn the_cause_of_a_failed_harness_is_withheld_by_the_egress_policy_too() {
+        let policy = egress_policy(false);
+        let adapter = FailingAdapter(agentbridge_mas::AgentId("claude-code".to_string()));
+        let (task, _) = task_through(Arc::new(adapter), policy.clone()).await;
+        assert_eq!(task.status.state, TaskState::Rejected);
+        let text = extract_text(task.status.message.as_ref().expect("a reason"));
+        assert!(!text.contains("exited with 1"), "leaked: {text}");
+        assert!(policy.seen.lock().unwrap().is_some(), "not checked");
     }
 
     #[tokio::test]

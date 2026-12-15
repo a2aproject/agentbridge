@@ -1156,13 +1156,13 @@ fn slim_target(
 }
 
 /// The agent ID `coordinate` sends to `slim:` agents as.
-const COORDINATOR_AGENT_ID: &str = "coordinator";
+pub(crate) const COORDINATOR_AGENT_ID: &str = "coordinator";
 
 /// Checks the human binding source up front when a `slim:` agent will be sent
 /// tasks, so a key or certificate that can't be used stops the run before it
 /// starts, instead of failing only the remote agents' proposals and ballots
 /// while local harnesses carry on. Sends still pick the source again each time.
-fn check_binding_for_slim_agents(
+pub(crate) fn check_binding_for_slim_agents(
     specs: &[String],
     choose: impl FnOnce() -> Result<agentbridge::human_binding::Choice, String>,
 ) -> anyhow::Result<()> {
@@ -1180,6 +1180,74 @@ fn check_binding_for_slim_agents(
         .check(COORDINATOR_AGENT_ID)
         .map_err(|err| anyhow::anyhow!("coordinate: {err}"))?;
     Ok(())
+}
+
+/// How to reach the agent a `slim:` spec names: `rest` is what follows `slim:`,
+/// `<agent-id>` or `<agent-id>@<host:port>`. Returns the agent id and the
+/// caller that sends to it as `coordinate`, with the peer's DID pinned.
+pub(crate) fn slim_peer_config(
+    rest: &str,
+    slim_endpoint: &str,
+    session: &str,
+    resolve: impl Fn(&str, Option<&A2ALocator>) -> Option<CandidateMember>,
+) -> anyhow::Result<(String, LiveA2ATaskAdapterConfig)> {
+    let (agent_id, spec_endpoint) = match rest.split_once('@') {
+        Some((id, ep)) => (id.to_string(), Some(ep.to_string())),
+        None => (rest.to_string(), None),
+    };
+    // It names a node, so it also says which instance of an agent
+    // that runs more than once was meant.
+    let at = spec_endpoint.as_deref().map(A2ALocator::slim);
+    let peer = resolve(&agent_id, at.as_ref());
+    let target = slim_target(
+        &agent_id,
+        spec_endpoint.as_deref(),
+        peer.as_ref(),
+        slim_endpoint,
+    );
+    // Under open admission the peer's DID is the only pin there is, so
+    // a lookup that found none is refused here rather than at the first
+    // dispatch.
+    agentbridge_mas::experiments::require_peer_did_when_open(
+        target.peer_did.as_deref(),
+        &format!("coordinate slim:{agent_id}"),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let config = LiveA2ATaskAdapterConfig {
+        endpoint: target.endpoint,
+        agent_id: COORDINATOR_AGENT_ID.to_string(),
+        local_name: Some(format!("agntcy/agentbridge/coordinator-{session}-a2a-client")),
+        peer_agent_id: agent_id.clone(),
+        destination: Some(target.destination),
+        a2a_url: None,
+        a2a_binding: None,
+        peer_did: target.peer_did,
+        pin_peer_did: false,
+    };
+    Ok((agent_id, config))
+}
+
+/// How to reach each agent a list of `slim:` specs names, as `coordinate`
+/// resolves them: on this host's leases, else on what `runtime` reports.
+pub(crate) fn slim_peer_configs(
+    specs: &[String],
+    slim_endpoint: &str,
+    session: &str,
+    runtime: &str,
+) -> anyhow::Result<Vec<(String, LiveA2ATaskAdapterConfig)>> {
+    let registry = LocalAdapterRegistry::from_env();
+    let running = RunningAgents::at(runtime);
+    specs
+        .iter()
+        .map(|spec| {
+            let rest = spec
+                .strip_prefix("slim:")
+                .ok_or_else(|| anyhow::anyhow!("'{spec}' is not a slim:<name> spec"))?;
+            slim_peer_config(rest, slim_endpoint, session, |agent_id, at| {
+                resolve_peer(agent_id, at, &registry, &running)
+            })
+        })
+        .collect()
 }
 
 fn build_agents(
@@ -1226,40 +1294,7 @@ fn build_agents_with(
             );
             (spec.clone(), Arc::new(CliToolAdapter::new(adapter)))
         } else if let Some(rest) = spec.strip_prefix("slim:") {
-            // Format: slim:<agent-id>  or  slim:<agent-id>@<host:port>
-            let (agent_id, spec_endpoint) = match rest.split_once('@') {
-                Some((id, ep)) => (id.to_string(), Some(ep.to_string())),
-                None => (rest.to_string(), None),
-            };
-            // It names a node, so it also says which instance of an agent
-            // that runs more than once was meant.
-            let at = spec_endpoint.as_deref().map(A2ALocator::slim);
-            let peer = resolve(&agent_id, at.as_ref());
-            let target = slim_target(
-                &agent_id,
-                spec_endpoint.as_deref(),
-                peer.as_ref(),
-                slim_endpoint,
-            );
-            // Under open admission the peer's DID is the only pin there is, so
-            // a lookup that found none is refused here rather than at the first
-            // dispatch.
-            agentbridge_mas::experiments::require_peer_did_when_open(
-                target.peer_did.as_deref(),
-                &format!("coordinate slim:{agent_id}"),
-            )
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
-            let config = LiveA2ATaskAdapterConfig {
-                endpoint: target.endpoint,
-                agent_id: COORDINATOR_AGENT_ID.to_string(),
-                local_name: Some(format!("agntcy/agentbridge/coordinator-{session}-a2a-client")),
-                peer_agent_id: agent_id.clone(),
-                destination: Some(target.destination),
-                a2a_url: None,
-                a2a_binding: None,
-                peer_did: target.peer_did,
-                pin_peer_did: false,
-            };
+            let (agent_id, config) = slim_peer_config(rest, slim_endpoint, session, &resolve)?;
             let slim_adapter = Arc::new(SlimToolAdapter {
                 agent_id: agent_id.clone(),
                 inner: super::egress::caller_adapter(config),
