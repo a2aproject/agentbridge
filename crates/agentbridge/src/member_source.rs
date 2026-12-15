@@ -18,6 +18,7 @@ use serde_json::Value;
 use agentbridge_a2a::{A2ABinding, A2ALocator};
 
 use crate::dir_registry::dirctl_binary;
+use crate::labels::Labels;
 
 /// A directory-resolved (or manually-named) agent, ready to be admitted into
 /// a group's DID trust set and/or invited into a live session.
@@ -138,15 +139,37 @@ impl MemberSource for SkillSearchSource {
 /// candidates; containers and other workloads without one are skipped.
 pub struct RunningAgentSource {
     pub skills: Vec<String>,
+    /// `--label` pairs a workload must carry, every one of them.
+    pub labels: Vec<(String, String)>,
     pub runtime: DirLookupOptions,
 }
 
 impl MemberSource for RunningAgentSource {
+    /// One candidate per address: listeners at the same locators are one
+    /// destination to a send by name or DID, whatever their labels.
     fn resolve(&self) -> Result<Vec<CandidateMember>, String> {
+        let mut seen = HashSet::new();
+        Ok(self
+            .resolve_labelled()?
+            .into_iter()
+            .map(|(c, _)| c)
+            .filter(|c| seen.insert(c.identity_key()))
+            .collect())
+    }
+}
+
+impl RunningAgentSource {
+    /// The running agents, each with the labels it announced. Those are
+    /// claims the workload makes about itself: only well-formed labels
+    /// outside the reserved prefixes are kept.
+    pub fn resolve_labelled(&self) -> Result<Vec<(CandidateMember, Labels)>, String> {
         let mut cmd = Command::new(dirctl_binary());
         cmd.args(["runtime", "list", "--output", "json"]);
         for skill in &self.skills {
             cmd.args(["--skill", skill]);
+        }
+        for (key, value) in &self.labels {
+            cmd.args(["--label", &crate::labels::runtime_filter(key, value)]);
         }
         cmd.args(["--server-addr", &self.runtime.server_addr]);
         without_dir_auth(&mut cmd);
@@ -172,20 +195,38 @@ impl MemberSource for RunningAgentSource {
         }
         // Deduplicate before the limit, not after it: an agent that
         // announces itself repeatedly would otherwise fill the page and
-        // push the other agents off it. The runtime decides how long this
-        // list is, so the pass is keyed rather than quadratic.
-        let mut seen = HashSet::new();
-        let mut candidates: Vec<CandidateMember> = Vec::new();
-        for c in running_candidates(&output.stdout)? {
-            if seen.insert(c.identity_key()) {
-                candidates.push(c);
-            }
-        }
+        // push the other agents off it.
+        let mut candidates =
+            distinct_instances(labelled_running_candidates(&output.stdout)?, &self.labels);
         if self.runtime.limit > 0 {
             candidates.truncate(self.runtime.limit);
         }
         Ok(candidates)
     }
+}
+
+/// The reports carrying every label of `selector`, one per listener. A
+/// report is the same listener as another only with the same workload id:
+/// runs of one tool on one SLIM node share every locator, and may differ only
+/// in their labels. Without an id, the locators and labels key it. The
+/// runtime decides how long the list is, so the pass is keyed rather than
+/// quadratic. dirctl ORs a repeated --label, so every label is checked here.
+fn distinct_instances(
+    reports: Vec<(CandidateMember, Labels, Option<String>)>,
+    selector: &[(String, String)],
+) -> Vec<(CandidateMember, Labels)> {
+    let mut seen = HashSet::new();
+    reports
+        .into_iter()
+        .filter(|(c, labels, id)| {
+            let key = match id {
+                Some(id) => (Some(id.clone()), None),
+                None => (None, Some((c.identity_key(), labels.clone()))),
+            };
+            crate::labels::matches(labels, selector) && seen.insert(key)
+        })
+        .map(|(c, labels, _)| (c, labels))
+        .collect()
 }
 
 /// How long a dir-runtime may take to answer, and how much it may print: a
@@ -285,14 +326,43 @@ pub fn runtime_not_running(error: &str) -> bool {
 
 /// Candidates in `dirctl runtime list --output json` output: the workloads
 /// themselves, or (dirctl 1.8.0) summaries carrying each in `workload`.
+#[cfg(test)]
 fn running_candidates(stdout: &[u8]) -> Result<Vec<CandidateMember>, String> {
+    Ok(labelled_running_candidates(stdout)?
+        .into_iter()
+        .map(|(c, _, _)| c)
+        .collect())
+}
+
+/// [`running_candidates`] with each workload's own labels (see
+/// [`workload_labels`]).
+fn labelled_running_candidates(
+    stdout: &[u8],
+) -> Result<Vec<(CandidateMember, Labels, Option<String>)>, String> {
     let workloads: Vec<Value> = serde_json::from_slice(stdout)
         .map_err(|e| format!("dirctl runtime list printed no workload list: {e}"))?;
     Ok(workloads
         .iter()
         .map(|w| w.get("workload").filter(|w| w.is_object()).unwrap_or(w))
-        .filter_map(candidate_from_workload)
+        .filter_map(|w| {
+            let id = w.get("id").and_then(Value::as_str).filter(|id| !id.is_empty());
+            candidate_from_workload(w).map(|c| (c, workload_labels(w), id.map(str::to_string)))
+        })
         .collect())
+}
+
+/// A workload's `register --label` labels: the ones `labels::parse` takes,
+/// which leaves out reserved keys and anything that could break a line of
+/// `list`.
+fn workload_labels(workload: &Value) -> Labels {
+    let Some(map) = workload.get("labels").and_then(Value::as_object) else {
+        return Labels::new();
+    };
+    map.iter()
+        .filter_map(|(key, value)| {
+            crate::labels::parse(&format!("{key}={}", value.as_str()?)).ok()
+        })
+        .collect()
 }
 
 const AGENT_TYPE_LABEL: &str = "org.agntcy/agent-type";
@@ -412,6 +482,7 @@ pub fn find_running_peer_at(
 ) -> Result<Option<CandidateMember>, String> {
     let running = RunningAgentSource {
         skills: Vec::new(),
+        labels: Vec::new(),
         runtime: runtime.clone(),
     }
     .resolve()?;
@@ -563,6 +634,7 @@ pub fn parse_member_spec_at(
         }
         return Ok(Box::new(RunningAgentSource {
             skills: vec![skill.to_string()],
+            labels: Vec::new(),
             runtime: DirLookupOptions {
                 server_addr: runtime.to_string(),
                 gh_token: None,
@@ -1244,6 +1316,7 @@ mod tests {
             a2a_binding: A2ABinding::Grpc,
             pid: std::process::id(),
             slim_name: String::new(),
+            labels: Default::default(),
         }
     }
 
@@ -1487,6 +1560,7 @@ mod tests {
 
         let result = RunningAgentSource {
             skills: Vec::new(),
+            labels: Vec::new(),
             runtime: DirLookupOptions {
                 gh_token: Some("passed-token".to_string()),
                 ..test_dir()
@@ -1532,6 +1606,7 @@ mod tests {
         let searched = search_cids(&["--skill", "s"], &test_dir());
         let listed = RunningAgentSource {
             skills: Vec::new(),
+            labels: Vec::new(),
             runtime: test_dir(),
         }
         .resolve();
@@ -1583,6 +1658,7 @@ mod tests {
 
         let resolved = RunningAgentSource {
             skills: Vec::new(),
+            labels: Vec::new(),
             runtime: DirLookupOptions {
                 limit: 2,
                 ..test_dir()
@@ -1601,6 +1677,74 @@ mod tests {
             ["noisy", "wanted"],
             "an agent takes one slot however often it announces"
         );
+    }
+
+    /// dirctl ORs a repeated `--label`: a workload must carry every label
+    /// asked for, and only its well-formed, unreserved labels are kept.
+    #[test]
+    #[cfg(unix)]
+    fn running_agents_carry_every_label_asked_for() {
+        let _guard = crate::dir_registry::dirctl_env_lock().lock().expect("lock");
+        let workload = |name: &str, did: &str, labels: serde_json::Value| {
+            let mut all = serde_json::json!({ "org.agntcy/agent-type": "a2a" });
+            for (k, v) in labels.as_object().unwrap() {
+                all[k] = v.clone();
+            }
+            serde_json::json!({
+                "name": name,
+                "labels": all,
+                "annotations": {
+                    "agntcy.dir/identity": did,
+                    "org.agntcy/slim-endpoint": "node:47357"
+                },
+                "locators": []
+            })
+        };
+        let workloads = serde_json::json!([
+            workload(
+                "both",
+                "did:key:zBoth",
+                serde_json::json!({ "swarm": "r.1", "tool": "codex", "bad": "a\nb" })
+            ),
+            workload("swarm-only", "did:key:zSwarm", serde_json::json!({ "swarm": "r.1" })),
+        ]);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let log = dir.path().join("argv.log");
+        let path = dir.path().join("fake_dirctl.sh");
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\necho \"$@\" > '{}'\ncat <<'JSON'\n{workloads}\nJSON\n",
+                log.display()
+            ),
+        )
+        .expect("write script");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        wait_until_executable(&path);
+        std::env::set_var("AGENTBRIDGE_DIRCTL_BINARY", &path);
+
+        let resolved = RunningAgentSource {
+            skills: Vec::new(),
+            labels: vec![
+                ("swarm".to_string(), "r.1".to_string()),
+                ("tool".to_string(), "codex".to_string()),
+            ],
+            runtime: test_dir(),
+        }
+        .resolve_labelled();
+        std::env::remove_var("AGENTBRIDGE_DIRCTL_BINARY");
+
+        let argv = std::fs::read_to_string(&log).expect("dirctl was called");
+        assert!(
+            argv.contains("--label swarm=^r\\.1$ --label tool=^codex$"),
+            "{argv}"
+        );
+        let resolved = resolved.expect("resolve");
+        assert_eq!(resolved.len(), 1, "{resolved:?}");
+        let (candidate, labels) = &resolved[0];
+        assert_eq!(candidate.name, "both");
+        assert_eq!(crate::labels::render(labels), "swarm=r.1,tool=codex");
     }
 
     fn test_dir() -> DirLookupOptions {
@@ -2328,5 +2472,33 @@ esac
         };
         assert!(http_at("http://127.0.0.1:9").same_agent(&http_at("http://127.0.0.1:9/")));
         assert!(!http_at("http://127.0.0.1:9").same_agent(&http_at("http://127.0.0.1:8")));
+    }
+
+    #[test]
+    fn runtime_reports_are_one_per_workload_instance() {
+        let node = |name: &str| CandidateMember {
+            name: name.to_string(),
+            did: "did:key:zA".to_string(),
+            slim_endpoint: Some("https://node:47357".to_string()),
+            a2a_url: None,
+            a2a_binding: None,
+            slim_name: Some("agntcy/agentbridge/zA-a2a".to_string()),
+        };
+        let labels = |run: &str| -> Labels {
+            [("run".to_string(), run.to_string())].into_iter().collect()
+        };
+        let reports = vec![
+            (node("codex"), labels("a"), Some("codex-1".to_string())),
+            (node("codex"), labels("a"), Some("codex-1".to_string())),
+            (node("codex"), labels("a"), Some("codex-2".to_string())),
+            (node("codex"), labels("b"), None),
+            (node("codex"), labels("c"), None),
+            (node("codex"), labels("c"), None),
+        ];
+        let all = distinct_instances(reports.clone(), &[]);
+        assert_eq!(all.len(), 4, "a repeated report is one, a second instance another");
+        let b = distinct_instances(reports, &[("run".to_string(), "b".to_string())]);
+        assert_eq!(b.len(), 1);
+        assert_eq!(b[0].1, labels("b"), "an unidentified report keeps its own labels");
     }
 }

@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use agentbridge_a2a::A2ABinding;
 
+use crate::labels::Labels;
 use crate::member_source::{CandidateMember, MemberSource};
 
 const REGISTRY_DIRNAME: &str = "agentbridge-local";
@@ -58,6 +59,9 @@ pub struct LocalAdapterRecord {
     /// agntcy/shadi#563, whose listener holds its tool's name.
     #[serde(default)]
     pub slim_name: String,
+    /// `register --label` pairs. Missing on old leases → none.
+    #[serde(default, skip_serializing_if = "Labels::is_empty")]
+    pub labels: Labels,
 }
 
 impl LocalAdapterRecord {
@@ -224,6 +228,18 @@ impl LocalAdapterRegistry {
         }
     }
 
+    /// Live listeners that carry every label of `selector`.
+    pub fn find_live_labelled(
+        &self,
+        selector: &[(String, String)],
+    ) -> Result<Vec<LocalAdapterRecord>, String> {
+        Ok(self
+            .list_live()?
+            .into_iter()
+            .filter(|r| crate::labels::matches(&r.labels, selector))
+            .collect())
+    }
+
     /// Unique live listener for `query`, or an error if none / more than one.
     pub fn resolve_live(&self, query: &str) -> Result<LocalAdapterRecord, String> {
         let matches = self.find_live(query)?;
@@ -343,6 +359,7 @@ mod tests {
             a2a_binding: A2ABinding::Grpc,
             pid,
             slim_name: String::new(),
+            labels: Default::default(),
         }
     }
 
@@ -505,6 +522,7 @@ mod tests {
                 a2a_binding: A2ABinding::Grpc,
                 pid: 1,
                 slim_name: String::new(),
+                labels: Default::default(),
             })
             .unwrap(),
         )
@@ -596,6 +614,15 @@ mod tests {
             record.to_candidate().unicast_locator().unwrap().display_uri(),
             "grpc://127.0.0.1:50051"
         );
+        // Nor labels: none, and an unlabelled lease is written as before.
+        assert!(record.labels.is_empty());
+        assert!(serde_json::to_value(&record).unwrap().get("labels").is_none());
+        let mut labelled = record;
+        labelled.labels.insert("swarm".to_string(), "s1".to_string());
+        let written = serde_json::to_value(&labelled).unwrap();
+        assert_eq!(written["labels"], serde_json::json!({ "swarm": "s1" }));
+        let read: LocalAdapterRecord = serde_json::from_value(written).unwrap();
+        assert_eq!(read, labelled);
     }
 
     #[test]

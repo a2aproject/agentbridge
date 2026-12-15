@@ -949,6 +949,7 @@ impl RunningAgents {
         let listed = self.listed.get_or_init(|| {
             RunningAgentSource {
                 skills: Vec::new(),
+                labels: Vec::new(),
                 runtime: self.runtime.clone(),
             }
             .resolve()

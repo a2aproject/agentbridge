@@ -48,6 +48,22 @@ use tonic::transport::server::TcpIncoming;
 use tonic::transport::Server as TonicServer;
 use tracing::Instrument;
 
+/// `--label` pairs for this agent, set once before it serves.
+static AGENT_LABELS: std::sync::OnceLock<agentbridge::labels::Labels> =
+    std::sync::OnceLock::new();
+
+/// Set this agent's labels (`--label`). Call once, before serving.
+pub fn configure_labels(labels: agentbridge::labels::Labels) -> anyhow::Result<()> {
+    AGENT_LABELS
+        .set(labels)
+        .map_err(|_| anyhow::anyhow!("labels were already configured"))
+}
+
+/// This agent's labels, for its lease and its dir-runtime descriptor.
+pub(crate) fn agent_labels() -> agentbridge::labels::Labels {
+    AGENT_LABELS.get().cloned().unwrap_or_default()
+}
+
 /// Where the adapter listens and who it admits.
 #[derive(Clone, Copy)]
 pub struct ListenerOptions<'a> {
@@ -1716,6 +1732,7 @@ fn run_slim_listener(
                 a2a_binding,
                 pid: std::process::id(),
                 slim_name: agent_name.clone(),
+                labels: agent_labels(),
             },
         ) {
             Ok(lease) => Some(lease),
@@ -2511,6 +2528,7 @@ fn run_unicast_listener(
             a2a_binding,
             pid: std::process::id(),
             slim_name: String::new(),
+            labels: agent_labels(),
         }) {
             Ok(lease) => Some(lease),
             Err(err) => {
@@ -3135,6 +3153,7 @@ test push ... FAILED
             a2a_binding: A2ABinding::Grpc,
             pid: std::process::id(),
             slim_name: String::new(),
+            labels: Default::default(),
         }
     }
 

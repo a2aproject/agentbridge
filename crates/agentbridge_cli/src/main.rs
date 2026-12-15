@@ -106,6 +106,15 @@ enum Cmd {
         #[arg(long = "domain", value_name = "OASF_DOMAIN")]
         domains: Vec<String>,
 
+        /// Tag this agent with `key=value` (repeatable), to find it later with
+        /// `list --label` or `delegate --label`. Labels are free-form, unlike
+        /// --skill and --domain: no schema, not in the A2A card, and not a
+        /// reason to announce the agent. They're kept in its local lease, and
+        /// on its dir-runtime workload with --dir-announce. Keys may have a DNS
+        /// prefix (`example.com/run`); `org.agntcy/` and `agntcy.dir/` are reserved
+        #[arg(long = "label", value_name = "KEY=VALUE", value_parser = agentbridge::labels::parse)]
+        labels: Vec<(String, String)>,
+
         /// The agent's version (semantic version, e.g. 1.2.0), shown in its card.
         /// Defaults to agentbridge's.
         #[arg(long = "version", value_name = "VERSION", value_parser = parse_semver)]
@@ -210,6 +219,12 @@ enum Cmd {
         #[arg(long = "skill", value_name = "OASF_SKILL", conflicts_with = "local")]
         skills: Vec<String>,
 
+        /// Only running agents with this `register --label` (repeatable: all of
+        /// them). Applies to this host's listeners and to agents announced to
+        /// dir-runtime.
+        #[arg(long = "label", value_name = "KEY=VALUE", value_parser = agentbridge::labels::parse)]
+        labels: Vec<(String, String)>,
+
         /// dir-runtime to ask for running agents (repeatable), e.g. a local
         /// `dirctl daemon`. An unreachable one is reported and skipped.
         #[arg(long = "runtime", value_name = "ADDR", default_value = "localhost:8888", conflicts_with = "local")]
@@ -252,8 +267,16 @@ enum Cmd {
 
         /// Agent DID (`did:key:…`) or local alias from `list --local`.
         /// The DID is the portable name; URLs are locators and can change.
-        #[arg(long)]
-        to: String,
+        #[arg(long, required_unless_present = "labels", conflicts_with = "labels")]
+        to: Option<String>,
+
+        /// Send to the one running agent with this `register --label`
+        /// (repeatable: all of them) instead of naming it with --to, among
+        /// this host's listeners and those announced to --runtime. Several
+        /// matches are refused, not broadcast to. Not available in a harness
+        /// that sends through its listener
+        #[arg(long = "label", value_name = "KEY=VALUE", value_parser = agentbridge::labels::parse)]
+        labels: Vec<(String, String)>,
 
         /// Your local agent ID (registered with the SLIM node).
         #[arg(long, env = "POLIS_AGENT_ID", default_value = "avatar")]
@@ -591,6 +614,7 @@ fn main() {
             verbose,
             skills,
             domains,
+            labels,
             agent_version,
             advertise_url,
             oasf_schema_url,
@@ -653,6 +677,12 @@ fn main() {
                 Err(anyhow::anyhow!(
                     "{listener_flag} needs an A2A listener: pass --slim-endpoint or --a2a-listen"
                 ))
+            } else if !labels.is_empty() && slim_endpoint.is_none() && a2a_listen.is_none() {
+                // Labels are kept with a running listener: its lease, or what
+                // it announces.
+                Err(anyhow::anyhow!(
+                    "--label needs an A2A listener: pass --slim-endpoint or --a2a-listen"
+                ))
             } else {
                 Ok(())
             }
@@ -661,6 +691,10 @@ fn main() {
                 None => Ok(()),
             })
             .and_then(|()| slim_advertisable(slim_endpoint.as_deref(), slim_advertise.as_deref()))
+            .and_then(|()| {
+                let labels = agentbridge::labels::collect(&labels).map_err(anyhow::Error::msg)?;
+                commands::register::configure_labels(labels)
+            })
             .and_then(|()| {
                 advertisable(
                     a2a_listen.as_deref(),
@@ -727,12 +761,19 @@ fn main() {
         Cmd::List {
             local,
             skills,
+            labels,
             runtimes,
-        } => commands::list::run(&commands::list::ListOptions {
-            local,
-            skills: &skills,
-            runtimes: &runtimes,
-        }),
+        } => agentbridge::labels::collect(&labels)
+            .map_err(anyhow::Error::msg)
+            .and_then(|labels| {
+                let labels: Vec<(String, String)> = labels.into_iter().collect();
+                commands::list::run(&commands::list::ListOptions {
+                    local,
+                    skills: &skills,
+                    labels: &labels,
+                    runtimes: &runtimes,
+                })
+            }),
         Cmd::Handoff {
             from,
             to,
@@ -749,6 +790,7 @@ fn main() {
         Cmd::Delegate {
             prompt,
             to,
+            labels,
             agent_id,
             endpoint,
             a2a_url,
@@ -757,28 +799,39 @@ fn main() {
             context_id,
             human_key,
             binding,
-        } => commands::delegate::run(
-            &prompt,
-            &to,
-            &agent_id,
-            &endpoint,
-            a2a_url.as_deref(),
-            a2a_binding,
-            &runtime,
-            context_id.as_deref(),
-            binding,
-            human_key,
-            // A harness's listener decides these instead.
-            &given_flags(
-                &matches,
-                "delegate",
-                &[
-                    ("agent_id", "--agent-id"),
-                    ("endpoint", "--endpoint"),
-                    ("runtime", "--runtime"),
-                ],
-            ),
-        ),
+        } => {
+            agentbridge::labels::collect(&labels)
+                .map_err(anyhow::Error::msg)
+                .and_then(|labels| {
+                    let labels: Vec<(String, String)> = labels.into_iter().collect();
+                    let target = match to.as_deref() {
+                        Some(to) => commands::delegate::DelegateTarget::Name(to),
+                        None => commands::delegate::DelegateTarget::Labels(&labels),
+                    };
+                    commands::delegate::run(
+                        &prompt,
+                        target,
+                        &agent_id,
+                        &endpoint,
+                        a2a_url.as_deref(),
+                        a2a_binding,
+                        &runtime,
+                        context_id.as_deref(),
+                        binding,
+                        human_key,
+                        // A harness's listener decides these instead.
+                        &given_flags(
+                            &matches,
+                            "delegate",
+                            &[
+                                ("agent_id", "--agent-id"),
+                                ("endpoint", "--endpoint"),
+                                ("runtime", "--runtime"),
+                            ],
+                        ),
+                    )
+                })
+        }
         Cmd::RequestInvite {
             owner,
             channel,
@@ -1208,11 +1261,40 @@ mod tests {
         .expect("parse delegate");
         match delegate.command {
             Cmd::Delegate { a2a_url, to, .. } => {
-                assert_eq!(to, "copilot");
+                assert_eq!(to.as_deref(), Some("copilot"));
                 assert_eq!(a2a_url.as_deref(), Some("http://127.0.0.1:50051"));
             }
             _ => panic!("expected delegate subcommand"),
         }
+
+        // --label instead of --to; one of them is needed, not both.
+        let labelled = Cli::try_parse_from([
+            "agentbridge",
+            "delegate",
+            "hello",
+            "--label",
+            "swarm=s1",
+            "--label",
+            "tool=codex",
+        ])
+        .expect("parse delegate --label");
+        match labelled.command {
+            Cmd::Delegate { to, labels, .. } => {
+                assert!(to.is_none());
+                let want: Vec<(String, String)> =
+                    vec![("swarm".into(), "s1".into()), ("tool".into(), "codex".into())];
+                assert_eq!(labels, want);
+            }
+            _ => panic!("expected delegate subcommand"),
+        }
+        let refused = |args: &[&str]| {
+            let mut argv = vec!["agentbridge", "delegate", "hello"];
+            argv.extend(args);
+            Cli::try_parse_from(argv).is_err()
+        };
+        assert!(refused(&[]), "--to or --label is needed");
+        assert!(refused(&["--to", "codex", "--label", "a=b"]), "not both");
+        assert!(refused(&["--label", "a"]), "a label is key=value");
 
         let request = Cli::try_parse_from([
             "agentbridge",

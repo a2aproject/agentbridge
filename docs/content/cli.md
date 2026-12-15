@@ -41,6 +41,7 @@ docker run --network=none ... agentbridge register \
 | `--advertise-url <URL>` | URL to put in the card for `--a2a-listen` when clients reach it elsewhere. Needs `--a2a-listen`. A wildcard or port-0 `--a2a-listen` with `--dir-announce` needs it |
 | `--skill <OASF_SKILL>` | OASF skill the agent offers (repeatable). With none, the card has no discovery extension and `list --skill` does not find the agent |
 | `--domain <OASF_DOMAIN>` | OASF domain the agent applies to (repeatable). Needs at least one `--skill` |
+| `--label <KEY=VALUE>` | Free-form, Kubernetes-style label (repeatable) that `list --label` and `delegate --label` select on. Kept in the local lease and, with `--dir-announce`, on the dir-runtime workload; never in the A2A card. The `org.agntcy/` and `agntcy.dir/` prefixes are reserved. Needs a listener |
 | `--version <VERSION>` | The agent's semantic version, shown in its card (default: agentbridge's) |
 | `--oasf-schema-url <URL>` | OASF server that checks skills and domains (`OASF_SCHEMA_URL`, default `https://schema.oasf.outshift.com`). https, or http on loopback only |
 | `--oasf-schema-version <V>` | OASF version to check against and advertise (`OASF_SCHEMA_VERSION`, default `1.1.0`) |
@@ -75,6 +76,7 @@ agentbridge list --skill code-generation
 | --- | --- |
 | `--local` | Only listeners started on this host (their leases). Without it, `list` also asks dir-runtime and merges the results. Cannot be combined with `--skill` or `--runtime` |
 | `--skill <OASF_SKILL>` | Only agents with this skill (repeatable). Listeners that aren't announced carry no skills and are left out |
+| `--label <KEY=VALUE>` | Only agents with this `register --label` (repeatable: all must match). Works with `--local` too |
 | `--runtime <ADDR>` | dir-runtime to ask for running agents (repeatable, default `localhost:8888`). One that can't be reached is reported and skipped |
 
 ## `agentbridge handoff`
@@ -106,12 +108,13 @@ agentbridge delegate --to did:key:z6Mk... "write the parser tests"
 
 | Flag | Meaning |
 | --- | --- |
-| `--to <TO>` | Agent DID, or a local alias from `list --local`. **The DID is the portable name; URLs are locators and can change** |
+| `--to <TO>` | Agent DID, or a local alias from `list --local`. Required unless `--label` is given. **The DID is the portable name; URLs are locators and can change** |
+| `--label <KEY=VALUE>` | Instead of `--to`: send to the one running agent with every given `register --label` (repeatable), among this host's listeners and those announced to `--runtime`. Refused when several match. Not available in a harness that sends through its listener (`AGENTBRIDGE_DELEGATE_SOCKET`): pass `--to` there |
 | `--agent-id <ID>` | Your local agent ID (`POLIS_AGENT_ID`, default `avatar`) |
 | `--endpoint <ADDR>` | SLIM node (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
-| `--a2a-url <URL>` | Locator override (`grpc://`, `jsonrpc://`, `http+json://`, or a bare `http(s)://`). Does **not** identify the peer — still pass `--to did:key:…` |
+| `--a2a-url <URL>` | Locator override (`grpc://`, `jsonrpc://`, `http+json://`, or a bare `http(s)://`). Does **not** identify the peer — still pass `--to did:key:…` or `--label` |
 | `--a2a-binding <B>` | Binding for a bare `--a2a-url http://…` (`grpc` by default). Ignored when the URL has a locator scheme |
-| `--runtime <ADDR>` | dir-runtime that `--to` is looked up in when it is not a listener on this host (default `localhost:8888`) |
+| `--runtime <ADDR>` | dir-runtime that `--to` is looked up in when it is not a listener on this host, and that `--label` asks together with this host's listeners (default `localhost:8888`) |
 | `--context-id <ID>` | A2A context to send in. Tasks in one context continue a single harness session on the peer. Omitted, it derives one from `IOC_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_SESSION_ID`; pass empty for an independent task |
 | `--human-key <PATH>` | Your OpenSSH Ed25519 private key. Each task carries a binding it signs for your agent DID, valid for five minutes, which a listener with `AGENTBRIDGE_MEMBER_HUMAN_DIDS` requires. An encrypted key is opened with `POLIS_SSH_PASSPHRASE` |
 | `--binding <PATH>` | A binding certificate issued for your agent DID elsewhere (agntcy/shadi#354), attached to each task as it is. When it names your agent it is used instead of `--human-key`. The send fails if it has expired, doesn't verify, or names another agent |

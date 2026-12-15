@@ -9,6 +9,7 @@ pub mod confinement;
 pub mod context;
 pub mod dir_registry;
 pub mod human_binding;
+pub mod labels;
 pub mod local_registry;
 pub mod member_source;
 pub mod owner;
