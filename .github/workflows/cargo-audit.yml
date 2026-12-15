@@ -6,11 +6,13 @@ on:
       - main
     paths:
       - "Cargo.lock"
+      - "crates/agentbridge/fuzz/Cargo.lock"
       - ".cargo/audit.toml"
       - ".github/workflows/cargo-audit.yml"
   pull_request:
     paths:
       - "Cargo.lock"
+      - "crates/agentbridge/fuzz/Cargo.lock"
       - ".cargo/audit.toml"
       - ".github/workflows/cargo-audit.yml"
   # Advisories land without anyone touching this repository, so the scheduled
@@ -50,3 +52,14 @@ jobs:
 
       - name: Report advisories
         run: python3 scripts/audit_report.py "$RUNNER_TEMP/audit.json"
+
+      # The fuzz crate is its own workspace with its own lockfile, so the
+      # audit above never sees it. It runs even when the first report fails,
+      # so one red lockfile does not hide the other.
+      - name: Audit the fuzz lockfile
+        if: ${{ !cancelled() }}
+        run: cargo audit --file crates/agentbridge/fuzz/Cargo.lock --json > "$RUNNER_TEMP/audit-fuzz.json" || true
+
+      - name: Report fuzz advisories
+        if: ${{ !cancelled() }}
+        run: python3 scripts/audit_report.py "$RUNNER_TEMP/audit-fuzz.json" "fuzz lockfile"
