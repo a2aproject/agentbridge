@@ -54,6 +54,7 @@ pub struct CoordinateOptions<'a> {
 
 pub use super::concord_run::{coordinate, register};
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -64,10 +65,14 @@ use agentbridge::concord::ioc_concord::report::Report;
 use agentbridge::concord::ioc_concord::schema::{parse_schema, validate_schema};
 use agentbridge::concord::ioc_concord::tasks::Task;
 use agentbridge::concord::node::Responder;
-use agentbridge::{open_profile_adapter, CliAdapter};
+use agentbridge::{load_profile, CliAdapter, ProfileAdapter};
 use anyhow::{anyhow, bail, Context};
+use polis_identity::AgentIdentity;
 
 use super::register::work_dir;
+
+/// The agent id the coordinator proves itself as, whatever its session.
+pub(super) const COORDINATOR: &str = "coordinator";
 
 /// The harness for `tool`, as `register` opens it.
 pub(super) fn open_adapter(
@@ -82,11 +87,51 @@ pub(super) fn open_adapter(
         let adapter = GenericStdioAdapter::spawn(tool, command, &args)?;
         return Ok((tool.to_string(), Arc::new(adapter)));
     }
-    let spec = format!("{tool}:{}", work_dir(command).display());
-    match open_profile_adapter(&spec).map_err(|e| anyhow!("{e}"))? {
-        Some((id, adapter)) => Ok((id, Arc::new(adapter))),
-        None => bail!("unknown tool type '{tool}'"),
+    let Some(profile) = load_profile(tool).map_err(|e| anyhow!("{e}"))? else {
+        bail!("unknown tool type '{tool}'");
+    };
+    // As `register` refuses it: every call to the harness would fail.
+    if profile.is_isolated() && super::record::config_root().is_none() {
+        bail!(
+            "profile '{tool}' runs isolated, and its config root comes from `--record`, which \
+             --protocol concord does not take; use a profile without isolation"
+        );
     }
+    let id = profile.id.clone();
+    Ok((
+        id,
+        Arc::new(ProfileAdapter::new(profile, work_dir(command))),
+    ))
+}
+
+/// The agent id a member of the group proves itself as: its own, and
+/// [`COORDINATOR`] for a coordinator (`coordinator-<SESSION>` too).
+pub(super) fn auth_id(id: &str) -> &str {
+    match id.strip_prefix(COORDINATOR) {
+        Some(rest) if rest.is_empty() || rest.starts_with('-') => COORDINATOR,
+        _ => id,
+    }
+}
+
+/// The DID each of `peers` signs as, when this member can tell: from a human
+/// seed, a member's key is derived from the agent id it proves, as this
+/// member's own is, and its DID is pinned when the allow-list `admitted` has
+/// it. A peer that is not pinned (its key injected with `POLIS_AGENT_KEY`, or
+/// derived from another human's seed) is known by its first message.
+pub(super) fn pinned_dids(
+    seed: &[u8],
+    admitted: &[&str],
+    peers: &[String],
+) -> HashMap<String, String> {
+    peers
+        .iter()
+        .filter_map(|peer| {
+            let did = AgentIdentity::derive(seed, auth_id(peer)).ok()?.did();
+            admitted
+                .contains(&did.as_str())
+                .then(|| (peer.clone(), did))
+        })
+        .collect()
 }
 
 pub(super) fn event_line(event: &Event, verbose: bool) -> String {
@@ -325,6 +370,46 @@ mod tests {
             .expect("unknown tool")
             .to_string();
         assert!(error.contains("no-such-tool"), "{error}");
+    }
+
+    #[test]
+    fn an_isolated_profile_is_refused_as_register_refuses_it() {
+        let error = open_adapter("claude-code-isolated", None, &[])
+            .err()
+            .expect("isolated")
+            .to_string();
+        assert!(error.contains("runs isolated"), "{error}");
+        let (id, _adapter) = open_adapter("claude-code", None, &[]).unwrap();
+        assert_eq!(id, "claude-code");
+    }
+
+    #[test]
+    fn a_coordinator_proves_itself_as_the_coordinator_whatever_its_session() {
+        assert_eq!(auth_id("coordinator"), "coordinator");
+        assert_eq!(auth_id("coordinator-s1"), "coordinator");
+        assert_eq!(auth_id("coordinators"), "coordinators");
+        assert_eq!(auth_id("codex"), "codex");
+    }
+
+    #[test]
+    fn a_peer_is_pinned_to_the_did_its_id_derives_when_the_allow_list_admits_it() {
+        let seed = b"the human seed of this test";
+        let did = |id: &str| AgentIdentity::derive(seed, id).unwrap().did();
+        let (coordinator, codex) = (did("coordinator"), did("codex"));
+        let elsewhere = AgentIdentity::derive(b"another human", "copilot")
+            .unwrap()
+            .did();
+        let admitted = [coordinator.as_str(), codex.as_str(), elsewhere.as_str()];
+        let pinned = pinned_dids(
+            seed,
+            &admitted,
+            &names(&["coordinator-s1", "codex", "copilot"]),
+        );
+        assert_eq!(pinned.get("coordinator-s1"), Some(&coordinator));
+        assert_eq!(pinned.get("codex"), Some(&codex));
+        // copilot's key is another human's: this seed does not tell its DID
+        assert_eq!(pinned.get("copilot"), None);
+        assert!(pinned_dids(seed, &[], &names(&["codex"])).is_empty());
     }
 
     #[cfg(unix)]

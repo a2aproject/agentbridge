@@ -19,9 +19,10 @@ use std::time::{Duration, Instant};
 use ioc_concord::agent::{Agent, Event, Step};
 use ioc_concord::guidance::{render_delivery, RawAnchors, RUN_DESCRIPTION};
 use ioc_concord::report::Report;
-use ioc_concord::state::RunStatus;
+use ioc_concord::schema::render_schema;
+use ioc_concord::state::{Role, RunStatus};
 use ioc_concord::tasks::Task;
-use ioc_concord::wire::InitParams;
+use ioc_concord::wire::{build_cancel, new_uuid, InitParams};
 use serde_json::Value;
 
 use super::channel::Channel;
@@ -36,7 +37,10 @@ pub trait Responder: Send {
 }
 
 /// A harness as the model of a node. Each run gets its own conversation, so
-/// that the harness keeps what it has read and written during the run.
+/// that a harness that keeps one keeps what it has read and written during
+/// the run. One that starts afresh at every call (no `session` in its
+/// profile) still has the frame of the run, which every task repeats (see
+/// [`Node`]).
 pub struct HarnessResponder {
     adapter: Arc<dyn CliAdapter>,
 }
@@ -83,10 +87,11 @@ pub struct NodeConfig {
     pub harness_pause: Duration,
     /// How long to wait for a message before looking at the timers.
     pub poll: Duration,
-    /// How long the node may run in all. It is looked at between the calls to
-    /// the harness and not during one: a call that does not return is not
-    /// interrupted by it. `None` runs until the run ends: an agent that waits
-    /// for a run to be opened waits for as long as it takes.
+    /// How long a run may take, from when the node first knows it (the init
+    /// it accepted, or the run it opened); an agent that waits for a run to be
+    /// opened waits for as long as it takes. It is looked at between the calls
+    /// to the harness and not during one: a call that does not return is not
+    /// interrupted by it. `None` runs until the run ends.
     pub deadline: Option<Duration>,
 }
 
@@ -138,9 +143,12 @@ pub struct Node<C: Channel, R: Responder> {
     described: bool,
     /// The agent's own raw anchors, once its init reply is sent.
     anchors: Option<RawAnchors>,
+    /// The problem, the anchors and the form of a candidate, as the init
+    /// gave them, for every task after the first.
+    frame: Option<String>,
     observer: Option<Observer>,
     stop: Arc<AtomicBool>,
-    /// When `run` began, for the deadline.
+    /// When the node first knew the run, for the deadline.
     started: Option<Instant>,
 }
 
@@ -154,6 +162,7 @@ impl<C: Channel, R: Responder> Node<C, R> {
             inbox: Vec::new(),
             described: false,
             anchors: None,
+            frame: None,
             observer: None,
             stop: Arc::new(AtomicBool::new(false)),
             started: None,
@@ -199,22 +208,24 @@ impl<C: Channel, R: Responder> Node<C, R> {
     /// Take part until the run ends, and return its report. A channel that
     /// fails after the run has ended here (the last message of the agent that
     /// reports the result, sent into a group that is gone) does not take the
-    /// report with it.
+    /// report with it. A participant that ends before its run does tells the
+    /// others, so that they do not wait for it until their timers run out.
     pub fn run(&mut self) -> Result<Report, NodeError> {
-        match self.run_until_done() {
-            Err(NodeError::Channel(error)) => match self.finished() {
-                Some(report) => {
-                    tracing::warn!(%error, "concord: the run ended, but the channel failed after it");
-                    Ok(report)
-                }
-                None => Err(NodeError::Channel(error)),
-            },
-            other => other,
+        let error = match self.run_until_done() {
+            Ok(report) => return Ok(report),
+            Err(error) => error,
+        };
+        if let NodeError::Channel(reason) = &error {
+            if let Some(report) = self.finished() {
+                tracing::warn!(%reason, "concord: the run ended, but the channel failed after it");
+                return Ok(report);
+            }
         }
+        self.leave();
+        Err(error)
     }
 
     fn run_until_done(&mut self) -> Result<Report, NodeError> {
-        self.started = Some(Instant::now());
         loop {
             if self.stopped() {
                 return Err(NodeError::Stopped);
@@ -224,33 +235,62 @@ impl<C: Channel, R: Responder> Node<C, R> {
                 return Ok(report);
             }
             self.check_deadline()?;
-            match self
+            let received = self
                 .channel
                 .recv(self.config.poll)
-                .map_err(NodeError::Channel)?
-            {
-                Some(text) => match self.agent.receive(&text, None) {
+                .map_err(NodeError::Channel)?;
+            if let Some(text) = received {
+                match self.agent.receive(&text, None) {
                     Ok(step) => self.apply(step)?,
                     // a message that does not fit the run is not the end of it
                     Err(error) => tracing::warn!(%error, "concord: a message was not taken"),
-                },
-                None => {
-                    let step = self.agent.tick(None)?;
-                    self.apply(step)?;
                 }
             }
+            // after a message too: a peer that keeps sending would otherwise
+            // hold back every timer of the run
+            let step = self.agent.tick(None)?;
+            self.apply(step)?;
         }
     }
 
     /// An error once the deadline has passed. It is looked at before every
     /// call to the harness too, as one answer can take several, each of them
     /// minutes.
-    fn check_deadline(&self) -> Result<(), NodeError> {
-        match (self.config.deadline, self.started) {
-            (Some(limit), Some(started)) if started.elapsed() >= limit => {
-                Err(NodeError::Deadline(limit))
-            }
-            _ => Ok(()),
+    fn check_deadline(&mut self) -> Result<(), NodeError> {
+        let Some(limit) = self.config.deadline else {
+            return Ok(());
+        };
+        if self.agent.status(None).is_none() {
+            return Ok(());
+        }
+        if self.started.get_or_insert_with(Instant::now).elapsed() >= limit {
+            return Err(NodeError::Deadline(limit));
+        }
+        Ok(())
+    }
+
+    /// Cancel the run this agent takes part in, as the agent that is missing
+    /// from it. Best effort: the channel may be what failed.
+    fn leave(&mut self) {
+        let Some(status) = self.agent.status(None) else {
+            return;
+        };
+        if status.status != RunStatus::Active || status.role != Role::Participant {
+            return;
+        }
+        let me = self.agent.me();
+        let sent = build_cancel(
+            me,
+            &status.run_id,
+            "missing-agent",
+            None,
+            Some(me),
+            Some(&new_uuid()),
+        )
+        .map_err(|e| e.to_string())
+        .and_then(|cancel| self.channel.broadcast(&cancel));
+        if let Err(error) = sent {
+            tracing::warn!(%error, "concord: the group was not told that this agent left the run");
         }
     }
 
@@ -369,12 +409,26 @@ impl<C: Channel, R: Responder> Node<C, R> {
         }
     }
 
-    /// What the model reads for `task`: how a run goes (once), what the others
-    /// sent since its last answer, the task, and the form of the answer.
+    /// What the model reads for `task`: how a run goes (once), the frame of
+    /// the run (with every task but the init reply, which states it itself:
+    /// a harness may keep no conversation), what the others sent since its
+    /// last answer, the task, and the form of the answer.
     fn prompt(&mut self, task: &Task) -> Result<String, NodeError> {
         let mut parts = Vec::new();
         if !self.described {
             parts.push(RUN_DESCRIPTION.clone());
+        }
+        if let Task::InitReply(init) = task {
+            self.frame = Some(format!(
+                "THE RUN, as it was opened:\ncontext: {}\nx_reject: {}\nx_ideal: {}\n\
+                 candidate format: {}",
+                init.context,
+                init.x_reject,
+                init.x_ideal,
+                render_schema(&init.schema)
+            ));
+        } else if let Some(frame) = &self.frame {
+            parts.push(frame.clone());
         }
         let delivery = render_delivery(&self.inbox);
         if !delivery.is_empty() {
@@ -589,29 +643,31 @@ mod tests {
 
     #[test]
     fn a_harness_that_keeps_failing_ends_its_node_with_the_error() {
-        let patient = NodeConfig {
-            deadline: Some(Duration::from_secs(3)),
-            ..quick()
-        };
         let broken = NodeConfig {
             harness_retries: 1,
             ..quick()
         };
-        let (members, _) = run_group(vec![
+        let (members, initiator) = run_group(vec![
             ("a", Mode::AlwaysFails, broken),
-            ("b", Mode::Good, patient),
+            ("b", Mode::Good, quick()),
         ]);
         assert!(
             matches!(&members[0], Err(NodeError::Harness(error)) if error.contains("failed")),
             "{:?}",
             members[0]
         );
-        // the others wait for it, and give up at their deadline
-        assert!(
-            matches!(&members[1], Err(NodeError::Deadline(_))),
-            "{:?}",
-            members[1]
-        );
+        // a tells the others it is gone, and they end the run at once rather
+        // than at their timers or their deadline
+        for done in [&members[1], &initiator] {
+            let report = done.as_ref().expect("the run ends");
+            assert_eq!(
+                report.outcome,
+                Some(ioc_concord::protocol::Outcome::Aborted)
+            );
+            let reason = report.reason.as_ref().expect("a reason");
+            assert_eq!(reason.reason, "missing-agent");
+            assert_eq!(reason.agent.as_deref(), Some("a"));
+        }
     }
 
     #[test]
@@ -650,8 +706,16 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 
+    /// Set `stop` after `after`, from another thread.
+    fn stop_after(stop: Arc<AtomicBool>, after: Duration) {
+        thread::spawn(move || {
+            thread::sleep(after);
+            stop.store(true, Ordering::SeqCst);
+        });
+    }
+
     #[test]
-    fn a_node_that_waits_for_a_run_that_never_comes_gives_up_at_its_deadline() {
+    fn the_deadline_counts_from_the_run_and_not_from_the_wait_for_one() {
         let mut channels = group(2);
         let (responder, _) = Scripted::new(Mode::Good);
         let config = NodeConfig {
@@ -664,7 +728,98 @@ mod tests {
             responder,
             config,
         );
+        // no run comes: the node waits past its deadline, until it is stopped
+        stop_after(node.stop_flag(), Duration::from_millis(300));
+        assert!(matches!(node.run(), Err(NodeError::Stopped)));
+    }
+
+    #[test]
+    fn a_run_that_does_not_end_is_given_up_at_the_deadline() {
+        let mut channels = group(3);
+        let _b = channels.pop().unwrap();
+        let mut initiator = Node::new(
+            Agent::new("coordinator").unwrap(),
+            channels.pop().unwrap(),
+            NoModel,
+            quick(),
+        );
+        // b never answers, and the run's own timers are far off
+        initiator.start(&init(&["a", "b"])).unwrap();
+        let config = NodeConfig {
+            deadline: Some(Duration::from_millis(300)),
+            ..quick()
+        };
+        let (responder, _) = Scripted::new(Mode::Good);
+        let mut node = Node::new(
+            Agent::new("a").unwrap(),
+            channels.pop().unwrap(),
+            responder,
+            config,
+        );
         assert!(matches!(node.run(), Err(NodeError::Deadline(_))));
+        // and a tells the others it is gone
+        let cancel = (0..10)
+            .filter_map(|_| initiator.channel.recv(Duration::from_millis(10)).unwrap())
+            .find(|text| text.contains("concord-cancel"))
+            .expect("a cancel");
+        assert!(cancel.contains(r#"agent="a""#), "{cancel}");
+    }
+
+    #[test]
+    fn a_peer_that_keeps_sending_does_not_hold_back_the_timers_of_the_run() {
+        // a, the initiator and a chatty member that is not in the run
+        let mut channels = group(3);
+        let mut chatty = channels.pop().unwrap();
+        let mut initiator = Node::new(
+            Agent::new("coordinator").unwrap(),
+            channels.pop().unwrap(),
+            NoModel,
+            quick(),
+        );
+        // b, the other participant, never answers: a gives up on it after a
+        // second, as nobody is asked again
+        let params = InitParams::default().timeout(1).retries(0);
+        initiator
+            .start(&ConcordInit {
+                params,
+                ..init(&["a", "b"])
+            })
+            .unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let chatting = Arc::clone(&done);
+        let chat = thread::spawn(move || {
+            while !chatting.load(Ordering::SeqCst) {
+                chatty.broadcast("not a CONCORD message").unwrap();
+                thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let (responder, _) = Scripted::new(Mode::Good);
+        // a poll far longer than the gaps between the messages: `recv` does
+        // not time out while the peer chats
+        let config = NodeConfig {
+            poll: Duration::from_millis(500),
+            deadline: Some(Duration::from_secs(20)),
+            ..quick()
+        };
+        let mut node = Node::new(
+            Agent::new("a").unwrap(),
+            channels.pop().unwrap(),
+            responder,
+            config,
+        );
+        let ended = node.run();
+        done.store(true, Ordering::SeqCst);
+        chat.join().unwrap();
+        let report = ended.expect("the run is aborted, not given up at the deadline");
+        assert_eq!(
+            report.outcome,
+            Some(ioc_concord::protocol::Outcome::Aborted)
+        );
+        let reason = report.reason.expect("a reason");
+        assert_eq!(
+            (reason.reason.as_str(), reason.agent.as_deref()),
+            ("missing-agent", Some("b"))
+        );
     }
 
     /// Fails after setting a flag: a harness that is stopped while it works.
@@ -814,8 +969,9 @@ mod tests {
             config,
         );
         channels[0].broadcast("this is not a CONCORD message").unwrap();
-        // it is not the end of the run: the node goes on until its deadline
-        assert!(matches!(node.run(), Err(NodeError::Deadline(_))));
+        // it is not the end of the run: the node goes on until it is stopped
+        stop_after(node.stop_flag(), Duration::from_millis(100));
+        assert!(matches!(node.run(), Err(NodeError::Stopped)));
     }
 
     #[test]
@@ -857,6 +1013,30 @@ mod tests {
         // how a run goes is told once
         node.described = true;
         assert!(!node.prompt(&task).unwrap().contains(&*RUN_DESCRIPTION));
+    }
+
+    #[test]
+    fn every_task_after_the_first_carries_the_frame_of_the_run() {
+        let (mut node, task) = a_node_that_owes_its_init_reply(NoModel, quick());
+        let first = node.prompt(&task).unwrap();
+        assert!(!first.contains("THE RUN, as it was opened"), "{first}");
+        // a score, for a harness that remembers nothing of the init
+        let score = Task::Score(ioc_concord::tasks::ScoreTask {
+            run_id: task.run_id().to_string(),
+            candidates: Vec::new(),
+        });
+        let parts = [
+            "THE RUN, as it was opened",
+            "context: pick one",
+            "x_reject: nothing is decided",
+            "x_ideal: everyone is satisfied",
+            "candidate format: one option",
+        ];
+        node.described = true;
+        let prompt = node.prompt(&score).unwrap();
+        for part in parts {
+            assert!(prompt.contains(part), "{part}: {prompt}");
+        }
     }
 
     #[test]
