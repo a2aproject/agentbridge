@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn a_bad_extra_args_value_is_refused_before_the_run_starts() {
-        let _env = crate::commands::ScopedEnv::set("CLAUDE_CODE_ARGS", "--model 'oops");
+        let _env = crate::commands::ScopedEnv::set("CLAUDE_CODE_ARGS", "--model \"oops");
         let error = open_adapter("claude-code", None, &[])
             .err()
             .expect("unbalanced quote")
