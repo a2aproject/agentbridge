@@ -220,6 +220,9 @@ impl<C: Channel, R: Responder> Node<C, R> {
                 tracing::warn!(%reason, "concord: the run ended, but the channel failed after it");
                 return Ok(report);
             }
+            // the channel is what failed: a cancel would not get through,
+            // and the others' timers name whoever they stop hearing from
+            return Err(error);
         }
         self.leave();
         Err(error)
