@@ -195,7 +195,7 @@ fn did_key_identity(
     did: &str,
     members: &SlimMembers,
 ) -> Result<CustomIdentity, IdentityError> {
-    let verifier = did_key_verifier(members)?;
+    let verifier = did_key_identity_verifier(members)?;
     let agent = AgentIdentity::from_pkcs8_pem(signing_pem)?;
     if agent.did() != did {
         return Err(IdentityError::Config(
@@ -207,8 +207,18 @@ fn did_key_identity(
     let provider = DidKeyProvider::new(agent, keys);
     Ok((
         Arc::new(DidKeyIdentityProvider(Mutex::new(provider))),
-        Arc::new(DidKeyIdentityVerifier(verifier)),
+        verifier,
     ))
+}
+
+/// The verifier of a [`DidTokens::DidKey`] app for `members`, as SLIM's trait, for a
+/// caller that pairs it with an identity provider of its own.
+pub fn did_key_identity_verifier(
+    members: &SlimMembers,
+) -> Result<Arc<dyn IdentityVerifier>, IdentityError> {
+    Ok(Arc::new(DidKeyIdentityVerifier::new(did_key_verifier(
+        members,
+    )?)))
 }
 
 /// The [`DidKeyVerifier`] for `members`: any `did:key` for [`SlimMembers::Open`],
@@ -332,7 +342,21 @@ impl IdentityProvider for DidKeyIdentityProvider {
 }
 
 /// [`DidKeyVerifier`] as SLIM's [`IdentityVerifier`]. See [`DidKeyIdentityProvider`].
+///
+/// SLIM keeps the DID-JWT a member joined with as its MLS credential and asks for
+/// its subject, key and key binding again for every message and every join, for
+/// the life of the session. The verifier ignores expiry for those three checks, or a
+/// session older than a token's lifetime could not decrypt anything
+/// (a2aproject/agentbridge#213). A token a new member presents is admitted the same
+/// way, expired or not; it stays bound to its key and to the allow-list. `verify` and
+/// `get_claims` stay strict.
 struct DidKeyIdentityVerifier(DidKeyVerifier);
+
+impl DidKeyIdentityVerifier {
+    fn new(verifier: DidKeyVerifier) -> Self {
+        Self(verifier.ignoring_expiry())
+    }
+}
 
 impl IdentityVerifier for DidKeyIdentityVerifier {
     fn initialize<'life0, 'async_trait>(
@@ -1552,7 +1576,7 @@ mod tests {
         let provider = DidKeyProvider::new(id, test_mls_keys());
         let mls_public = provider.get_signature_keys().1;
         let token = provider.get_token().unwrap();
-        let adapter = DidKeyIdentityVerifier(DidKeyVerifier::any_did_key().unwrap());
+        let adapter = DidKeyIdentityVerifier::new(DidKeyVerifier::any_did_key().unwrap());
 
         adapter.initialize().await.unwrap();
         adapter.verify_async(token.clone()).await.unwrap();
@@ -1571,6 +1595,72 @@ mod tests {
             adapter.verify_key_binding(token, vec![0u8; 32]),
             Err(IdentityCallbackError::PublicKeyMismatch { .. })
         ));
+    }
+
+    /// Claims for `did` whose token lapsed ten minutes ago, with the lifetime of a default one.
+    fn lapsed_claims(did: &str, aud: Value) -> Value {
+        let t = now_secs();
+        let mut claims = claims_for(did, aud);
+        claims["iat"] = json!(t - 900);
+        claims["nbf"] = json!(t - 900);
+        claims["exp"] = json!(t - 600);
+        claims
+    }
+
+    #[test]
+    fn a_lapsed_credential_still_identifies_its_sender_and_only_that() {
+        let id = AgentIdentity::generate().unwrap();
+        let did = id.did();
+        let outsider = AgentIdentity::generate().unwrap();
+        let members = SlimMembers::AllowList {
+            jwks: jwks_from_dids([did.as_str()]).unwrap(),
+        };
+        let adapter = DidKeyIdentityVerifier::new(did_key_verifier(&members).unwrap());
+        let eddsa = json!({ "alg": "EdDSA", "typ": "JWT" });
+        let key = vec![7u8; 32];
+
+        let lapsed = signed_jwt(
+            &id,
+            eddsa.clone(),
+            lapsed_claims(&did, json!(DID_JWT_AUDIENCE)),
+        );
+        let verify = format!("{:?}", adapter.verify(lapsed.clone()).unwrap_err());
+        assert!(verify.contains("expired"), "verify stays strict: {verify}");
+        let claims = format!("{:?}", adapter.get_claims(lapsed.clone()).unwrap_err());
+        assert!(claims.contains("expired"), "get_claims stays strict: {claims}");
+        assert_eq!(adapter.get_subject(lapsed.clone()).unwrap(), did);
+        assert_eq!(adapter.get_public_key(lapsed.clone()).unwrap(), key);
+        assert!(adapter.verify_key_binding(lapsed.clone(), key).is_ok());
+        assert!(matches!(
+            adapter.verify_key_binding(lapsed.clone(), vec![8u8; 32]),
+            Err(IdentityCallbackError::PublicKeyMismatch { .. })
+        ));
+
+        let wrong_aud = signed_jwt(&id, eddsa.clone(), lapsed_claims(&did, json!("another")));
+        let forged = signed_jwt(
+            &outsider,
+            eddsa.clone(),
+            lapsed_claims(&did, json!(DID_JWT_AUDIENCE)),
+        );
+        let outsider_did = outsider.did();
+        let unlisted = signed_jwt(
+            &outsider,
+            eddsa.clone(),
+            lapsed_claims(&outsider_did, json!(DID_JWT_AUDIENCE)),
+        );
+        let mut too_long = lapsed_claims(&did, json!(DID_JWT_AUDIENCE));
+        too_long["iat"] = json!(now_secs() - 20_000);
+        let too_long = signed_jwt(&id, eddsa, too_long);
+        for (what, token) in [
+            ("wrong audience", wrong_aud),
+            ("bad signature", forged),
+            ("DID off the allow-list", unlisted),
+            ("lifetime past the bound", too_long),
+        ] {
+            assert!(adapter.get_subject(token.clone()).is_err(), "{what}");
+            assert!(adapter.get_public_key(token.clone()).is_err(), "{what}");
+            assert!(adapter.verify_key_binding(token, vec![7u8; 32]).is_err(), "{what}");
+        }
     }
 
     #[test]

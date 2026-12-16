@@ -289,9 +289,9 @@ dependencies = [
 
 [[package]]
 name = "agntcy-polis-did"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "745e037cd19a2c8a7e74d3fe192df2f77051606d33fef614c04641517467caea"
+checksum = "6af76c2ab99d4b132dc55a6de8f831528eee9abd152deb36639835d515032265"
 dependencies = [
  "base64 0.23.1",
  "bs58",
@@ -305,9 +305,9 @@ dependencies = [
 
 [[package]]
 name = "agntcy-polis-identity"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f87b351f5c347437e2cff480c79983c93f84054ad9511af2d543b3df55694646"
+checksum = "4fb1322be3caccc28b8a3c1a1274ad857a168cf2f7cda6c632f87078ccb421de"
 dependencies = [
  "agntcy-polis-did",
  "base64 0.23.1",

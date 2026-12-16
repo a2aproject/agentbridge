@@ -48,3 +48,6 @@ ignore:
   # a dispatch into the runners above. Same shape as main.rs — no logic of its
   # own, and `run` can only be exercised by starting a live command.
   - "crates/agentbridge_cli/src/commands/slim/mod.rs"
+  # Real MLS sessions over an in-process node. The 330 s production run is
+  # `#[ignore]`d, so its lines are never measured.
+  - "crates/agentbridge_transport_slim/tests/credential_expiry.rs"
