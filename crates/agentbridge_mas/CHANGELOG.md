@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-mas-v0.10.0...agntcy-agentbridge-mas-v0.11.0) - 2026-12-16
+
+### Added
+
+- *(delegate)* give up on a peer that does not answer ([#224](https://github.com/a2aproject/agentbridge/pull/224))
+
+### Fixed
+
+- *(slim)* keep a member's MLS credential valid past its expiry ([#231](https://github.com/a2aproject/agentbridge/pull/231))
+- *(delegate)* [**breaking**] type the peer lookup error and tighten the SLIM-name fallback ([#228](https://github.com/a2aproject/agentbridge/pull/228))
+- *(mas)* sign a SLIM send again when its connection is retried ([#226](https://github.com/a2aproject/agentbridge/pull/226))
+
 ## [0.10.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-mas-v0.9.2...agntcy-agentbridge-mas-v0.10.0) - 2026-12-11
 
 ### Added

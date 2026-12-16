@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.9.2...agntcy-agentbridge-v0.10.0) - 2026-12-16
+
+### Added
+
+- accord protocol integration in agentbridge ([#196](https://github.com/a2aproject/agentbridge/pull/196))
+- concord protocol integration ([#193](https://github.com/a2aproject/agentbridge/pull/193))
+
+### Fixed
+
+- *(slim)* keep a member's MLS credential valid past its expiry ([#231](https://github.com/a2aproject/agentbridge/pull/231))
+- *(delegate)* [**breaking**] type the peer lookup error and tighten the SLIM-name fallback ([#228](https://github.com/a2aproject/agentbridge/pull/228))
+- *(agentbridge)* [**breaking**] parse extra harness args like a shell and refuse ones that undo isolation ([#227](https://github.com/a2aproject/agentbridge/pull/227))
+- *(deps)* bump ecdsa and serde_json in the fuzz lockfile and audit it ([#220](https://github.com/a2aproject/agentbridge/pull/220))
+
 ## [0.9.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.9.1...agntcy-agentbridge-v0.9.2) - 2026-12-11
 
 ### Added

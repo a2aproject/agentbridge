@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-a2a-v0.6.1...agntcy-agentbridge-a2a-v0.6.2) - 2026-12-16
+
+### Added
+
+- concord protocol integration ([#193](https://github.com/a2aproject/agentbridge/pull/193))
+
 ## [0.6.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-a2a-v0.6.0...agntcy-agentbridge-a2a-v0.6.1) - 2026-12-11
 
 ### Added
