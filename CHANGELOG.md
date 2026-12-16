@@ -7,6 +7,22 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.8.2...agntcy-agentbridge-cli-v0.9.0) - 2026-12-16
+
+### Added
+
+- *(delegate)* give up on a peer that does not answer ([#224](https://github.com/a2aproject/agentbridge/pull/224))
+- accord protocol integration in agentbridge ([#196](https://github.com/a2aproject/agentbridge/pull/196))
+- concord protocol integration ([#193](https://github.com/a2aproject/agentbridge/pull/193))
+
+### Fixed
+
+- *(slim)* keep a member's MLS credential valid past its expiry ([#231](https://github.com/a2aproject/agentbridge/pull/231))
+- *(delegate)* [**breaking**] type the peer lookup error and tighten the SLIM-name fallback ([#228](https://github.com/a2aproject/agentbridge/pull/228))
+- *(agentbridge)* [**breaking**] parse extra harness args like a shell and refuse ones that undo isolation ([#227](https://github.com/a2aproject/agentbridge/pull/227))
+- *(deps)* bump ecdsa and serde_json in the fuzz lockfile and audit it ([#220](https://github.com/a2aproject/agentbridge/pull/220))
+- *(mas)* sign a SLIM send again when its connection is retried ([#226](https://github.com/a2aproject/agentbridge/pull/226))
+
 ## [0.8.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.8.1...agntcy-agentbridge-cli-v0.8.2) - 2026-12-11
 
 ### Added

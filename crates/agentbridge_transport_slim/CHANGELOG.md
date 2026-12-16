@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.4](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.8.3...agntcy-agentbridge-transport-slim-v0.8.4) - 2026-12-16
+
+### Fixed
+
+- *(slim)* keep a member's MLS credential valid past its expiry ([#231](https://github.com/a2aproject/agentbridge/pull/231))
+
 ## [0.8.3](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.8.2...agntcy-agentbridge-transport-slim-v0.8.3) - 2026-12-11
 
 ### Other
