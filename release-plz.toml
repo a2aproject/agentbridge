@@ -1,5 +1,12 @@
 [workspace]
-release_always = false
+# Temporarily true: the agntcy-agentbridge-a2a/transport-slim/cli v0.6.2/0.8.4/0.9.0
+# bump already merged (#218), but the publish attempt on that exact commit
+# failed (#232) before any crate was published. With release_always=false,
+# release-plz only runs its publish logic on the commit it recognizes as a
+# release-PR merge, and #233 has since moved HEAD past that commit, so it's
+# now skipping release entirely. Flip this back to false once the pending
+# versions are published (tracked in #232).
+release_always = true
 publish = true
 # A library crate's artifact is the crates.io release; a GitHub release for it
 # carries no assets. Only the two crates that ship binaries get one.
