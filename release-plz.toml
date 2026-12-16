@@ -1,5 +1,7 @@
 [workspace]
-release_always = false
+# Default. `false` makes a failed release unretryable — see #232. Same fix
+# a2aproject/a2a-rs#234 made for the same failure mode.
+release_always = true
 publish = true
 # A library crate's artifact is the crates.io release; a GitHub release for it
 # carries no assets. Only the two crates that ship binaries get one.
