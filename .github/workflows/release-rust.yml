@@ -56,8 +56,11 @@ jobs:
       - name: Verify crate packaging
         # cargo dry-run validates packaging (Cargo.toml metadata, build, etc.)
         # without publishing; it warns (doesn't fail) if the version already
-        # shipped, so this is safe to run on every push.
-        run: cargo publish --dry-run -p agntcy-agentbridge-a2a
+        # shipped, so this is safe to run on every push. Target a crate with
+        # no intra-workspace path dependency: a2a depends on transport-slim
+        # via path, so dry-running it fails whenever both are bumped in the
+        # same release, before release-plz has published transport-slim.
+        run: cargo publish --dry-run -p agntcy-agentbridge-transport-slim
 
       - name: Run release-plz publish
         id: release-plz
