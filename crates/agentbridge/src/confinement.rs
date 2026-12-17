@@ -63,7 +63,9 @@ enum Probe {
 /// firewall rejecting with `icmp-admin-prohibited` looks identical. So
 /// unreachable counts only when the process also has no route beyond
 /// loopback, which is what an empty namespace looks like and an ordinary host
-/// never does.
+/// never does, or when it runs in an AppContainer with no network capability:
+/// Windows answers a family it has no route for (often IPv6) as unreachable
+/// before the AppContainer is consulted.
 ///
 /// Where that cannot be established, it fails closed: unreachable alone is not
 /// enough.
@@ -82,7 +84,7 @@ pub fn network_confined() -> bool {
     }
     // Every probe failed. Denials alone are conclusive; any unreachable answer
     // has to be corroborated by the routing table.
-    !saw_unreachable || no_route_beyond_loopback()
+    !saw_unreachable || no_route_beyond_loopback() || appcontainer_without_network()
 }
 
 fn classify(probe: SocketAddr) -> Probe {
@@ -138,6 +140,87 @@ fn no_route_beyond_loopback() -> bool {
     false
 }
 
+/// Whether this process runs in an AppContainer that holds none of the
+/// network capabilities, which is how `shadictl --net-block` starts one.
+///
+/// Read from the process token, which the kernel keeps and no caller can set.
+/// Anything that can't be read counts as not confined.
+#[cfg(windows)]
+fn appcontainer_without_network() -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::{
+        GetSidIdentifierAuthority, GetSidSubAuthority, GetSidSubAuthorityCount,
+        GetTokenInformation, TokenCapabilities, TokenIsAppContainer, PSID, SID_AND_ATTRIBUTES,
+        TOKEN_GROUPS, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    // internetClient, internetClientServer and privateNetworkClientServer:
+    // S-1-15-3-1 to S-1-15-3-3.
+    fn is_network_capability(sid: PSID) -> bool {
+        unsafe {
+            (*GetSidIdentifierAuthority(sid)).Value == [0, 0, 0, 0, 0, 15]
+                && *GetSidSubAuthorityCount(sid) == 2
+                && *GetSidSubAuthority(sid, 0) == 3
+                && (1..=3).contains(&*GetSidSubAuthority(sid, 1))
+        }
+    }
+
+    let mut token: HANDLE = std::ptr::null_mut();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return false;
+    }
+    let confined = (|| {
+        let mut is_container: u32 = 0;
+        let mut len: u32 = 0;
+        let read = unsafe {
+            GetTokenInformation(
+                token,
+                TokenIsAppContainer,
+                std::ptr::addr_of_mut!(is_container).cast(),
+                std::mem::size_of::<u32>() as u32,
+                &mut len,
+            )
+        };
+        if read == 0 || is_container == 0 {
+            return false;
+        }
+        unsafe { GetTokenInformation(token, TokenCapabilities, std::ptr::null_mut(), 0, &mut len) };
+        if len == 0 {
+            return false;
+        }
+        // u64s, so the TOKEN_GROUPS header is aligned.
+        let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
+        let read = unsafe {
+            GetTokenInformation(
+                token,
+                TokenCapabilities,
+                buffer.as_mut_ptr().cast(),
+                len,
+                &mut len,
+            )
+        };
+        if read == 0 {
+            return false;
+        }
+        let groups = buffer.as_ptr().cast::<TOKEN_GROUPS>();
+        let capabilities = unsafe {
+            std::slice::from_raw_parts(
+                std::ptr::addr_of!((*groups).Groups).cast::<SID_AND_ATTRIBUTES>(),
+                (*groups).GroupCount as usize,
+            )
+        };
+        !capabilities.iter().any(|capability| is_network_capability(capability.Sid))
+    })();
+    unsafe { CloseHandle(token) };
+    confined
+}
+
+#[cfg(not(windows))]
+fn appcontainer_without_network() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,6 +267,11 @@ mod tests {
             PROBES.iter().any(|p| p.is_ipv6()),
             "an IPv4-only gate passes a host whose IPv6 is open"
         );
+    }
+
+    #[test]
+    fn a_process_outside_an_appcontainer_is_not_one() {
+        assert!(!appcontainer_without_network());
     }
 
     #[test]
