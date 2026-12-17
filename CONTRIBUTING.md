@@ -191,7 +191,12 @@ Rust crate releases are driven by `.github/workflows/release-rust.yml` using
   `agntcy-agentbridge-mas`, `agntcy-agentbridge-a2a` and
   `agntcy-agentbridge-transport-slim`.
 - Only `agntcy-agentbridge-cli` gets a GitHub release. It carries the signed
-  `agentbridge` archives, built by `.github/workflows/agentbridge-binaries.yml`.
+  `agentbridge` archives for Linux, macOS and Windows (`x86_64` and
+  `aarch64`). `release-rust.yml` builds each target; once every target has
+  built, the `sign-release-binaries` job signs and attests each archive on an
+  x64 runner (cosign has no Windows arm64 build) and uploads it. If any target
+  fails, nothing is uploaded. `.github/workflows/agentbridge-binaries.yml`
+  dry-runs the same builds on pull requests.
   Publishing that release also updates the Homebrew formula and the WinGet
   manifest (`homebrew-formula.yml`, `winget-manifests.yml`). The library crates
   publish to crates.io only. See [Install the CLI](docs/content/install.md).
