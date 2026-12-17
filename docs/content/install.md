@@ -34,14 +34,31 @@ winget install --id AGNTCY.agentbridge -e
 winget upgrade --id AGNTCY.agentbridge -e
 ```
 
+Or use the install script, which downloads the release archive for your
+architecture (x64 or ARM64), verifies its SHA-256 checksum and installs
+`agentbridge.exe` to `%LOCALAPPDATA%\Programs\agentbridge`:
+
+```powershell
+irm https://raw.githubusercontent.com/a2aproject/agentbridge/main/install.ps1 | iex
+```
+
+On ARM64 Windows the script installs the native build. Releases published
+before that build existed carry only the `x86_64` archive, so the script falls
+back to it, and ARM64 Windows runs it under emulation. Set
+`AGENTBRIDGE_VERSION` to pin a version and `AGENTBRIDGE_INSTALL_DIR` to
+change the install directory.
+
 ## Prebuilt archives
 
 The `agntcy-agentbridge-cli` release tag carries archives for Linux (`x86_64`
-and `aarch64`), macOS (`arm64` and `x86_64`) and Windows (`x86_64`), each with
-a SHA-256 checksum, a Sigstore bundle and a build-provenance attestation.
+and `aarch64`), macOS (`arm64` and `x86_64`) and Windows (`x86_64` and
+`aarch64`), each with a SHA-256 checksum, a Sigstore bundle and a
+build-provenance attestation. Releases before the Windows `aarch64` build
+shipped only the `x86_64` Windows archive.
 
-There is no install script: on Linux take the archive from the release or
-build from source.
+On Linux and macOS, `install.sh` installs the archive for your platform. On
+Windows, use `install.ps1` as above. Otherwise take the archive from the
+release or build from source.
 
 ## From source
 

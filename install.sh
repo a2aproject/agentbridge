@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Install agentbridge — the general-purpose agent interconnect CLI
-# (Linux and macOS; Windows users: use the winget package or the release .zip).
+# (Linux and macOS; Windows users: use install.ps1, the winget package or the
+# release .zip).
 #
 # Usage:
 #   bash <(curl -fsSL https://raw.githubusercontent.com/a2aproject/agentbridge/main/install.sh)
@@ -204,7 +205,7 @@ resolve_target() {
       esac
       ;;
     *)
-      die "this installer supports Linux and macOS hosts only; Windows users: use the winget package or the release .zip"
+      die "this installer supports Linux and macOS hosts only; Windows users: use install.ps1, the winget package or the release .zip"
       ;;
   esac
 }
