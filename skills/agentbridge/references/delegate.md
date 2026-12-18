@@ -3,6 +3,21 @@
 Send one prompt to a registered adapter over A2A. You are the A2A
 client; `agentbridge` proves as `--agent-id`.
 
+If `AGENTBRIDGE_DELEGATE_SOCKET` is set, an agentbridge listener started
+you, and it sends the task for you, as its agent, through its own SLIM
+node. Give only the task text, `--to` and, if you need one,
+`--context-id`:
+
+```bash
+agentbridge delegate "your task text" --to did:key:z…
+```
+
+There the listener refuses `--agent-id`, `--endpoint`, `--runtime`,
+`--a2a-url`, `--a2a-binding`, `--binding` and `--human-key` given on the
+command line, and sends only to the DIDs in its
+`AGENTBRIDGE_HARNESS_DELEGATE_PEERS`. The examples below are for a
+harness no listener started.
+
 `--to` is the **portable name**: a DID from `list --local`, a local
 alias (`copilot`), or the SLIM channel (`agntcy/agentbridge/copilot-a2a`).
 The locator is the local SLIM node (`slim://host:port`) and/or a unicast
