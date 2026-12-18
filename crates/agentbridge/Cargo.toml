@@ -16,9 +16,9 @@ agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.6.2", path 
 agentbridge_transport_slim = { package = "agntcy-agentbridge-transport-slim", version = "0.8.4", path = "../agentbridge_transport_slim" }
 polis_identity = { package = "agntcy-polis-identity", version = "0.6.1" }
 url = "2"
-polis_credential = { package = "agntcy-polis-credential", version = "0.2.0" }
-a2a = { package = "a2a-lf", version = "0.4.3" }
-a2a-server = { package = "a2a-server-lf", version = "0.6.0" }
+polis_credential = { package = "agntcy-polis-credential", version = "0.2.2" }
+a2a = { package = "a2a-lf", version = "0.4.4" }
+a2a-server = { package = "a2a-server-lf", version = "0.6.1" }
 async-trait = "0.1"
 futures = "0.3"
 serde = { version = "1.0", features = ["derive"] }
@@ -44,4 +44,4 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 tempfile = "3.27"
-polis_credential = { package = "agntcy-polis-credential", version = "0.2.0", features = ["testkit"] }
+polis_credential = { package = "agntcy-polis-credential", version = "0.2.2", features = ["testkit"] }

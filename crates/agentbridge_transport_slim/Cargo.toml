@@ -19,18 +19,18 @@ coverage = ["polis_secrets/coverage"]
 serde_json = "1.0"
 base64 = "0.23"
 zeroize = "1.8"
-polis_secrets = { package = "agntcy-polis-secrets", version = "0.6.0" }
+polis_secrets = { package = "agntcy-polis-secrets", version = "0.6.2" }
 polis_identity = { package = "agntcy-polis-identity", version = "0.6.1" }
-slim_bindings = { package = "agntcy-slim-bindings", version = "3.5.1" }
+slim_bindings = { package = "agntcy-slim-bindings", version = "3.6.0" }
 tracing = "0.1"
 # SLIM's token/verifier traits, implemented here for the DID identity.
-slim_auth = { package = "agntcy-slim-auth", version = "0.19.0" }
+slim_auth = { package = "agntcy-slim-auth", version = "0.19.2" }
 # Not used directly: holds the transitive mls-rs line together. slim-persistence
 # 0.1.1 moved to mls-rs 0.56 in a patch release while slim-mls 0.3.10 is on 0.54,
 # so an unpinned resolve links both (agntcy/shadi#338, agntcy/slim#2142).
-slim_persistence = { package = "agntcy-slim-persistence", version = "=0.2.3" }
+slim_persistence = { package = "agntcy-slim-persistence", version = "=0.2.5" }
 
 [dev-dependencies]
 bs58 = "0.5"
-slim_config = { package = "agntcy-slim-config", version = "0.18.0" }
+slim_config = { package = "agntcy-slim-config", version = "0.18.2" }
 tokio = { version = "1", features = ["full"] }

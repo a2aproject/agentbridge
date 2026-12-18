@@ -1156,7 +1156,9 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(1), send_stream_wait)
             .await
             .expect("send_streaming_message should notify waiters");
-        assert_eq!(stream_events.len(), 2);
+        // The stream opens with the task object, then the executor's two events.
+        assert_eq!(stream_events.len(), 3);
+        assert!(matches!(stream_events[0], Ok(StreamResponse::Task(_))));
 
         let fetched = handler
             .get_task(
