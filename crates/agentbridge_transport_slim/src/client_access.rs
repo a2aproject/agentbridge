@@ -164,10 +164,7 @@ impl ClientAccess {
         if endpoint.starts_with("unix://") {
             tls.insecure = true;
             if self.identity.is_some() || self.ca.is_some() {
-                tracing::warn!(
-                    endpoint,
-                    "TLS is off on a unix:// endpoint: the client certificate and CA are not used"
-                );
+                tracing::warn!(endpoint, "TLS off on unix://; client cert and CA unused");
             }
         }
         ClientConfig {
@@ -508,13 +505,8 @@ mod tests {
     #[test]
     fn a_unix_socket_drops_tls_even_with_mtls_material() {
         let access = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into());
-        let subscriber = tracing_subscriber::fmt().with_test_writer().finish();
 
-        let config = tracing::subscriber::with_default(subscriber, || {
-            access.client_config("unix:///run/slim/relay.sock")
-        });
-
-        assert!(config.tls.insecure);
+        assert!(access.client_config("unix:///run/slim/relay.sock").tls.insecure);
     }
 
     #[test]
