@@ -330,6 +330,7 @@ dependencies = [
  "bs58",
  "serde_json",
  "tokio",
+ "tracing",
  "zeroize",
 ]
 

@@ -154,12 +154,22 @@ impl ClientAccess {
             })
     }
 
-    /// `endpoint` without a scheme is taken as `https://`. A `unix://` socket
-    /// is reached without TLS, which SLIM refuses there; the socket file's
-    /// permissions decide who may connect.
+    /// `endpoint` without a scheme is taken as `https://`.
+    ///
+    /// A `unix://` socket is reached without TLS, which SLIM refuses there.
+    /// Whoever can create the socket file receives the connection and the
+    /// bearer token, so it must sit in a directory only this user can write to.
     pub fn client_config(&self, endpoint: &str) -> ClientConfig {
         let mut tls = self.tls();
-        tls.insecure = endpoint.starts_with("unix://");
+        if endpoint.starts_with("unix://") {
+            tls.insecure = true;
+            if self.identity.is_some() || self.ca.is_some() {
+                tracing::warn!(
+                    endpoint,
+                    "TLS is off on a unix:// endpoint: the client certificate and CA are not used"
+                );
+            }
+        }
         ClientConfig {
             endpoint: if endpoint.contains("://") {
                 endpoint.to_string()
@@ -493,6 +503,15 @@ mod tests {
         assert_eq!(config.endpoint, "unix:///run/slim/relay.sock");
         assert!(config.tls.insecure);
         assert!(config.auth.is_some());
+    }
+
+    #[test]
+    fn other_endpoints_keep_tls_on() {
+        let access = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into());
+
+        for endpoint in ["node.example:443", "https://node.example:443"] {
+            assert!(!access.client_config(endpoint).tls.insecure, "{endpoint}");
+        }
     }
 
     #[test]

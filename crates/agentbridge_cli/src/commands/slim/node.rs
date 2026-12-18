@@ -586,7 +586,8 @@ pub(crate) fn build_server_config_for_endpoint(endpoint: &str, tls: &TlsMaterial
     let mut config = ServerConfig::default();
     config.endpoint = endpoint.to_string();
     config.tls = TlsServerConfig {
-        insecure: false,
+        // SLIM refuses TLS on a socket; the socket's directory decides who connects.
+        insecure: endpoint.starts_with("unix://"),
         source: TlsSource::File {
             cert: tls.crt.display().to_string(),
             key: tls.key.display().to_string(),
@@ -1516,6 +1517,21 @@ mod tests {
     fn given_node_and_client_service_names_when_generated_then_prefixes_match() {
         assert!(node_service_name().starts_with("agentbridge-node-"));
         assert!(client_service_name().starts_with("agentbridge-client-"));
+    }
+
+    #[test]
+    fn a_unix_socket_server_runs_without_tls() {
+        let tls = TlsMaterial {
+            crt: PathBuf::from("/tmp/server.crt"),
+            key: PathBuf::from("/tmp/server.key"),
+            ca: PathBuf::from("/tmp/ca.crt"),
+        };
+
+        let socket = build_server_config_for_endpoint("unix:///run/slim/node.sock", &tls);
+        let tcp = build_server_config_for_endpoint("127.0.0.1:47357", &tls);
+
+        assert!(socket.tls.insecure);
+        assert!(!tcp.tls.insecure);
     }
 
     #[test]
