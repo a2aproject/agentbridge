@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.3](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-a2a-v0.6.2...agntcy-agentbridge-a2a-v0.6.3) - 2026-12-18
+
+### Other
+
+- *(deps)* build on SLIM 3.6 and the a2a-rs 0.5 release ([#242](https://github.com/a2aproject/agentbridge/pull/242))
+
 ## [0.6.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-a2a-v0.6.1...agntcy-agentbridge-a2a-v0.6.2) - 2026-12-16
 
 ### Added

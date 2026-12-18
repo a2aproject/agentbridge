@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.5](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.8.4...agntcy-agentbridge-transport-slim-v0.8.5) - 2026-12-18
+
+### Other
+
+- *(deps)* build on SLIM 3.6 and the a2a-rs 0.5 release ([#242](https://github.com/a2aproject/agentbridge/pull/242))
+
 ## [0.8.4](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-transport-slim-v0.8.3...agntcy-agentbridge-transport-slim-v0.8.4) - 2026-12-16
 
 ### Fixed

@@ -7,6 +7,17 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.9.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.9.0...agntcy-agentbridge-cli-v0.9.1) - 2026-12-18
+
+### Fixed
+
+- *(confinement)* accept an AppContainer without network capabilities on Windows ([#237](https://github.com/a2aproject/agentbridge/pull/237))
+
+### Other
+
+- *(deps)* build on SLIM 3.6 and the a2a-rs 0.5 release ([#242](https://github.com/a2aproject/agentbridge/pull/242))
+- *(confinement)* cover the verdict with fixed probe answers ([#239](https://github.com/a2aproject/agentbridge/pull/239))
+
 ## [0.9.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.8.2...agntcy-agentbridge-cli-v0.9.0) - 2026-12-16
 
 ### Added
