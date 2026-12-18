@@ -155,14 +155,25 @@ impl ClientAccess {
     }
 
     /// `endpoint` without a scheme is taken as `https://`.
+    ///
+    /// A `unix://` socket is reached without TLS, which SLIM refuses there.
+    /// Whoever can create the socket file receives the connection and the
+    /// bearer token, so it must sit in a directory only this user can write to.
     pub fn client_config(&self, endpoint: &str) -> ClientConfig {
+        let mut tls = self.tls();
+        if endpoint.starts_with("unix://") {
+            tls.insecure = true;
+            if self.identity.is_some() || self.ca.is_some() {
+                tracing::warn!(endpoint, "TLS off on unix://; client cert and CA unused");
+            }
+        }
         ClientConfig {
             endpoint: if endpoint.contains("://") {
                 endpoint.to_string()
             } else {
                 format!("https://{endpoint}")
             },
-            tls: self.tls(),
+            tls,
             auth: self.auth(),
             ..ClientConfig::default()
         }
@@ -474,6 +485,37 @@ mod tests {
 
         assert_eq!(access.token_file, None);
         assert_eq!(access.ca, Some(dir.0.join("agentbridge-slim-mtls/ca.crt")));
+    }
+
+    #[test]
+    fn a_unix_socket_is_reached_without_tls_but_keeps_the_token() {
+        let access = ClientAccess {
+            identity: None,
+            ca: None,
+            token_file: Some("/token".into()),
+        };
+
+        let config = access.client_config("unix:///run/slim/relay.sock");
+
+        assert_eq!(config.endpoint, "unix:///run/slim/relay.sock");
+        assert!(config.tls.insecure);
+        assert!(config.auth.is_some());
+    }
+
+    #[test]
+    fn a_unix_socket_drops_tls_even_with_mtls_material() {
+        let access = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into());
+
+        assert!(access.client_config("unix:///run/slim/relay.sock").tls.insecure);
+    }
+
+    #[test]
+    fn other_endpoints_keep_tls_on() {
+        let access = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into());
+
+        for endpoint in ["node.example:443", "https://node.example:443"] {
+            assert!(!access.client_config(endpoint).tls.insecure, "{endpoint}");
+        }
     }
 
     #[test]
