@@ -51,14 +51,14 @@ change the install directory.
 ## Prebuilt archives
 
 The `agntcy-agentbridge-cli` release tag carries archives for Linux (`x86_64`
-and `aarch64`), macOS (`arm64` and `x86_64`) and Windows (`x86_64` and
-`aarch64`), each with a SHA-256 checksum, a Sigstore bundle and a
-build-provenance attestation. Releases before the Windows `aarch64` build
-shipped only the `x86_64` Windows archive.
+and `aarch64`), macOS (`arm64`) and Windows (`x86_64` and `aarch64`), each
+with a SHA-256 checksum, a Sigstore bundle and a build-provenance attestation.
+Releases before the Windows `aarch64` build shipped only the `x86_64` Windows
+archive.
 
 On Linux and macOS, `install.sh` installs the archive for your platform. On
-Windows, use `install.ps1` as above. Otherwise take the archive from the
-release or build from source.
+Windows, use `install.ps1` as above. There is no Intel macOS build, so build
+from source there. Otherwise take the archive from the release.
 
 ## From source
 
