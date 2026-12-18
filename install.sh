@@ -199,9 +199,8 @@ resolve_target() {
       ;;
     Darwin)
       case "$arch" in
-        x86_64|amd64) printf 'x86_64-apple-darwin\n' ;;
         aarch64|arm64) printf 'aarch64-apple-darwin\n' ;;
-        *) die "unsupported macOS architecture ${arch}; supported targets are x86_64 and arm64" ;;
+        *) die "unsupported macOS architecture ${arch}; agentbridge is only published for Apple Silicon (arm64)" ;;
       esac
       ;;
     *)

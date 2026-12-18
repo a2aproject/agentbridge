@@ -89,11 +89,12 @@ winget upgrade --id AGNTCY.agentbridge -e
 
 The formula installs the signed archive from the published `agntcy-agentbridge-cli`
 release, which also carries prebuilt archives for Linux (`x86_64` and `aarch64`), macOS
-(`arm64` and `x86_64`) and Windows (`x86_64` and `aarch64`), each with a SHA-256
+(`arm64`) and Windows (`x86_64` and `aarch64`), each with a SHA-256
 checksum, a Sigstore bundle and a build-provenance attestation. Releases before
 the Windows `aarch64` build shipped only the `x86_64` Windows archive.
 `install.sh` installs the archive for your platform on Linux and macOS, and
 `install.ps1` does the same on Windows, including native ARM64.
+There is no Intel macOS build: use `cargo install agntcy-agentbridge-cli` there.
 
 For unreleased changes or any other host, build from source with
 `cargo build --release -p agntcy-agentbridge-cli`; the binary lands at

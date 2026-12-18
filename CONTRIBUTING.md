@@ -191,8 +191,8 @@ Rust crate releases are driven by `.github/workflows/release-rust.yml` using
   `agntcy-agentbridge-mas`, `agntcy-agentbridge-a2a` and
   `agntcy-agentbridge-transport-slim`.
 - Only `agntcy-agentbridge-cli` gets a GitHub release. It carries the signed
-  `agentbridge` archives for Linux, macOS and Windows (`x86_64` and
-  `aarch64`). `release-rust.yml` builds each target; once every target has
+  `agentbridge` archives for Linux and Windows (`x86_64` and `aarch64`) and
+  macOS (`aarch64`). `release-rust.yml` builds each target; once every target has
   built, the `sign-release-binaries` job signs and attests each archive on an
   x64 runner (cosign has no Windows arm64 build) and uploads it. If any target
   fails, nothing is uploaded. `.github/workflows/agentbridge-binaries.yml`
