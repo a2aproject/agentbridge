@@ -17,28 +17,28 @@ agentbridge_transport_slim = { package = "agntcy-agentbridge-transport-slim", ve
 agentbridge_mas = { package = "agntcy-agentbridge-mas", version = "0.11.0", path = "../agentbridge_mas" }
 agentbridge_a2a = { package = "agntcy-agentbridge-a2a", version = "0.6.2", path = "../agentbridge_a2a" }
 polis_telemetry = { package = "agntcy-polis-telemetry", version = "0.3.0" }
-slim_bindings = { package = "agntcy-slim-bindings", version = "3.5.1" }
+slim_bindings = { package = "agntcy-slim-bindings", version = "3.6.0" }
 # Not used directly: holds the transitive mls-rs line together. slim-persistence
 # 0.1.1 moved to mls-rs 0.56 in a patch release while slim-mls 0.3.10 is on 0.54,
 # so an unpinned resolve links both (agntcy/shadi#338, agntcy/slim#2142).
-slim_persistence = { package = "agntcy-slim-persistence", version = "=0.2.3" }
-slim_config = { package = "agntcy-slim-config", version = "0.18.0" }
-slim_rpc = { package = "agntcy-slim-rpc", version = "3.5.1" }
-slim_proto = { package = "agntcy-slim-proto", version = "0.9.0" }
-a2a-client = { package = "a2a-client-lf", version = "0.3.0" }
+slim_persistence = { package = "agntcy-slim-persistence", version = "=0.2.5" }
+slim_config = { package = "agntcy-slim-config", version = "0.18.2" }
+slim_rpc = { package = "agntcy-slim-rpc", version = "3.6.0" }
+slim_proto = { package = "agntcy-slim-proto", version = "0.9.2" }
+a2a-client = { package = "a2a-client-lf", version = "0.3.1" }
 signal-hook = "0.4"
 # The Windows half of the SLIM node's shutdown wait; signal-hook covers unix.
 ctrlc = "3.5"
-a2a = { package = "a2a-lf", version = "0.4.3" }
-a2a-server = { package = "a2a-server-lf", version = "0.6.0" }
-a2a-grpc = { version = "0.4.0" }
-a2a-pb = { version = "0.4.0" }
+a2a = { package = "a2a-lf", version = "0.4.4" }
+a2a-server = { package = "a2a-server-lf", version = "0.6.1" }
+a2a-grpc = { version = "0.4.1" }
+a2a-pb = { version = "0.4.1" }
 tonic = { version = "0.14", features = ["transport"] }
 tonic-tls = { version = "0.7", default-features = false, features = ["rustls"] }
 rustls-pki-types = "1.9"
-polis_secrets = { package = "agntcy-polis-secrets", version = "0.6.0" }
+polis_secrets = { package = "agntcy-polis-secrets", version = "0.6.2" }
 polis_identity = { package = "agntcy-polis-identity", version = "0.6.1" }
-polis_credential = { package = "agntcy-polis-credential", version = "0.2.0" }
+polis_credential = { package = "agntcy-polis-credential", version = "0.2.2" }
 async-trait = "0.1"
 futures = "0.3"
 anyhow = "1"
@@ -71,7 +71,7 @@ libc = "0.2"
 uds_windows = "1.2"
 
 [dev-dependencies]
-polis_credential = { package = "agntcy-polis-credential", version = "0.2.0", features = ["testkit"] }
+polis_credential = { package = "agntcy-polis-credential", version = "0.2.2", features = ["testkit"] }
 opentelemetry = "0.33"
 opentelemetry_sdk = { version = "0.33", features = ["testing"] }
 tempfile = "3.27"
