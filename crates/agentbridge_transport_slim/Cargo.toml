@@ -22,6 +22,7 @@ zeroize = "1.8"
 polis_secrets = { package = "agntcy-polis-secrets", version = "0.6.2" }
 polis_identity = { package = "agntcy-polis-identity", version = "0.6.1" }
 slim_bindings = { package = "agntcy-slim-bindings", version = "3.6.0" }
+tracing = "0.1"
 # SLIM's token/verifier traits, implemented here for the DID identity.
 slim_auth = { package = "agntcy-slim-auth", version = "0.19.2" }
 # Not used directly: holds the transitive mls-rs line together. slim-persistence
