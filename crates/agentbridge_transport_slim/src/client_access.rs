@@ -506,6 +506,13 @@ mod tests {
     }
 
     #[test]
+    fn a_unix_socket_drops_tls_even_with_mtls_material() {
+        let access = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into());
+
+        assert!(access.client_config("unix:///run/slim/relay.sock").tls.insecure);
+    }
+
+    #[test]
     fn other_endpoints_keep_tls_on() {
         let access = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into());
 
