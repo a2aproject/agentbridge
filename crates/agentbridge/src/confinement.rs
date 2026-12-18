@@ -38,7 +38,7 @@ const PROBES: [SocketAddr; 4] = [
 const PROBE_TIMEOUT: Duration = Duration::from_millis(300);
 
 /// How a probe came back.
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Probe {
     /// The kernel refused on policy: only a local policy produces this.
     Denied,
@@ -74,17 +74,33 @@ enum Probe {
 /// an unconfined process waits, and only for the first probe, since one open
 /// answer settles it.
 pub fn network_confined() -> bool {
+    confined_by(
+        PROBES.into_iter().map(classify),
+        unreachable_is_corroborated,
+    )
+}
+
+/// The verdict on a run of probe answers, consumed lazily so the first open
+/// answer ends the run.
+fn confined_by(
+    answers: impl IntoIterator<Item = Probe>,
+    corroborated: impl FnOnce() -> bool,
+) -> bool {
     let mut saw_unreachable = false;
-    for probe in PROBES {
-        match classify(probe) {
+    for answer in answers {
+        match answer {
             Probe::Open => return false,
             Probe::Unreachable => saw_unreachable = true,
             Probe::Denied => {}
         }
     }
     // Every probe failed. Denials alone are conclusive; any unreachable answer
-    // has to be corroborated by the routing table.
-    !saw_unreachable || no_route_beyond_loopback() || appcontainer_without_network()
+    // has to be corroborated by the routing table or the process token.
+    !saw_unreachable || corroborated()
+}
+
+fn unreachable_is_corroborated() -> bool {
+    no_route_beyond_loopback() || appcontainer_without_network()
 }
 
 fn classify(probe: SocketAddr) -> Probe {
@@ -210,7 +226,9 @@ fn appcontainer_without_network() -> bool {
                 (*groups).GroupCount as usize,
             )
         };
-        !capabilities.iter().any(|capability| is_network_capability(capability.Sid))
+        !capabilities
+            .iter()
+            .any(|capability| is_network_capability(capability.Sid))
     })();
     unsafe { CloseHandle(token) };
     confined
@@ -267,6 +285,29 @@ mod tests {
             PROBES.iter().any(|p| p.is_ipv6()),
             "an IPv4-only gate passes a host whose IPv6 is open"
         );
+    }
+
+    #[test]
+    fn any_open_answer_is_not_confined() {
+        let answers = [Probe::Denied, Probe::Open, Probe::Unreachable];
+        assert!(!confined_by(answers, || true));
+    }
+
+    #[test]
+    fn denials_alone_confine() {
+        assert!(confined_by([Probe::Denied; 4], || false));
+    }
+
+    #[test]
+    fn unreachable_confines_only_when_corroborated() {
+        let answers = [Probe::Denied, Probe::Unreachable];
+        assert!(confined_by(answers, || true));
+        assert!(!confined_by(answers, || false));
+    }
+
+    #[test]
+    fn an_ordinary_host_does_not_corroborate_unreachable() {
+        assert!(!unreachable_is_corroborated());
     }
 
     #[test]
