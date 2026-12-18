@@ -26,6 +26,10 @@
       "before 6am on monday"
     ]
   },
+  "vulnerabilityAlerts": {
+    "enabled": false
+  },
+  "osvVulnerabilityAlerts": true,
   "packageRules": [
     {
       "description": "Low-risk bumps in one PR to keep the review load down.",
