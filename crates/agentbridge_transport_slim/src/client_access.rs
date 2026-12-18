@@ -154,15 +154,19 @@ impl ClientAccess {
             })
     }
 
-    /// `endpoint` without a scheme is taken as `https://`.
+    /// `endpoint` without a scheme is taken as `https://`. A `unix://` socket
+    /// is reached without TLS, which SLIM refuses there; the socket file's
+    /// permissions decide who may connect.
     pub fn client_config(&self, endpoint: &str) -> ClientConfig {
+        let mut tls = self.tls();
+        tls.insecure = endpoint.starts_with("unix://");
         ClientConfig {
             endpoint: if endpoint.contains("://") {
                 endpoint.to_string()
             } else {
                 format!("https://{endpoint}")
             },
-            tls: self.tls(),
+            tls,
             auth: self.auth(),
             ..ClientConfig::default()
         }
@@ -474,6 +478,21 @@ mod tests {
 
         assert_eq!(access.token_file, None);
         assert_eq!(access.ca, Some(dir.0.join("agentbridge-slim-mtls/ca.crt")));
+    }
+
+    #[test]
+    fn a_unix_socket_is_reached_without_tls_but_keeps_the_token() {
+        let access = ClientAccess {
+            identity: None,
+            ca: None,
+            token_file: Some("/token".into()),
+        };
+
+        let config = access.client_config("unix:///run/slim/relay.sock");
+
+        assert_eq!(config.endpoint, "unix:///run/slim/relay.sock");
+        assert!(config.tls.insecure);
+        assert!(config.auth.is_some());
     }
 
     #[test]
