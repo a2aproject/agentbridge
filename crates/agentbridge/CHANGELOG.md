@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.10.0...agntcy-agentbridge-v0.10.1) - 2026-12-18
+
+### Fixed
+
+- *(confinement)* accept an AppContainer without network capabilities on Windows ([#237](https://github.com/a2aproject/agentbridge/pull/237))
+
+### Other
+
+- *(deps)* build on SLIM 3.6 and the a2a-rs 0.5 release ([#242](https://github.com/a2aproject/agentbridge/pull/242))
+- *(confinement)* cover the verdict with fixed probe answers ([#239](https://github.com/a2aproject/agentbridge/pull/239))
+
 ## [0.10.0](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-v0.9.2...agntcy-agentbridge-v0.10.0) - 2026-12-16
 
 ### Added
