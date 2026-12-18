@@ -5,31 +5,31 @@
 class Agentbridge < Formula
   desc "CLI binary for the agentbridge general-purpose agent interconnect."
   homepage "https://github.com/a2aproject/agentbridge"
-  version "0.9.0"
+  version "0.9.1"
   license "Apache-2.0"
   head "https://github.com/a2aproject/agentbridge.git", branch: "main"
 
   on_macos do
     on_arm do
-      url "https://github.com/a2aproject/agentbridge/releases/download/agntcy-agentbridge-cli-v0.9.0/agentbridge-v0.9.0-aarch64-apple-darwin.tar.gz"
-      sha256 "ef87aa27e2aadbacef5c12ad50d8de48fb5feecad12f74d49ed9a9f317a8666d"
+      url "https://github.com/a2aproject/agentbridge/releases/download/agntcy-agentbridge-cli-v0.9.1/agentbridge-v0.9.1-aarch64-apple-darwin.tar.gz"
+      sha256 "d8838a89b9a0b44f38f7f1f37ec83a7c078f0ccd82ca187f1a2c96f9370f1430"
     end
 
     on_intel do
-      url "https://github.com/a2aproject/agentbridge/releases/download/agntcy-agentbridge-cli-v0.9.0/agentbridge-v0.9.0-x86_64-apple-darwin.tar.gz"
-      sha256 "8ea2a50669c2e18eec50881a9bce21861298fbb628c4c0de1f558b7ffcd0f0b8"
+      url "https://github.com/a2aproject/agentbridge/releases/download/agntcy-agentbridge-cli-v0.9.1/agentbridge-v0.9.1-x86_64-apple-darwin.tar.gz"
+      sha256 "d0259932dcb000b075cb175aa9247a8c6a915f1e0c29c865fd4f9fcd588ffdba"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/a2aproject/agentbridge/releases/download/agntcy-agentbridge-cli-v0.9.0/agentbridge-v0.9.0-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "8c13add078b9c9dac9a5d40f2189511851764848b1fb0bf87708c0d0100cf6dc"
+      url "https://github.com/a2aproject/agentbridge/releases/download/agntcy-agentbridge-cli-v0.9.1/agentbridge-v0.9.1-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "3741a25a3f9c2d016f1bad4825d45f246b8bc2e98bd5070a089d9f099e789131"
     end
 
     on_intel do
-      url "https://github.com/a2aproject/agentbridge/releases/download/agntcy-agentbridge-cli-v0.9.0/agentbridge-v0.9.0-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "663b7c3aaab82d7cca3c79f11830fbd1523c9e30240f25922b868136561282ed"
+      url "https://github.com/a2aproject/agentbridge/releases/download/agntcy-agentbridge-cli-v0.9.1/agentbridge-v0.9.1-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "7089130620a80f28c7e8502e50cfacc4eaeb7db65e2824c0a22f533c5019b857"
     end
   end
 
