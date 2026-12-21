@@ -691,12 +691,18 @@ pub(crate) mod tests {
             return true;
         }
         let (_, module) = module_path!().split_once("::").unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &format!("{module}::{test}"), "--nocapture"])
             .env(CHILD, "1")
-            .status()
-            .unwrap();
-        assert!(status.success(), "the child run failed: {status}");
+            .output()
+            .expect("could not run the Concord channel test in a child process");
+        assert!(
+            output.status.success(),
+            "Concord channel test {test} failed in the child process ({}):\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
         false
     }
 

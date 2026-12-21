@@ -1365,18 +1365,27 @@ mod tests {
         let mut stream = UnixStream::connect(&path).unwrap();
         stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         let mut reply = String::new();
-        stream.read_to_string(&mut reply).unwrap();
+        stream
+            .read_to_string(&mut reply)
+            .expect("a connection over the cap should close without replying");
         assert_eq!(reply, "");
         assert_eq!(task.connections.load(Ordering::SeqCst), MAX_CONNECTIONS);
         // Under the cap it answers, and the connection is counted until then.
         task.connections.store(0, Ordering::SeqCst);
-        let err = error_of(ask(&path, &request("t0ken", B)).unwrap());
+        let err = error_of(
+            ask(&path, &request("t0ken", B))
+                .expect("a connection under the cap should receive a reply"),
+        );
         assert!(err.contains("isn't a peer"), "{err}");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while task.connections.load(Ordering::SeqCst) != 0 && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!(task.connections.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            task.connections.load(Ordering::SeqCst),
+            0,
+            "the broker did not release its connection slot before the deadline"
+        );
         // The task ending stops the loop, which removes the socket's directory.
         task.ended.store(true, Ordering::SeqCst);
         serving.join().unwrap();
