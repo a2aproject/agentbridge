@@ -63,21 +63,32 @@ enum Probe {
 /// firewall rejecting with `icmp-admin-prohibited` looks identical. So
 /// unreachable counts only when the process also has no route beyond
 /// loopback, which is what an empty namespace looks like and an ordinary host
-/// never does, or when it runs in an AppContainer with no network capability:
-/// Windows answers a family it has no route for (often IPv6) as unreachable
-/// before the AppContainer is consulted.
+/// never does.
 ///
 /// Where that cannot be established, it fails closed: unreachable alone is not
 /// enough.
+///
+/// An AppContainer is settled by its token instead. Loopback is always closed
+/// there, and without capabilities beyond `internetClient` so are the local
+/// network and inbound connections. It can't be held to a host or a port, so
+/// `shadictl` grants `internetClient` when its allow-list names a remote host,
+/// much as Seatbelt and Landlock open an allowed port to every host.
 ///
 /// Cost is near zero when confined, because each probe fails immediately. Only
 /// an unconfined process waits, and only for the first probe, since one open
 /// answer settles it.
 pub fn network_confined() -> bool {
-    confined_by(
-        PROBES.into_iter().map(classify),
-        unreachable_is_corroborated,
-    )
+    closed_to_local_network(appcontainer_network_capabilities())
+        || confined_by(PROBES.into_iter().map(classify), no_route_beyond_loopback)
+}
+
+/// `internetClient`, as the last sub-authority of its SID (S-1-15-3-1).
+const INTERNET_CLIENT: u32 = 1;
+
+/// Whether an AppContainer with these network capabilities reaches neither
+/// loopback, the local network nor accepts connections. `None` is no AppContainer.
+fn closed_to_local_network(capabilities: Option<Vec<u32>>) -> bool {
+    capabilities.is_some_and(|rids| rids.iter().all(|&rid| rid == INTERNET_CLIENT))
 }
 
 /// The verdict on a run of probe answers, consumed lazily so the first open
@@ -97,10 +108,6 @@ fn confined_by(
     // Every probe failed. Denials alone are conclusive; any unreachable answer
     // has to be corroborated by the routing table or the process token.
     !saw_unreachable || corroborated()
-}
-
-fn unreachable_is_corroborated() -> bool {
-    no_route_beyond_loopback() || appcontainer_without_network()
 }
 
 fn classify(probe: SocketAddr) -> Probe {
@@ -156,13 +163,13 @@ fn no_route_beyond_loopback() -> bool {
     false
 }
 
-/// Whether this process runs in an AppContainer that holds none of the
-/// network capabilities, which is how `shadictl --net-block` starts one.
+/// The network capabilities of this process's AppContainer, as the last
+/// sub-authority of each SID; `None` when it runs in no AppContainer.
 ///
 /// Read from the process token, which the kernel keeps and no caller can set.
-/// Anything that can't be read counts as not confined.
+/// Anything that can't be read counts as no AppContainer.
 #[cfg(windows)]
-fn appcontainer_without_network() -> bool {
+fn appcontainer_network_capabilities() -> Option<Vec<u32>> {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::Security::{
         GetSidIdentifierAuthority, GetSidSubAuthority, GetSidSubAuthorityCount,
@@ -173,20 +180,24 @@ fn appcontainer_without_network() -> bool {
 
     // internetClient, internetClientServer and privateNetworkClientServer:
     // S-1-15-3-1 to S-1-15-3-3.
-    fn is_network_capability(sid: PSID) -> bool {
+    fn network_capability(sid: PSID) -> Option<u32> {
         unsafe {
-            (*GetSidIdentifierAuthority(sid)).Value == [0, 0, 0, 0, 0, 15]
-                && *GetSidSubAuthorityCount(sid) == 2
-                && *GetSidSubAuthority(sid, 0) == 3
-                && (1..=3).contains(&*GetSidSubAuthority(sid, 1))
+            if (*GetSidIdentifierAuthority(sid)).Value != [0, 0, 0, 0, 0, 15]
+                || *GetSidSubAuthorityCount(sid) != 2
+                || *GetSidSubAuthority(sid, 0) != 3
+            {
+                return None;
+            }
+            let rid = *GetSidSubAuthority(sid, 1);
+            (1..=3).contains(&rid).then_some(rid)
         }
     }
 
     let mut token: HANDLE = std::ptr::null_mut();
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-        return false;
+        return None;
     }
-    let confined = (|| {
+    let capabilities = (|| {
         let mut is_container: u32 = 0;
         let mut len: u32 = 0;
         let read = unsafe {
@@ -199,11 +210,11 @@ fn appcontainer_without_network() -> bool {
             )
         };
         if read == 0 || is_container == 0 {
-            return false;
+            return None;
         }
         unsafe { GetTokenInformation(token, TokenCapabilities, std::ptr::null_mut(), 0, &mut len) };
         if len == 0 {
-            return false;
+            return None;
         }
         // u64s, so the TOKEN_GROUPS header is aligned.
         let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
@@ -217,7 +228,7 @@ fn appcontainer_without_network() -> bool {
             )
         };
         if read == 0 {
-            return false;
+            return None;
         }
         let groups = buffer.as_ptr().cast::<TOKEN_GROUPS>();
         let capabilities = unsafe {
@@ -226,17 +237,20 @@ fn appcontainer_without_network() -> bool {
                 (*groups).GroupCount as usize,
             )
         };
-        !capabilities
-            .iter()
-            .any(|capability| is_network_capability(capability.Sid))
+        Some(
+            capabilities
+                .iter()
+                .filter_map(|capability| network_capability(capability.Sid))
+                .collect(),
+        )
     })();
     unsafe { CloseHandle(token) };
-    confined
+    capabilities
 }
 
 #[cfg(not(windows))]
-fn appcontainer_without_network() -> bool {
-    false
+fn appcontainer_network_capabilities() -> Option<Vec<u32>> {
+    None
 }
 
 #[cfg(test)]
@@ -306,13 +320,17 @@ mod tests {
     }
 
     #[test]
-    fn an_ordinary_host_does_not_corroborate_unreachable() {
-        assert!(!unreachable_is_corroborated());
+    fn a_process_outside_an_appcontainer_is_not_one() {
+        assert!(appcontainer_network_capabilities().is_none());
     }
 
     #[test]
-    fn a_process_outside_an_appcontainer_is_not_one() {
-        assert!(!appcontainer_without_network());
+    fn only_an_appcontainer_limited_to_internet_client_is_closed_to_the_local_network() {
+        assert!(closed_to_local_network(Some(vec![])));
+        assert!(closed_to_local_network(Some(vec![INTERNET_CLIENT])));
+        assert!(!closed_to_local_network(Some(vec![INTERNET_CLIENT, 2])));
+        assert!(!closed_to_local_network(Some(vec![3])));
+        assert!(!closed_to_local_network(None));
     }
 
     #[test]
