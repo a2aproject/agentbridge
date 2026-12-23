@@ -643,7 +643,12 @@ Controls:
   reach only the listed ports. Give the CLI its own API endpoint as
   `--net-allow api.example.com:443`, which without `--watch-policy` opens port
   443 to any host, or add `--watch-policy` to enforce host names
-  (its network allow-list flags).
+  (its network allow-list flags). On Windows such an entry opens the internet
+  to any host and port, as an AppContainer can't be held to either; loopback,
+  the local network and inbound connections stay closed. The probe accepts
+  that token only next to the `shadiNetAllow` capability, which `shadictl`
+  adds under `--net-block` alone, so a sandbox that doesn't block the network
+  is still refused. The marker is only as trustworthy as the launcher.
   agentbridge only probes for confinement and provides none; it relies on
   the enforcement `shadictl` or any other sandbox gives. The `--read` grant needs the SLIM
   mTLS client certificate directory so the listener itself can still connect.
