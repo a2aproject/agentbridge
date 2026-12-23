@@ -55,7 +55,7 @@ impl NativeSlimSession {
         let local_name_ref = Arc::new(parse_name(&local_name)?);
         // DID derivation uses the app (last) component of the local name.
         let agent_id = local_name.rsplit('/').next().unwrap_or(&local_name).to_string();
-        let client_config = ClientAccess::from_env(None)?.client_config(&resolve_endpoint());
+        let client_config = ClientAccess::from_env(None)?.client_config(&resolve_endpoint())?;
         let service = Service::new(client_service_name());
 
         let mut connection_id = None;
@@ -663,7 +663,7 @@ mod tests {
             let participant_service =
                 Service::new(format!("agent-transport-native-participant-{}", std::process::id()));
             let connection_id = participant_service
-                .connect(participant_tls.client_config(&endpoint_for_participant))
+                .connect(participant_tls.client_config(&endpoint_for_participant)?)
                 .map_err(format_slim_error)?;
             let participant_app = participant_service
                 .create_app_with_secret(

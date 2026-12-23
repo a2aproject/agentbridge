@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use agentbridge_transport_slim::client_access::{slim_tls_dir, ClientAccess};
+use agentbridge_transport_slim::client_access::{prepare_socket_dir, slim_tls_dir, ClientAccess};
 use slim_bindings::{
     App, CaSource, ClientConfig, MlsSettings, Name, ServerConfig, Service, Session, SessionConfig,
     SessionType, TlsServerConfig, TlsSource,
@@ -574,12 +574,14 @@ fn default_group_session_config() -> SessionConfig {
 }
 
 fn build_client_config() -> Result<ClientConfig, String> {
-    Ok(ClientAccess::from_env(None)?.client_config(&resolve_endpoint()))
+    ClientAccess::from_env(None)?.client_config(&resolve_endpoint())
 }
 
 fn build_server_config() -> Result<ServerConfig, String> {
     let tls = resolve_server_tls_material()?;
-    Ok(build_server_config_for_endpoint(&resolve_endpoint(), &tls))
+    let endpoint = resolve_endpoint();
+    prepare_socket_dir(&endpoint)?;
+    Ok(build_server_config_for_endpoint(&endpoint, &tls))
 }
 
 pub(crate) fn build_server_config_for_endpoint(endpoint: &str, tls: &TlsMaterial) -> ServerConfig {
@@ -1802,7 +1804,7 @@ mod tests {
                 Service::new(format!("agentbridge-test-moderator-{}", std::process::id()));
             let moderator_name = Arc::new(parse_name("agntcy/agentbridge/avatar").expect("moderator name"));
             let connection_id = moderator_service
-                .connect(moderator_tls.client_config(&endpoint_for_moderator))
+                .connect(moderator_tls.client_config(&endpoint_for_moderator)?)
                 .map_err(format_slim_error)?;
             let moderator_app = moderator_service
                 .create_app_with_secret(moderator_name.clone(), TEST_SHARED_SECRET.to_string())
@@ -1907,7 +1909,7 @@ mod tests {
             let participant_service =
                 Service::new(format!("agentbridge-test-participant-{}", std::process::id()));
             let connection_id = participant_service
-                .connect(participant_tls.client_config(&endpoint_for_participant))
+                .connect(participant_tls.client_config(&endpoint_for_participant)?)
                 .map_err(format_slim_error)?;
             let participant_app = participant_service
                 .create_app_with_secret(

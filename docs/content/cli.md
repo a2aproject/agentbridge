@@ -16,8 +16,11 @@ agentbridge <COMMAND>
 A SLIM endpoint (`SLIM_ENDPOINT`, `--endpoint`, `--slim-endpoint`) is a
 `host:port`, an `http(s)://` URL, or `unix://<path>` for a local socket. TLS is
 off on a socket, for clients and for `slim start-node` alike: whoever can create
-the socket file receives the connection and the bearer token, so keep it in a
-directory only you can write to.
+the socket file receives the connection and the bearer token. Clients and the
+node therefore refuse a socket whose folder anyone but you, the system or an
+administrator can write to; on Windows a folder grant to an AppContainer is
+also accepted, as a sandboxed client needs one to reach the socket. The node
+creates a missing folder open to you only.
 
 ## `agentbridge register`
 

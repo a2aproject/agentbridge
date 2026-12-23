@@ -156,18 +156,18 @@ impl ClientAccess {
 
     /// `endpoint` without a scheme is taken as `https://`.
     ///
-    /// A `unix://` socket is reached without TLS, which SLIM refuses there.
-    /// Whoever can create the socket file receives the connection and the
-    /// bearer token, so it must sit in a directory only this user can write to.
-    pub fn client_config(&self, endpoint: &str) -> ClientConfig {
+    /// A `unix://` socket is reached without TLS, which SLIM refuses there,
+    /// and only when [`check_socket_dir`] passes.
+    pub fn client_config(&self, endpoint: &str) -> Result<ClientConfig, String> {
         let mut tls = self.tls();
         if endpoint.starts_with("unix://") {
+            check_socket_dir(endpoint)?;
             tls.insecure = true;
             if self.identity.is_some() || self.ca.is_some() {
                 tracing::warn!(endpoint, "TLS off on unix://; client cert and CA unused");
             }
         }
-        ClientConfig {
+        Ok(ClientConfig {
             endpoint: if endpoint.contains("://") {
                 endpoint.to_string()
             } else {
@@ -176,7 +176,289 @@ impl ClientAccess {
             tls,
             auth: self.auth(),
             ..ClientConfig::default()
+        })
+    }
+}
+
+/// The socket file of a `unix://` endpoint; `None` for any other endpoint.
+pub fn socket_path(endpoint: &str) -> Option<PathBuf> {
+    let path = endpoint.strip_prefix("unix://")?;
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    // unix:///C:/... names a drive path.
+    #[cfg(windows)]
+    let path = match path.as_bytes() {
+        [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => &path[1..],
+        _ => path,
+    };
+    Some(PathBuf::from(path))
+}
+
+fn socket_dir(socket: &Path) -> &Path {
+    socket
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+/// Refuses a `unix://` endpoint whose folder anyone but this user, the system
+/// or an administrator can write to. With TLS off, whoever creates the socket
+/// file receives the connection and the bearer token. On Windows an
+/// AppContainer granted the folder also passes, since a sandboxed client
+/// needs that grant to reach the socket.
+pub fn check_socket_dir(endpoint: &str) -> Result<(), String> {
+    let Some(socket) = socket_path(endpoint) else {
+        return Ok(());
+    };
+    let dir = socket_dir(&socket);
+    private_dir::check(dir).map_err(|reason| {
+        format!(
+            "refusing {endpoint}: its folder {} {reason}; keep the socket in a folder only you can write to",
+            dir.display()
+        )
+    })
+}
+
+/// Creates the folder of a `unix://` endpoint, open to this user only, when it
+/// is missing. An existing folder must pass [`check_socket_dir`].
+pub fn prepare_socket_dir(endpoint: &str) -> Result<(), String> {
+    let Some(socket) = socket_path(endpoint) else {
+        return Ok(());
+    };
+    let dir = socket_dir(&socket);
+    if !dir.exists() {
+        if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
         }
+        match private_dir::create(dir) {
+            Err(err) if err.kind() != std::io::ErrorKind::AlreadyExists => {
+                return Err(format!("cannot create {}: {err}", dir.display()));
+            }
+            _ => {}
+        }
+    }
+    check_socket_dir(endpoint)
+}
+
+#[cfg(unix)]
+mod private_dir {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    use std::path::Path;
+
+    pub(super) fn check(dir: &Path) -> Result<(), String> {
+        let meta = std::fs::metadata(dir).map_err(|err| format!("can't be read: {err}"))?;
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        if meta.uid() != me && meta.uid() != 0 {
+            return Err(format!("is owned by uid {}", meta.uid()));
+        }
+        if meta.mode() & 0o022 != 0 {
+            return Err("is writable by other users".to_string());
+        }
+        Ok(())
+    }
+
+    pub(super) fn create(dir: &Path) -> std::io::Result<()> {
+        std::fs::DirBuilder::new().mode(0o700).create(dir)
+    }
+}
+
+#[cfg(windows)]
+mod private_dir {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::ptr::null_mut;
+
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, LocalFree, ERROR_SUCCESS, GENERIC_ALL, GENERIC_WRITE, HANDLE,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::{
+        EqualSid, GetAce, GetSidIdentifierAuthority, GetSidSubAuthority, GetSidSubAuthorityCount,
+        GetTokenInformation, IsWellKnownSid, TokenUser, WinBuiltinAdministratorsSid,
+        WinCreatorOwnerRightsSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
+        DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, OWNER_SECURITY_INFORMATION,
+        PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateDirectoryW, FILE_ADD_FILE, FILE_DELETE_CHILD, WRITE_DAC, WRITE_OWNER,
+    };
+    use windows_sys::Win32::System::SystemServices::{
+        ACCESS_ALLOWED_ACE_TYPE, ACCESS_ALLOWED_CALLBACK_ACE_TYPE,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    /// Rights that let a holder put its own socket file in the folder.
+    const WRITE_RIGHTS: u32 =
+        FILE_ADD_FILE | FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
+
+    fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
+        text.encode_wide().chain(Some(0)).collect()
+    }
+
+    /// The process token's user, held in a buffer aligned for `TOKEN_USER`.
+    struct CurrentUser(Vec<u64>);
+
+    impl CurrentUser {
+        fn get() -> Result<Self, String> {
+            let mut token: HANDLE = null_mut();
+            if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+                return Err(format!(
+                    "OpenProcessToken failed: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+            let mut len = 0u32;
+            unsafe { GetTokenInformation(token, TokenUser, null_mut(), 0, &mut len) };
+            let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+            let ok = unsafe {
+                GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len)
+            };
+            let err = std::io::Error::last_os_error();
+            unsafe { CloseHandle(token) };
+            if ok == 0 {
+                return Err(format!("GetTokenInformation failed: {err}"));
+            }
+            Ok(Self(buf))
+        }
+
+        fn sid(&self) -> PSID {
+            unsafe { (*self.0.as_ptr().cast::<TOKEN_USER>()).User.Sid }
+        }
+
+        fn sid_string(&self) -> std::io::Result<String> {
+            let mut text = null_mut();
+            if unsafe { ConvertSidToStringSidW(self.sid(), &mut text) } == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let len = (0..).take_while(|&i| unsafe { *text.add(i) } != 0).count();
+            let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
+            unsafe { LocalFree(text.cast()) };
+            Ok(value)
+        }
+    }
+
+    fn trusted(user: PSID, sid: PSID) -> bool {
+        unsafe {
+            EqualSid(user, sid) != 0
+                || IsWellKnownSid(sid, WinLocalSystemSid) != 0
+                || IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0
+                || IsWellKnownSid(sid, WinCreatorOwnerRightsSid) != 0
+        }
+    }
+
+    /// One AppContainer's SID (S-1-15-2- and seven more sub-authorities), not
+    /// the group of all of them (S-1-15-2-1).
+    fn app_container(sid: PSID) -> bool {
+        unsafe {
+            (*GetSidIdentifierAuthority(sid)).Value == [0, 0, 0, 0, 0, 15]
+                && *GetSidSubAuthorityCount(sid) == 8
+                && *GetSidSubAuthority(sid, 0) == 2
+        }
+    }
+
+    unsafe fn judge(user: PSID, owner: PSID, dacl: *const ACL) -> Result<(), String> {
+        if !trusted(user, owner) {
+            return Err("is owned by another user".to_string());
+        }
+        if dacl.is_null() {
+            return Err("has no access list, so anyone can write to it".to_string());
+        }
+        for index in 0..u32::from((*dacl).AceCount) {
+            let mut ace: *mut c_void = null_mut();
+            if GetAce(dacl, index, &mut ace) == 0 {
+                return Err("has an unreadable access list".to_string());
+            }
+            let header = &*ace.cast::<ACE_HEADER>();
+            let allows = u32::from(header.AceType) == ACCESS_ALLOWED_ACE_TYPE
+                || u32::from(header.AceType) == ACCESS_ALLOWED_CALLBACK_ACE_TYPE;
+            if !allows || u32::from(header.AceFlags) & INHERIT_ONLY_ACE != 0 {
+                continue;
+            }
+            // A callback ACE starts like ACCESS_ALLOWED_ACE.
+            let entry = &*ace.cast::<ACCESS_ALLOWED_ACE>();
+            let sid: PSID = (&entry.SidStart as *const u32).cast_mut().cast();
+            if entry.Mask & WRITE_RIGHTS != 0 && !trusted(user, sid) && !app_container(sid) {
+                return Err("is writable by other users".to_string());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn check(dir: &Path) -> Result<(), String> {
+        let user = CurrentUser::get()?;
+        let mut owner: PSID = null_mut();
+        let mut dacl: *mut ACL = null_mut();
+        let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                wide(dir.as_os_str()).as_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner,
+                null_mut(),
+                &mut dacl,
+                null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(format!(
+                "can't be read: {}",
+                std::io::Error::from_raw_os_error(status as i32)
+            ));
+        }
+        let verdict = unsafe { judge(user.sid(), owner, dacl) };
+        unsafe { LocalFree(descriptor) };
+        verdict
+    }
+
+    /// Creates `dir` with a protected access list that grants only this user.
+    pub(super) fn create(dir: &Path) -> std::io::Result<()> {
+        let user = CurrentUser::get().map_err(std::io::Error::other)?;
+        let sddl = format!("D:P(A;OICI;FA;;;{})", user.sid_string()?);
+        let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+        if unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                wide(sddl.as_ref()).as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                null_mut(),
+            )
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let ok = unsafe { CreateDirectoryW(wide(dir.as_os_str()).as_ptr(), &attributes) };
+        let err = std::io::Error::last_os_error();
+        unsafe { LocalFree(descriptor) };
+        if ok == 0 {
+            Err(err)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+mod private_dir {
+    use std::path::Path;
+
+    pub(super) fn check(_dir: &Path) -> Result<(), String> {
+        Err("can't be checked on this platform".to_string())
+    }
+
+    pub(super) fn create(dir: &Path) -> std::io::Result<()> {
+        std::fs::create_dir(dir)
     }
 }
 
@@ -413,7 +695,7 @@ mod tests {
                 token_file: Some(token.clone()),
             }
         );
-        let config = access.client_config("node.example:443");
+        let config = access.client_config("node.example:443").expect("config");
         assert_eq!(config.endpoint, "https://node.example:443");
         assert!(matches!(config.tls.source, TlsSource::None));
         assert!(matches!(config.tls.ca_source, CaSource::None));
@@ -495,9 +777,12 @@ mod tests {
             token_file: Some("/token".into()),
         };
 
-        let config = access.client_config("unix:///run/slim/relay.sock");
+        let dir = Dir::new("unix-token");
+        let endpoint = format!("unix://{}", dir.0.join("relay.sock").display());
 
-        assert_eq!(config.endpoint, "unix:///run/slim/relay.sock");
+        let config = access.client_config(&endpoint).expect("config");
+
+        assert_eq!(config.endpoint, endpoint);
         assert!(config.tls.insecure);
         assert!(config.auth.is_some());
     }
@@ -505,8 +790,58 @@ mod tests {
     #[test]
     fn a_unix_socket_drops_tls_even_with_mtls_material() {
         let access = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into());
+        let dir = Dir::new("unix-mtls");
+        let endpoint = format!("unix://{}", dir.0.join("relay.sock").display());
 
-        assert!(access.client_config("unix:///run/slim/relay.sock").tls.insecure);
+        assert!(access.client_config(&endpoint).expect("config").tls.insecure);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_in_a_folder_others_can_write_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Dir::new("unix-shared");
+        fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o777)).expect("chmod");
+        let endpoint = format!("unix://{}", dir.0.join("relay.sock").display());
+
+        let err = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into())
+            .client_config(&endpoint)
+            .expect_err("shared folder");
+
+        assert!(err.contains("writable by other users"), "{err}");
+    }
+
+    #[test]
+    fn only_unix_endpoints_have_a_socket_folder() {
+        assert_eq!(socket_path("node.example:443"), None);
+        assert!(check_socket_dir("node.example:443").is_ok());
+        assert!(prepare_socket_dir("node.example:443").is_ok());
+    }
+
+    #[test]
+    fn a_socket_folder_that_cannot_be_made_is_reported() {
+        let dir = Dir::new("unix-blocked");
+        let file = dir.file("taken", "");
+        let endpoint = format!("unix://{}", file.join("relay").join("relay.sock").display());
+
+        let err = prepare_socket_dir(&endpoint).expect_err("parent is a file");
+        assert!(err.contains("cannot create"), "{err}");
+        let err = check_socket_dir(&endpoint).expect_err("no folder");
+        assert!(err.contains("can't be read"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_socket_folder_is_created_for_this_user_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Dir::new("unix-create");
+        let socket_dir = dir.0.join("relay");
+
+        prepare_socket_dir(&format!("unix://{}", socket_dir.join("relay.sock").display()))
+            .expect("prepare");
+
+        let mode = fs::metadata(&socket_dir).expect("created").permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 
     #[test]
@@ -514,7 +849,7 @@ mod tests {
         let access = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into());
 
         for endpoint in ["node.example:443", "https://node.example:443"] {
-            assert!(!access.client_config(endpoint).tls.insecure, "{endpoint}");
+            assert!(!access.client_config(endpoint).expect("config").tls.insecure, "{endpoint}");
         }
     }
 
@@ -522,7 +857,7 @@ mod tests {
     fn mtls_config_embeds_the_paths_and_no_auth() {
         let access = ClientAccess::mtls("/c".into(), "/k".into(), "/a".into());
 
-        let config = access.client_config("https://node:1");
+        let config = access.client_config("https://node:1").expect("config");
 
         assert_eq!(config.endpoint, "https://node:1");
         assert_eq!(config.tls.tls_version, "tls1.3");

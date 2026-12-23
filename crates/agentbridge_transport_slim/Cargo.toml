@@ -21,7 +21,7 @@ base64 = "0.23"
 zeroize = "1.8"
 polis_secrets = { package = "agntcy-polis-secrets", version = "0.6.2" }
 polis_identity = { package = "agntcy-polis-identity", version = "0.6.1" }
-slim_bindings = { package = "agntcy-slim-bindings", version = "3.6.0" }
+slim_bindings = { package = "agntcy-slim-bindings", version = "3.6.1" }
 tracing = "0.1"
 # SLIM's token/verifier traits, implemented here for the DID identity.
 slim_auth = { package = "agntcy-slim-auth", version = "0.19.2" }
@@ -30,7 +30,20 @@ slim_auth = { package = "agntcy-slim-auth", version = "0.19.2" }
 # so an unpinned resolve links both (agntcy/shadi#338, agntcy/slim#2142).
 slim_persistence = { package = "agntcy-slim-persistence", version = "=0.2.5" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 bs58 = "0.5"
-slim_config = { package = "agntcy-slim-config", version = "0.18.2" }
+slim_config = { package = "agntcy-slim-config", version = "0.18.3" }
 tokio = { version = "1", features = ["full"] }
