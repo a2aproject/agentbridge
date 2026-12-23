@@ -322,6 +322,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_socket_in_a_missing_folder_is_refused() {
+        let _lock = super::super::super::test_env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let token = dir.path().join("token");
+        std::fs::write(&token, "header.payload.sig").unwrap();
+        let prev = std::env::var_os("SLIM_AUTH_TOKEN_FILE");
+        std::env::set_var("SLIM_AUTH_TOKEN_FILE", &token);
+
+        let result = build_core_client_config("unix:///nonexistent-agentbridge-dir/relay.sock");
+
+        match prev {
+            Some(value) => std::env::set_var("SLIM_AUTH_TOKEN_FILE", value),
+            None => std::env::remove_var("SLIM_AUTH_TOKEN_FILE"),
+        }
+        let err = result.expect_err("refused");
+        assert!(err.contains("refusing unix://"), "{err}");
+    }
+
+    #[test]
     fn split_pair_parses_valid_entries() {
         assert_eq!(
             split_pair("link-1@127.0.0.1:1234", "--create-connection", "LINK_ID@ENDPOINT").unwrap(),

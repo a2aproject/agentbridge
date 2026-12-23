@@ -225,15 +225,18 @@ pub fn prepare_socket_dir(endpoint: &str) -> Result<(), String> {
         return Ok(());
     };
     let dir = socket_dir(&socket);
-    if !dir.exists() {
+    let created = if dir.exists() {
+        Ok(())
+    } else {
         dir.parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| private_dir::create(dir))
             .or_else(|err| if dir.is_dir() { Ok(()) } else { Err(err) })
-            .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
-    }
-    check_socket_dir(endpoint)
+    };
+    created
+        .map_err(|err| format!("cannot create {}: {err}", dir.display()))
+        .and_then(|()| check_socket_dir(endpoint))
 }
 
 #[cfg(unix)]
@@ -845,8 +848,9 @@ mod tests {
         let dir = Dir::new("unix-create");
         let socket_dir = dir.0.join("relay");
 
-        prepare_socket_dir(&format!("unix://{}", socket_dir.join("relay.sock").display()))
-            .expect("prepare");
+        let endpoint = format!("unix://{}", socket_dir.join("relay.sock").display());
+        prepare_socket_dir(&endpoint).expect("prepare");
+        prepare_socket_dir(&endpoint).expect("prepare again");
 
         let mode = fs::metadata(&socket_dir).expect("created").permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
