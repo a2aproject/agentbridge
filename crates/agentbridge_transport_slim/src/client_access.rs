@@ -226,16 +226,12 @@ pub fn prepare_socket_dir(endpoint: &str) -> Result<(), String> {
     };
     let dir = socket_dir(&socket);
     if !dir.exists() {
-        if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)
-                .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
-        }
-        match private_dir::create(dir) {
-            Err(err) if err.kind() != std::io::ErrorKind::AlreadyExists => {
-                return Err(format!("cannot create {}: {err}", dir.display()));
-            }
-            _ => {}
-        }
+        dir.parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| private_dir::create(dir))
+            .or_else(|err| if dir.is_dir() { Ok(()) } else { Err(err) })
+            .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
     }
     check_socket_dir(endpoint)
 }
@@ -248,11 +244,14 @@ mod private_dir {
     pub(super) fn check(dir: &Path) -> Result<(), String> {
         let meta = std::fs::metadata(dir).map_err(|err| format!("can't be read: {err}"))?;
         // SAFETY: geteuid has no preconditions.
-        let me = unsafe { libc::geteuid() };
-        if meta.uid() != me && meta.uid() != 0 {
-            return Err(format!("is owned by uid {}", meta.uid()));
+        judge(meta.uid(), meta.mode(), unsafe { libc::geteuid() })
+    }
+
+    pub(super) fn judge(owner: u32, mode: u32, me: u32) -> Result<(), String> {
+        if owner != me && owner != 0 {
+            return Err(format!("is owned by uid {owner}"));
         }
-        if meta.mode() & 0o022 != 0 {
+        if mode & 0o022 != 0 {
             return Err("is writable by other users".to_string());
         }
         Ok(())
@@ -828,6 +827,15 @@ mod tests {
         assert!(err.contains("cannot create"), "{err}");
         let err = check_socket_dir(&endpoint).expect_err("no folder");
         assert!(err.contains("can't be read"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_folder_owned_by_another_user_is_refused() {
+        assert!(private_dir::judge(1000, 0o700, 1000).is_ok());
+        assert!(private_dir::judge(0, 0o755, 1000).is_ok());
+        let err = private_dir::judge(1001, 0o700, 1000).expect_err("other owner");
+        assert!(err.contains("owned by uid 1001"), "{err}");
     }
 
     #[cfg(unix)]
