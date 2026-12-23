@@ -180,7 +180,7 @@ fn send_and_await(
 }
 
 fn build_core_client_config(endpoint: &str) -> Result<CoreClientConfig, String> {
-    Ok(ClientAccess::from_env(None)?.client_config(endpoint).into())
+    Ok(ClientAccess::from_env(None)?.client_config(endpoint)?.into())
 }
 
 fn split_pair(entry: &str, flag: &str, shape: &str) -> Result<(String, String), String> {
@@ -320,6 +320,24 @@ fn describe_proto_name(name: &ProtoName) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_socket_in_a_missing_folder_is_refused() {
+        let _lock = super::super::super::test_env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let token = dir.path().join("token");
+        std::fs::write(&token, "header.payload.sig").unwrap();
+        use std::env::{remove_var, set_var, var_os};
+        const VAR: &str = "SLIM_AUTH_TOKEN_FILE";
+        let prev = var_os(VAR);
+        set_var(VAR, &token);
+
+        let result = build_core_client_config("unix:///nonexistent-agentbridge-dir/relay.sock");
+
+        prev.map_or_else(|| remove_var(VAR), |value| set_var(VAR, value));
+        let err = result.expect_err("refused");
+        assert!(err.contains("refusing unix://"), "{err}");
+    }
 
     #[test]
     fn split_pair_parses_valid_entries() {

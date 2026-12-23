@@ -502,7 +502,7 @@ impl LiveA2ATaskAdapter {
                 };
                 time_left()?;
                 let connection_id = service
-                    .connect(build_client_config_for_endpoint(&self.config.endpoint, &access))
+                    .connect(build_client_config_for_endpoint(&self.config.endpoint, &access)?)
                     .map_err(format_slim_error)?;
                 time_left()?;
                 let local_name_ref = Arc::new(parse_slim_name(&outbound_name(&local_prefix))?);
@@ -767,8 +767,11 @@ fn readable_message_text(message: &Message) -> String {
     }
 }
 
-fn build_client_config_for_endpoint(endpoint: &str, access: &ClientAccess) -> ClientConfig {
-    let mut config = access.client_config(endpoint);
+fn build_client_config_for_endpoint(
+    endpoint: &str,
+    access: &ClientAccess,
+) -> Result<ClientConfig, String> {
+    let mut config = access.client_config(endpoint)?;
     // The adapter owns retries; SLIM's default connection retry loop is unbounded.
     config.connect_timeout = Some(Duration::from_secs(5));
     config.backoff = Some(BackoffConfig::Exponential {
@@ -777,7 +780,7 @@ fn build_client_config_for_endpoint(endpoint: &str, access: &ClientAccess) -> Cl
             ..Default::default()
         },
     });
-    config
+    Ok(config)
 }
 
 fn parse_slim_name(raw: &str) -> Result<Name, String> {
@@ -1310,7 +1313,7 @@ mod transport_tests {
             ca: None,
             token_file: Some("/run/token".into()),
         };
-        let config = build_client_config_for_endpoint("node:47357", &access);
+        let config = build_client_config_for_endpoint("node:47357", &access).expect("config");
         assert_eq!(config.endpoint, "https://node:47357");
         assert_eq!(config.connect_timeout, Some(Duration::from_secs(5)));
         assert!(matches!(config.backoff,

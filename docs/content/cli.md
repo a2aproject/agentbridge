@@ -13,6 +13,15 @@ agentbridge <COMMAND>
   dir             Log in to, pull from, search and verify records in the Agent Directory
 ```
 
+A SLIM endpoint (`SLIM_ENDPOINT`, `--endpoint`, `--slim-endpoint`) is a
+`host:port`, an `http(s)://` URL, or `unix://<path>` for a local socket. TLS is
+off on a socket, for clients and for `slim start-node` alike: whoever can create
+the socket file receives the connection and the bearer token. Clients and the
+node therefore refuse a socket whose folder anyone but you, the system or an
+administrator can write to; on Windows a folder grant to an AppContainer is
+also accepted, as a sandboxed client needs one to reach the socket. The node
+creates a missing folder open to you only.
+
 ## `agentbridge register`
 
 Exposes a local tool as an A2A service. With `--slim-endpoint` or
@@ -108,7 +117,7 @@ agentbridge delegate --to did:key:z6Mk... "write the parser tests"
 | --- | --- |
 | `--to <TO>` | Agent DID, or a local alias from `list --local`. **The DID is the portable name; URLs are locators and can change** |
 | `--agent-id <ID>` | Your local agent ID (`POLIS_AGENT_ID`, default `avatar`) |
-| `--endpoint <ADDR>` | SLIM node (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
+| `--endpoint <ADDR>` | SLIM node, `host:port` or `unix://<path>` (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
 | `--a2a-url <URL>` | Locator override (`grpc://`, `jsonrpc://`, `http+json://`, or a bare `http(s)://`). Does **not** identify the peer — still pass `--to did:key:…`. A DID that no lease, Directory record or dir-runtime backs is pinned: only it may answer, which over SLIM needs a `did:key` |
 | `--a2a-binding <B>` | Binding for a bare `--a2a-url http://…` (`grpc` by default). Ignored when the URL has a locator scheme |
 | `--runtime <ADDR>` | dir-runtime that `--to` is looked up in when it is not a listener on this host (default `localhost:8888`) |
@@ -178,7 +187,7 @@ agentbridge coordinate --goal "implement a JSON parser in Rust" \
 | `--output <PATH>` | Write the winning artifact to this file |
 | `--pattern <P>` | CONVERGE class: `development` (default, propose/vote for code), `preference`, `cascade`, `resource`, or `unmapped` (force ASSEMBLY; CONVERGE starts only if an implemented class is inferred) |
 | `--assembly` | Run ASSEMBLY first and infer the CONVERGE class from replies |
-| `--slim-endpoint <ADDR>` | SLIM node for `slim:<id>` specs (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
+| `--slim-endpoint <ADDR>` | SLIM node for `slim:<id>` specs, `host:port` or `unix://<path>` (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) |
 | `--runtime <ADDR>` | dir-runtime that `slim:<id>` specs are looked up in when they are not listeners on this host (default `localhost:8888`) |
 | `--require-human` | Require explicit approval before accepting the result |
 | `--session <ID>` | Scopes the coordinator's SLIM name so concurrent runs don't collide |
@@ -262,7 +271,7 @@ agentbridge request-invite --owner agntcy/agentbridge/owner \
 a different agent. No discovery for it exists yet — the caller must already
 know it. The request goes to the service `<owner>-owner`. `--agent-id`
 (`POLIS_AGENT_ID`, default `avatar`) is the agent whose DID signs it, and
-`--endpoint` (`SLIM_ENDPOINT`, default `127.0.0.1:47357`) the SLIM node.
+`--endpoint` (`SLIM_ENDPOINT`, default `127.0.0.1:47357`, or `unix://<path>`) the SLIM node.
 
 ## `agentbridge dir`
 

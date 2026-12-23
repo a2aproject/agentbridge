@@ -328,8 +328,11 @@ dependencies = [
  "agntcy-slim-persistence",
  "base64 0.23.1",
  "bs58",
+ "libc",
  "serde_json",
  "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

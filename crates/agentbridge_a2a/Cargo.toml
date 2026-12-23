@@ -26,7 +26,7 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 prost = "0.14"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-slim_bindings = { package = "agntcy-slim-bindings", version = "3.6.0" }
+slim_bindings = { package = "agntcy-slim-bindings", version = "3.6.1" }
 slim_rpc = { package = "agntcy-slim-rpc", version = "3.6.0" }
 agentbridge_transport_slim = { package = "agntcy-agentbridge-transport-slim", version = "0.8.5", path = "../agentbridge_transport_slim" }
 # Not used directly: holds the transitive mls-rs line together. slim-persistence

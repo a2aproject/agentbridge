@@ -54,8 +54,12 @@ fn collaborate_config(
     let access = ClientAccess::from_env(Some(auth_id)).map_err(|e| anyhow!("{e}"))?;
     let auth = agentbridge_transport_slim::auth::require_did_auth_from_env(auth_id)
         .map_err(|e| anyhow!("SLIM auth error: {e}"))?;
-    let mut config =
-        CollaborateConfig::new(access.client_config(endpoint), auth, name_id, peers);
+    let mut config = CollaborateConfig::new(
+        access.client_config(endpoint).map_err(|e| anyhow!("{e}"))?,
+        auth,
+        name_id,
+        peers,
+    );
     config.timeout = Some(BROADCAST_TIMEOUT);
     config.peer_dids = peer_dids(peers);
     let unpinned: Vec<&str> = peers

@@ -15,7 +15,7 @@ use a2a_server::{
     AgentExecutor, DefaultRequestHandler, RequestHandler, ServiceParams as A2AServiceParams,
 };
 use polis_secrets::{AgentSecretAccess, AgentVerifier, SecretResult, SessionContext};
-use agentbridge_transport_slim::client_access::ClientAccess;
+use agentbridge_transport_slim::client_access::{prepare_socket_dir, ClientAccess};
 use agentbridge::bounded_task_store::{
     refuse_push_config, BoundedTaskStore, DEFAULT_PARKED_TTL, DEFAULT_TASK_CAPACITY,
 };
@@ -261,6 +261,7 @@ pub(crate) fn run_a2a_echo_peer(args: SlimA2AEchoPeerArgs) -> Result<(), String>
     let node_service = if args.start_local_node {
         let server_tls = resolve_server_tls_material()?;
         let service = Service::new(format!("agentbridge-a2a-node-{}", std::process::id()));
+        prepare_socket_dir(&endpoint)?;
         service
             .run_server(build_server_config_for_endpoint(&endpoint, &server_tls))
             .map_err(format_slim_error)?;
@@ -272,7 +273,7 @@ pub(crate) fn run_a2a_echo_peer(args: SlimA2AEchoPeerArgs) -> Result<(), String>
 
     let service = Service::new(format!("agentbridge-a2a-peer-{}", std::process::id()));
     let connection_id = service
-        .connect(client_access.client_config(&endpoint))
+        .connect(client_access.client_config(&endpoint)?)
         .map_err(format_slim_error)?;
     let peer_name_ref = Arc::new(parse_name(&peer_name)?);
     let app = agentbridge_transport_slim::auth::create_app(&service, peer_name_ref.clone(), &auth)
@@ -535,7 +536,7 @@ fn run_a2a_send_once(args: &SlimA2ASendArgs) -> Result<String, String> {
 
     let service = Service::new(format!("agentbridge-a2a-client-{}", std::process::id()));
     let connection_id = service
-        .connect(client_access.client_config(&endpoint))
+        .connect(client_access.client_config(&endpoint)?)
         .map_err(format_slim_error)?;
     let local_name_ref = Arc::new(parse_name(&local_name)?);
     let remote_name_ref = Arc::new(parse_name(&destination)?);
@@ -643,7 +644,7 @@ fn run_a2a_collaborate_once(args: &SlimA2ACollaborateArgs) -> Result<String, Str
     let group = CollaborateGroup::join(
         runtime.handle(),
         CollaborateGroupConfig {
-            client: client_access.client_config(&endpoint),
+            client: client_access.client_config(&endpoint)?,
             auth,
             service_name: format!("agentbridge-a2a-collab-{}", std::process::id()),
             agent_id: args.agent_id.clone(),

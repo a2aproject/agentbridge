@@ -1709,7 +1709,7 @@ fn run_slim_listener(
 
     let service = Service::new(listener_service_name());
     let connection_id = service
-        .connect(access.client_config(endpoint))
+        .connect(access.client_config(endpoint)?)
         .map_err(|e| format!("SLIM connect failed: {e:?}"))?;
 
     let ListenerApp {
@@ -6119,7 +6119,7 @@ test push ... FAILED
         open_admission_gate_check(admission, false, allowed_human_dids().len()).unwrap();
         let service = Service::new(format!("echo-listener-{agent_id}"));
         let access = ClientAccess::from_env(Some(agent_id)).unwrap();
-        let connection_id = service.connect(access.client_config(endpoint)).unwrap();
+        let connection_id = service.connect(access.client_config(endpoint).unwrap()).unwrap();
         let ListenerApp { app, did, .. } =
             open_listener_app(&service, agent_id, connection_id, admission).unwrap();
         let server = Arc::new(Server::new_with_shared_rx_and_connection(
@@ -6475,7 +6475,7 @@ test push ... FAILED
         let sent = (|| -> Result<a2a::SendMessageResponse, String> {
             let access = ClientAccess::from_env(Some(agent_id))?;
             let connection_id = service
-                .connect(access.client_config(endpoint))
+                .connect(access.client_config(endpoint)?)
                 .map_err(|e| e.to_string())?;
             let local = Arc::new(parse_name(&format!("agntcy/agentbridge/{agent_id}-text-sender"))?);
             let remote = agentbridge::member_source::did_slim_name(peer_did)
