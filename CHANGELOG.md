@@ -7,6 +7,12 @@ workspace-wide view of each release.
 
 ## [Unreleased]
 
+## [0.9.2](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.9.1...agntcy-agentbridge-cli-v0.9.2) - 2026-12-23
+
+### Other
+
+- update Cargo.lock dependencies
+
 ## [0.9.1](https://github.com/a2aproject/agentbridge/compare/agntcy-agentbridge-cli-v0.9.0...agntcy-agentbridge-cli-v0.9.1) - 2026-12-18
 
 ### Fixed
