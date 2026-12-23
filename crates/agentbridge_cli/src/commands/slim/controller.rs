@@ -327,15 +327,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let token = dir.path().join("token");
         std::fs::write(&token, "header.payload.sig").unwrap();
-        let prev = std::env::var_os("SLIM_AUTH_TOKEN_FILE");
-        std::env::set_var("SLIM_AUTH_TOKEN_FILE", &token);
+        use std::env::{remove_var, set_var, var_os};
+        const VAR: &str = "SLIM_AUTH_TOKEN_FILE";
+        let prev = var_os(VAR);
+        set_var(VAR, &token);
 
         let result = build_core_client_config("unix:///nonexistent-agentbridge-dir/relay.sock");
 
-        match prev {
-            Some(value) => std::env::set_var("SLIM_AUTH_TOKEN_FILE", value),
-            None => std::env::remove_var("SLIM_AUTH_TOKEN_FILE"),
-        }
+        prev.map_or_else(|| remove_var(VAR), |value| set_var(VAR, value));
         let err = result.expect_err("refused");
         assert!(err.contains("refusing unix://"), "{err}");
     }
