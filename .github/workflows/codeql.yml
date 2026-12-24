@@ -19,38 +19,27 @@ permissions:
 jobs:
   # "Analyze rust" is a required check, so a workflow-level `paths:` filter
   # would leave it pending forever. Its steps are skipped instead when a pull
-  # request or merge group touches only docs (the same list as ci.yml), and
-  # the check still reports. Pushes, the schedule and manual runs skip this
-  # job and always scan, which keeps the alert baseline on main current.
+  # request or merge group touches only docs, and the check still reports.
+  # Pushes, the schedule and manual runs skip this job and always scan,
+  # which keeps the alert baseline on main current.
   changes:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      code: ${{ steps.filter.outputs.workspace }}
     steps:
-      # A pull request's files come from the API; a merge group's from git.
       - name: Checkout
-        if: github.event_name == 'merge_group'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - name: Detect changes outside the docs
+      - name: Detect changes that affect the Rust workspace
         id: filter
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          predicate-quantifier: some-with-excludes
-          filters: |
-            code:
-              - '**'
-              - '!docs/**'
-              - '!**/*.md'
-              - '!LICENSE'
-              - '!CODEOWNERS'
-              - '!.gitignore'
-              - '!.github/ISSUE_TEMPLATE/**'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: bash scripts/workspace_changes.sh
 
   analyze:
     name: Analyze ${{ matrix.language }}
