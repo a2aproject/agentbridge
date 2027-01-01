@@ -691,12 +691,23 @@ pub(crate) mod tests {
             return true;
         }
         let (_, module) = module_path!().split_once("::").unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &format!("{module}::{test}"), "--nocapture"])
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                &format!("{module}::{test}"),
+                "--nocapture",
+                "--include-ignored",
+            ])
             .env(CHILD, "1")
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success(), "the child run failed: {status}");
+        assert!(
+            output.status.success(),
+            "the child run failed: {}\n--- child stdout ---\n{}\n--- child stderr ---\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
         false
     }
 
@@ -778,6 +789,7 @@ pub(crate) mod tests {
 
     #[cfg(not(windows))]
     #[test]
+    #[ignore = "waits out a 12 s idle pause; run with --ignored"]
     fn a_member_can_keep_sending_after_a_long_pause() {
         if !in_child_process("a_member_can_keep_sending_after_a_long_pause") {
             return;
