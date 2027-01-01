@@ -132,18 +132,35 @@ pub fn insert_onward(message: Message, origin: Option<&str>, hops: u64) -> Messa
 
 /// The origin and hop count [`insert_onward`] set: `(None, 0)` on a task no
 /// listener sent for its harness. A count that isn't a whole number reads as
-/// 0, which the sender could have sent anyway.
+/// 0, which the sender could have sent anyway. An origin that isn't a DID
+/// ([`did_shaped`]) reads as none: listeners print it and send it on.
 pub fn onward_from_message(message: &Message) -> (Option<&str>, u64) {
     let metadata = message.metadata.as_ref();
     let origin = metadata
         .and_then(|metadata| metadata.get(A2A_ON_BEHALF_OF_METADATA_KEY))
         .and_then(|value| value.as_str())
-        .filter(|did| !did.is_empty());
+        .filter(|did| did_shaped(did));
     let hops = metadata
         .and_then(|metadata| metadata.get(A2A_HOPS_METADATA_KEY))
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(0);
     (origin, hops)
+}
+
+/// Longest origin [`onward_from_message`] keeps; a DID is far shorter.
+const MAX_ORIGIN_BYTES: usize = 512;
+
+/// `did:<method>:<id>`, in the characters DID syntax allows (letters, digits,
+/// `.`, `-`, `_`, `%` and `:`), and short enough to print.
+fn did_shaped(value: &str) -> bool {
+    let Some((method, id)) = value.strip_prefix("did:").and_then(|rest| rest.split_once(':'))
+    else {
+        return false;
+    };
+    value.len() <= MAX_ORIGIN_BYTES
+        && !method.is_empty()
+        && !id.is_empty()
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_%:".contains(&b))
 }
 
 /// What a verifier sees of an outbound message, on an [`A2AChannel`] or in a
@@ -1213,6 +1230,12 @@ mod tests {
                     .collect(),
             );
             assert_eq!(onward_from_message(&message), (None, 0), "{garbage}");
+        }
+        // An origin a terminal could act on, or that isn't a DID, isn't one.
+        let long = format!("did:key:z{}", "a".repeat(600));
+        for origin in ["did:key:z\u{1b}]0;x\u{7}", "did:key:z a", "spec", "did:", long.as_str()] {
+            let onward = insert_onward(plain.clone(), Some(origin), 1);
+            assert_eq!(onward_from_message(&onward), (None, 1), "{origin:?}");
         }
     }
 
