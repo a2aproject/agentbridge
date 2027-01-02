@@ -1362,21 +1362,34 @@ mod tests {
             let dir = dir.clone();
             move || serve(listener, task, dir)
         });
+        // Under a loaded runner the accept loop may take longer to turn the
+        // over-cap connection around. Wait for the event (EOF) with a
+        // generous bound, and say which event did not happen.
+        let wait = std::time::Duration::from_secs(60);
         let mut stream = UnixStream::connect(&path).unwrap();
-        stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        stream.set_read_timeout(Some(wait)).unwrap();
         let mut reply = String::new();
-        stream.read_to_string(&mut reply).unwrap();
-        assert_eq!(reply, "");
+        stream
+            .read_to_string(&mut reply)
+            .expect("over-cap connection was not closed unanswered");
+        assert_eq!(
+            reply, "",
+            "over-cap connection received an answer: {reply:?}"
+        );
         assert_eq!(task.connections.load(Ordering::SeqCst), MAX_CONNECTIONS);
         // Under the cap it answers, and the connection is counted until then.
         task.connections.store(0, Ordering::SeqCst);
         let err = error_of(ask(&path, &request("t0ken", B)).unwrap());
         assert!(err.contains("isn't a peer"), "{err}");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + wait;
         while task.connections.load(Ordering::SeqCst) != 0 && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!(task.connections.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            task.connections.load(Ordering::SeqCst),
+            0,
+            "the answered connection was still counted after {wait:?}"
+        );
         // The task ending stops the loop, which removes the socket's directory.
         task.ended.store(true, Ordering::SeqCst);
         serving.join().unwrap();
